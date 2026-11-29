@@ -4,7 +4,7 @@ import { AllocationChart } from "@/components/allocation-chart";
 import { HistoryChart } from "@/components/history-chart";
 import { PositionsTable } from "@/components/positions-table";
 import { SummaryCards } from "@/components/summary-cards";
-import { UploadPanel } from "@/components/upload-panel";
+import { SyncPanel } from "@/components/sync-panel";
 import {
   fetchLatestImportJob,
   fetchPortfolio,
@@ -30,17 +30,15 @@ export default async function HomePage() {
   let portfolio: Portfolio = EMPTY_PORTFOLIO;
   let positions: Position[] = [];
   let history: PortfolioHistory = { points: [] };
-  let latestB3Job: ImportJobResponse | null = null;
   let latestIbkrJob: ImportJobResponse | null = null;
   let latestPluggyJob: ImportJobResponse | null = null;
   let loadError: string | null = null;
 
   try {
-    [portfolio, positions, history, latestB3Job, latestIbkrJob, latestPluggyJob] = await Promise.all([
+    [portfolio, positions, history, latestIbkrJob, latestPluggyJob] = await Promise.all([
       fetchPortfolio(),
       fetchPositions(),
       fetchPortfolioHistory(),
-      fetchLatestImportJob(["b3", "manual_b3_export"]),
       fetchLatestImportJob(["ibkr"]),
       fetchLatestImportJob(["pluggy"]),
     ]);
@@ -52,10 +50,10 @@ export default async function HomePage() {
     <main className="mx-auto flex min-h-screen max-w-7xl flex-col gap-6 px-4 py-8 md:gap-8 md:px-10 md:py-10">
       <section className="flex items-baseline justify-between gap-4">
         <h1 className="text-xl font-semibold leading-tight sm:text-2xl">Portfolio</h1>
-        <p className="text-xs text-white/55 sm:text-sm">B3 and IBKR holdings</p>
+        <p className="text-xs text-white/55 sm:text-sm">Open Finance and IBKR holdings</p>
       </section>
 
-      <UploadPanel latestB3Job={latestB3Job} latestIbkrJob={latestIbkrJob} latestPluggyJob={latestPluggyJob} />
+      <SyncPanel latestIbkrJob={latestIbkrJob} latestPluggyJob={latestPluggyJob} />
       {loadError ? (
         <section className="rounded-[2rem] border border-white/15 bg-white/10 p-5 text-sm text-white">
           {loadError} Start the Go backend and refresh this page.

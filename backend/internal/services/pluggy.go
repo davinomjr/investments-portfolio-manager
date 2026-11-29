@@ -483,16 +483,14 @@ func (s *Service) runPluggyJob(ctx context.Context, jobID int64) error {
 		return fail(err)
 	}
 	detail := fmt.Sprintf("Imported %d positions from Pluggy (%d skipped)", len(holdings), len(skipped))
-	if s.Config.PluggyReplacesB3 {
-		// Positions B3 still owns after the upsert are ones Pluggy no
-		// longer reports (sold, or a broker not connected to Meu Pluggy).
-		removed, err := s.removePositionsBySource(ctx, "b3")
-		if err != nil {
-			return fail(err)
-		}
-		if removed > 0 {
-			detail += fmt.Sprintf(", removed %d leftover B3 positions", removed)
-		}
+	// Nothing writes source='b3' any more (the B3 browser sync was removed),
+	// so any such row is a leftover from before the switch to Pluggy.
+	removed, err := s.removePositionsBySource(ctx, "b3")
+	if err != nil {
+		return fail(err)
+	}
+	if removed > 0 {
+		detail += fmt.Sprintf(", removed %d leftover B3 positions", removed)
 	}
 	s.updateJob(ctx, jobID, "completed", detail)
 	s.snapshotAfterImport()

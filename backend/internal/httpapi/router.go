@@ -1,7 +1,6 @@
 package httpapi
 
 import (
-	"crypto/subtle"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -11,7 +10,6 @@ import (
 
 	"investments-portfolio-manager/backend/internal/auth"
 	"investments-portfolio-manager/backend/internal/config"
-	"investments-portfolio-manager/backend/internal/models"
 	"investments-portfolio-manager/backend/internal/services"
 	"golang.org/x/crypto/bcrypt"
 )
@@ -30,13 +28,6 @@ func New(svc *services.Service, cfg config.Config) http.Handler {
 	mux.HandleFunc("POST /auth/login", server.handleLogin)
 	mux.HandleFunc("POST /auth/logout", server.handleLogout)
 
-	// Bearer-token authenticated routes for machine-to-machine calls from the
-	// developer's local worker. IBKR runs entirely on Railway via Flex Query
-	// but we trigger it alongside the B3 push so both sources sync in one hit.
-	mux.Handle("POST /portfolio/import-push", server.withPushToken(http.HandlerFunc(server.handleImportPush)))
-	mux.Handle("POST /portfolio/import-ibkr-trigger", server.withPushToken(http.HandlerFunc(server.handleImportIBKR)))
-	mux.Handle("POST /portfolio/import-pluggy-trigger", server.withPushToken(http.HandlerFunc(server.handleImportPluggy)))
-
 	// Authenticated routes
 	authed := http.NewServeMux()
 	authed.HandleFunc("GET /portfolio", server.handlePortfolio)
@@ -49,7 +40,6 @@ func New(svc *services.Service, cfg config.Config) http.Handler {
 	authed.HandleFunc("GET /fiis/latest-results", server.handleLatestFIIResults)
 	authed.HandleFunc("GET /portfolio/monte-carlo", server.handleMonteCarlo)
 	authed.HandleFunc("GET /portfolio/import-jobs/latest", server.handleGetLatestImportJob)
-	authed.HandleFunc("POST /portfolio/import-file", server.handleImportFile)
 	authed.HandleFunc("POST /portfolio/import-ibkr", server.handleImportIBKR)
 	authed.HandleFunc("POST /portfolio/import-pluggy", server.handleImportPluggy)
 	authed.HandleFunc("GET /portfolio/pluggy/preview", server.handlePluggyPreview)
@@ -104,28 +94,6 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 		MaxAge:   -1,
 	})
 	w.WriteHeader(http.StatusNoContent)
-}
-
-func (s *Server) withPushToken(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		expected := s.Config.PushToken
-		if expected == "" {
-			writeErr(w, "push endpoint disabled (PUSH_TOKEN not configured)", http.StatusServiceUnavailable)
-			return
-		}
-		header := r.Header.Get("Authorization")
-		const prefix = "Bearer "
-		if !strings.HasPrefix(header, prefix) {
-			writeErr(w, "missing bearer token", http.StatusUnauthorized)
-			return
-		}
-		provided := strings.TrimPrefix(header, prefix)
-		if subtle.ConstantTimeCompare([]byte(provided), []byte(expected)) != 1 {
-			writeErr(w, "invalid push token", http.StatusUnauthorized)
-			return
-		}
-		next.ServeHTTP(w, r)
-	})
 }
 
 func (s *Server) withAuth(next http.Handler) http.Handler {
@@ -237,43 +205,6 @@ func (s *Server) handleGetLatestImportJob(w http.ResponseWriter, r *http.Request
 		return
 	}
 	writeJSON(w, resp, nil, http.StatusOK)
-}
-
-func (s *Server) handleImportFile(w http.ResponseWriter, r *http.Request) {
-	if err := r.ParseMultipartForm(20 << 20); err != nil {
-		writeErr(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-	file, header, err := r.FormFile("file")
-	if err != nil {
-		writeErr(w, "missing file", http.StatusBadRequest)
-		return
-	}
-	defer file.Close()
-	name := strings.ToLower(header.Filename)
-	if !(strings.HasSuffix(name, ".xlsx") || strings.HasSuffix(name, ".xlsm") || strings.HasSuffix(name, ".csv")) {
-		writeErr(w, "Only .xlsx, .xlsm, and .csv files are supported.", http.StatusBadRequest)
-		return
-	}
-	resp, err := s.Service.ImportFile(r.Context(), file, header.Filename)
-	writeJSON(w, resp, err, http.StatusAccepted)
-}
-
-func (s *Server) handleImportPush(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		Holdings []models.HoldingPayload `json:"holdings"`
-		Source   string                  `json:"source"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeErr(w, "invalid request body: "+err.Error(), http.StatusBadRequest)
-		return
-	}
-	if len(body.Holdings) == 0 {
-		writeErr(w, "holdings array is required and must be non-empty", http.StatusBadRequest)
-		return
-	}
-	resp, err := s.Service.ImportPush(r.Context(), body.Holdings, body.Source)
-	writeJSON(w, resp, err, http.StatusOK)
 }
 
 func (s *Server) handleImportIBKR(w http.ResponseWriter, r *http.Request) {
