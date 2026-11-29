@@ -5,9 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "investments-portfolio-manager-worker"
 version = "0.1.0"
-dependencies = [
-  "playwright>=1.52.0",
-]
+dependencies = []
 
 [tool.setuptools.packages.find]
 where = ["."]

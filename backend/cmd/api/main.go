@@ -20,7 +20,6 @@ import (
 func main() {
 	logging.Setup()
 	cfg := config.Load()
-	_ = os.MkdirAll(cfg.UploadDir, 0o755)
 	_ = os.MkdirAll(cfg.DataCacheDir, 0o755)
 
 	database, err := db.OpenSQLite(cfg.DatabaseURL)

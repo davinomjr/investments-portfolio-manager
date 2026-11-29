@@ -26,7 +26,7 @@ export function FIIResults({ results }: { results: FIIResultsResponse }) {
   if (results.items.length === 0) {
     return (
       <section className="rounded-[2rem] border border-white/15 bg-[#222530] p-6">
-        <p className="text-sm text-white/60">No FII positions found. Import your B3 portfolio first.</p>
+        <p className="text-sm text-white/60">No FII positions found. Run an Open Finance sync first.</p>
       </section>
     );
   }

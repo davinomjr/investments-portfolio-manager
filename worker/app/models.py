@@ -20,7 +20,7 @@ class Holding:
 @dataclass
 class ImportResult:
     holdings: list[Holding]
-    source: str = "b3"
+    source: str = "ibkr"
 
     def model_dump(self) -> dict:
         return {
@@ -28,12 +28,3 @@ class ImportResult:
             "source": self.source,
         }
 
-
-@dataclass
-class ManualImportResult(ImportResult):
-    source_file: str = ""
-
-    def model_dump(self) -> dict:
-        payload = super().model_dump()
-        payload["source_file"] = self.source_file
-        return payload

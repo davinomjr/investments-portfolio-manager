@@ -6,7 +6,7 @@ export default function manifest(): MetadataRoute.Manifest {
   return {
     name: "Portfolio Manager",
     short_name: "Portfolio",
-    description: "B3 import, holdings review, and portfolio analysis.",
+    description: "Open Finance and IBKR sync, holdings review, and portfolio analysis.",
     start_url: `${basePath}/`,
     scope: `${basePath}/`,
     display: "standalone",

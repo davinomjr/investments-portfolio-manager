@@ -5,7 +5,7 @@ Current structure:
 - `frontend/`: Next.js dashboard for portfolio import, holdings review, and quarterly results
 - `backend/`: primary Go API
 - `backend-python/`: historical FastAPI backend kept for reference
-- `worker/`: Python worker for B3 import and manual workbook parsing
+- `worker/`: Python worker for the IBKR Flex Query import
 - `database/`: database bootstrap artifacts
 - `simulator/`: reserved for the upcoming scenario and Monte Carlo engine
 
@@ -13,16 +13,12 @@ Current structure:
 
 Implemented now:
 
-- manual file import endpoint: `POST /portfolio/import-file`
+- Open Finance sync via Meu Pluggy: `POST /portfolio/import-pluggy` (Brazilian holdings)
+- IBKR Flex Query sync: `POST /portfolio/import-ibkr`
+- built-in daily sync scheduler (`SYNC_TIMES`, BRT)
 - Portfolio read endpoints: `GET /portfolio`, `GET /positions`
 - latest quarterly stock results endpoint: `GET /stocks/latest-results`
 - Monte Carlo simulation endpoint: `GET /portfolio/monte-carlo`
-- Playwright worker with:
-  - storage-state session reuse
-  - CSV-first extraction
-  - HTML table fallback
-  - normalized holding output
-  - expired-session detection
 
 Planned next:
 
@@ -46,37 +42,19 @@ make run frontend
 
 The frontend uses a local `/api` proxy to the Go backend by default.
 
-## Run the worker login bootstrap
+## IBKR worker
+
+The Go backend runs the worker as a subprocess for IBKR syncs. To run it directly:
 
 ```bash
 cd worker
 python -m venv .venv
 source .venv/bin/activate
 pip install -e .
-python -m app.main login
+IBKR_FLEX_TOKEN=... IBKR_FLEX_QUERY_ID=... python -m app.main import-ibkr --json
 ```
 
-This opens a Playwright browser for manual B3 login. When login succeeds, the storage state is saved to `worker/data/b3_session.json`.
-
-## Run worker import directly
-
-```bash
-cd worker
-python -m app.main import
-```
-
-## Run manual import from B3 export file
-
-```bash
-cd worker
-python -m app.main import-file /absolute/path/to/posicao.xlsx --json
-```
-
-This accepts `.xlsx` or `.csv` exports and normalizes the holdings without opening Playwright.
-
-## Backend-triggered import
-
-Set `WORKER_COMMAND` or `WORKER_PYTHON` if you want the Go backend to call the worker through a custom Python executable or wrapper.
+Set `WORKER_PYTHON` if the backend should use a different Python executable.
 
 ## Quarterly Results Setup
 
@@ -86,7 +64,7 @@ Notes:
 
 - no paid API key is required
 - the backend downloads the latest `ITR` zip from CVM and caches it locally
-- after pulling this change, re-upload your B3 workbook once so issuer metadata is stored for CVM matching
+- issuers are matched by CNPJ when one is stored, otherwise by the company name from the Pluggy sync
 
 ## Legacy Python backend
 

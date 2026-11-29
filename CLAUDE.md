@@ -6,7 +6,7 @@ This document provides guidance for AI assistants working in this repository.
 
 ## Project Overview
 
-A full-stack **Brazilian stock portfolio management application** that imports holdings from the B3 investor portal, shows allocation charts, runs Monte Carlo simulations, and surfaces quarterly earnings data.
+A full-stack **Brazilian stock portfolio management application** that syncs holdings via Open Finance (Meu Pluggy) and IBKR Flex Query, shows allocation charts, runs Monte Carlo simulations, and surfaces quarterly earnings data.
 
 **Tech stack:**
 
@@ -14,7 +14,7 @@ A full-stack **Brazilian stock portfolio management application** that imports h
 |-----------|-----------------------------------------|
 | Backend   | Go 1.24, pure-Go SQLite (`modernc.org/sqlite`) |
 | Frontend  | Next.js 15, React 19, Tailwind CSS 3, TypeScript 5 |
-| Worker    | Python + Playwright (B3 browser automation) |
+| Worker    | Python (IBKR Flex Query import, stdlib only) |
 | Database  | SQLite (WAL mode, single file `database/portfolio.db`) |
 | CI/CD     | GitHub Actions (issue summarization only) |
 
@@ -46,13 +46,11 @@ investments-portfolio-manager/
 │   └── lib/
 │       ├── api.ts            # Typed fetch wrappers for all API calls
 │       └── asset-style.ts    # Asset-type colour/icon constants
-├── worker/                   # Python Playwright worker
+├── worker/                   # Python IBKR worker (invoked by the backend)
 │   └── app/
-│       ├── main.py           # CLI entry point (login / import / import-file)
-│       ├── extractor.py      # B3 portal automation
-│       ├── parser.py         # XLSX/CSV parsing & normalization
-│       ├── models.py         # Holding, ImportResult dataclasses
-│       └── config.py         # Worker configuration
+│       ├── main.py           # CLI entry point (import-ibkr)
+│       ├── ibkr_extractor.py # IBKR Flex Web Service client
+│       └── models.py         # Holding, ImportResult dataclasses
 ├── backend-python/           # Legacy Python backend (reference only — do not modify)
 ├── database/
 │   └── init.sql              # Reference PostgreSQL DDL (schema is auto-migrated in Go)
@@ -78,9 +76,7 @@ make run frontend
 cd worker
 python -m venv .venv && source .venv/bin/activate
 pip install -e .
-python -m app.main login        # open browser for manual B3 login
-python -m app.main import       # reuse stored session, sync positions
-python -m app.main import-file /path/to/posicao.xlsx --json
+IBKR_FLEX_TOKEN=... IBKR_FLEX_QUERY_ID=... python -m app.main import-ibkr --json
 ```
 
 ### Setup from scratch
@@ -120,8 +116,8 @@ There is no explicit build step for development. For production:
 - **Configuration via environment variables** (see `internal/config/config.go`):
   - `ADDR` (default `127.0.0.1:8000`)
   - `DATABASE_URL` (default `../database/portfolio.db`)
-  - `WORKER_DIR`, `WORKER_PYTHON`, `WORKER_MODULE`, `WORKER_COMMAND`
-  - `UPLOAD_DIR`, `DATA_CACHE_DIR`
+  - `WORKER_DIR`, `WORKER_PYTHON`, `WORKER_MODULE`
+  - `DATA_CACHE_DIR`
   - `CVM_ITR_BASE_URL`
   - `SENTIMENT_*` flags (enable/disable and tune sentiment feature)
 - **SQLite only** (`modernc.org/sqlite` — pure Go, no CGO). Do not introduce CGO or Postgres dependencies without discussion.
@@ -147,10 +143,9 @@ There is no explicit build step for development. For production:
 
 ### Python (worker)
 
-- **Playwright with persistent session state** stored in `worker/data/b3_session.json`. Always attempt session reuse before prompting for login.
-- **CSV-first parsing**: prefer programmatic CSV export from B3; fall back to HTML table scraping only if CSV is unavailable.
-- **Configuration via environment variables**: `B3_CPF`, `B3_PASSWORD`.
-- **CLI subcommands**: `login`, `import`, `import-file`. Keep the CLI interface stable; the backend invokes the worker as a subprocess.
+- **Only job**: fetch IBKR positions from the Flex Web Service (plain HTTPS, no browser, no third-party dependencies).
+- **Configuration via environment variables**: `IBKR_FLEX_TOKEN`, `IBKR_FLEX_QUERY_ID` (passed in by the backend).
+- **CLI subcommand**: `import-ibkr`. Keep the CLI interface stable; the backend invokes the worker as a subprocess.
 - **Output contract**: the worker writes JSON to stdout when called with `--json`. The Go backend reads this output — any change to the JSON schema must be reflected in `models.go`.
 
 ---
@@ -183,11 +178,11 @@ Reference DDL for the original PostgreSQL design is in `database/init.sql` (not 
 | `GET` | `/positions` | All current positions |
 | `GET` | `/portfolio/history` | Daily portfolio value, invested amount, and value by asset type (`?days=N` optional) |
 | `GET` | `/portfolio/import-jobs/latest` | Latest import job status |
-| `POST` | `/portfolio/import/file` | Manual file upload import (202) |
+| `POST` | `/portfolio/import-ibkr` | IBKR Flex Query sync (202) |
 | `GET` | `/portfolio/monte-carlo` | Run Monte Carlo simulation |
 | `GET` | `/portfolio/sentiment` | Sentiment analysis snapshot |
 | `GET` | `/portfolio/results` | Quarterly earnings results |
-| `POST` | `/portfolio/import-pluggy` | Open Finance sync via Meu Pluggy (202); `/portfolio/import-pluggy-trigger` is the push-token variant |
+| `POST` | `/portfolio/import-pluggy` | Open Finance sync via Meu Pluggy (202); also removes leftover `source='b3'` positions |
 | `GET` | `/portfolio/pluggy/preview` | Mapped Pluggy holdings without writing (`?raw=1` adds the raw API payload) |
 | `PATCH` | `/positions/{ticker}/avg-price` | Set a manual average price that syncs keep (`{"avg_price": null}` clears it) |
 
@@ -202,8 +197,7 @@ Reference DDL for the original PostgreSQL design is in `database/init.sql` (not 
 | `backend/internal/db/db.go` | Schema migrations; edit here to add tables/columns |
 | `frontend/lib/api.ts` | Single source of truth for frontend↔backend API contract |
 | `frontend/app/page.tsx` | Main dashboard — server-side data fetching entry point |
-| `worker/app/extractor.py` | B3 browser automation; fragile — test carefully after changes |
-| `worker/app/parser.py` | XLSX/CSV parsing; must handle B3 format variations |
+| `backend/internal/services/pluggy.go` | Open Finance sync and mapping of Pluggy investments to holdings |
 | `Makefile` | Developer scripts — check here before writing new shell commands |
 
 ---
@@ -213,7 +207,7 @@ Reference DDL for the original PostgreSQL design is in `database/init.sql` (not 
 - **Do not modify `backend-python/`** — this is legacy reference code only.
 - **Do not introduce CGO** in the Go backend; the SQLite driver is pure Go by design.
 - **Do not hard-code localhost URLs** in source files; use environment variables or the Next.js proxy rewrite.
-- **Do not commit secrets**: `.gitignore` excludes `.env`, `worker/.env`, `frontend/.env.local`, session files, and the SQLite database. Never add these files to the repository.
+- **Do not commit secrets**: `.gitignore` excludes `.env`, `frontend/.env.local`, and the SQLite database. Never add these files to the repository.
 - **Do not change the worker's stdout JSON schema** without updating `backend/internal/models/models.go` and the parsing code in `service.go`.
 - **Do not add light-mode styles** without confirming the design direction — the UI is intentionally dark-themed.
 
@@ -266,21 +260,19 @@ AUTH_JWT_SECRET=<secret>
 IBKR_FLEX_TOKEN=<token>
 IBKR_FLEX_QUERY_ID=<query id>
 CORS_ORIGINS=https://davinomjr.com,https://frontend-production-1e40.up.railway.app
-HEADLESS=true
 PLUGGY_CLIENT_ID=<dashboard.pluggy.ai app client id>
 PLUGGY_CLIENT_SECRET=<app client secret>
 PLUGGY_ITEM_IDS=<MeuPluggy item id(s), comma-separated>
 SYNC_TIMES=08:00,20:00      # optional daily BRT times for the built-in Pluggy + IBKR scheduler; unset = manual/trigger only
-PLUGGY_REPLACES_B3=true     # optional: after a Pluggy sync, drop leftover source='b3' positions
 ```
 
 ### Open Finance sync (Pluggy)
 
-Replaces the B3 browser sync. The user connects brokers at meu.pluggy.ai; a dashboard.pluggy.ai app connects to them through the **MeuPluggy connector (id 200)**. On the free plan items can only be created through the Pluggy Connect widget, and `GET /v2/items` lists an app's items. Equities come back without cost basis (`amountOriginal` null), so the closing price is used as the average price unless the user sets one manually. Treasury bonds are mapped to the worker's `TD<INDEXER><YEAR>` tickers so quotes and history keep working.
+The only source for Brazilian holdings (the B3 browser sync was removed). The user connects brokers at meu.pluggy.ai; a dashboard.pluggy.ai app connects to them through the **MeuPluggy connector (id 200)**. On the free plan items can only be created through the Pluggy Connect widget, and `GET /v2/items` lists an app's items. Equities come back without cost basis (`amountOriginal` null), so the closing price is used as the average price unless the user sets one manually. Treasury bonds are mapped to `TD<INDEXER><YEAR>` tickers so quotes and history keep working.
 
 ### Sync scheduler
 
-`services/scheduler.go` runs every configured source (Pluggy, then IBKR) at the `SYNC_TIMES` BRT times. One minute after startup it catches up any source whose last completed `import_jobs` row is older than 12h (so deploys never skip a day), skips a source that already has a recent `running` job, and retries a failed source once after 30 minutes. Sources without credentials are ignored. With `SYNC_TIMES` set in production, the Mac LaunchAgent below is no longer needed.
+`services/scheduler.go` runs every configured source (Pluggy, then IBKR) at the `SYNC_TIMES` BRT times. One minute after startup it catches up any source whose last completed `import_jobs` row is older than 12h (so deploys never skip a day), skips a source that already has a recent `running` job, and retries a failed source once after 30 minutes. Sources without credentials are ignored.
 
 The backend binds to Railway's injected `PORT` env var via `railwayAddr()` in `backend/internal/config/config.go`. Never hardcode `ADDR` — it breaks the healthcheck.
 
@@ -322,7 +314,7 @@ Without this, the browser resolves `/api/...` against the domain root and hits G
 Files with this pattern applied:
 - `frontend/app/login/page.tsx`
 - `frontend/components/top-nav.tsx`
-- `frontend/components/upload-panel.tsx`
+- `frontend/components/sync-panel.tsx`
 - `frontend/lib/api.ts`
 
 Server-side fetches (in `lib/api.ts` `serverFetch`) use `INTERNAL_API_BASE_URL` directly — no basePath prefix needed there.
@@ -340,18 +332,6 @@ go run /tmp/hashpw.go 'yourpassword'
 ```
 Paste the output into Railway Variables **without quotes**.
 
-### What does NOT work in production
-
-- **B3 browser sync** — requires an interactive Playwright session with a real browser. Only works locally. IBKR Flex sync and manual file upload work fine in production.
-
-### Daily local sync (B3 + IBKR) — debugging
-
-The user runs a daily B3 + IBKR sync from a Mac launchd LaunchAgent (`com.davinomjr.investments-sync`, fires 07:00, runs `scripts/push-portfolio.sh`). If the user reports "sync isn't working" or similar, **read the full debug playbook first**:
-
-```
-~/.claude/projects/-Users-davinomjr-dev-investments-portfolio-manager/memory/reference_daily_sync.md
-```
-
-It covers: log paths (`~/Library/Logs/investments-sync.{out,err}.log`), worker debug artifact naming (`b3_debug_*` screenshots/HTML), the `[b3-debug] markers={...}` diagnostic line, retry/gating semantics between B3 and IBKR, and known failure modes (Azure B2C DNS/Chromium issue fixed by reboot; B3 outage-notice modal fixed via `_dismiss_notice_modal`).
+### Debugging
 
 Also see `~/.claude/projects/-Users-davinomjr-dev-investments-portfolio-manager/memory/feedback_dont_pivot_away.md`: once the user commits to a hard debugging path, stick with it — don't unsolicited-recommend pivoting to an easier alternative.

@@ -7,10 +7,8 @@ services:
       - "8000:8000"
     volumes:
       - portfolio-data:/data
-      - ./worker/data:/app/worker/data
     env_file:
       - backend/.env
-      - worker/.env
     environment:
       - ADDR=0.0.0.0:8000
       - DATABASE_URL=/data/portfolio.db

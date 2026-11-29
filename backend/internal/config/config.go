@@ -15,8 +15,6 @@ type Config struct {
 	WorkerDir                       string
 	WorkerPython                    string
 	WorkerModule                    string
-	WorkerCommand                   string
-	UploadDir                       string
 	DataCacheDir                    string
 	CVMITRBaseURL                   string
 	DefaultUserID                   int64
@@ -35,9 +33,7 @@ type Config struct {
 	PluggyClientSecret              string
 	PluggyItemIDs                   []string
 	PluggyBaseURL                   string
-	PluggyReplacesB3                bool
 	SyncTimes                       string
-	PushToken                       string
 	CORSOrigins                     []string
 	QuotesEnabled                   bool
 	QuotesProvider                  string
@@ -58,8 +54,6 @@ func Load() Config {
 		WorkerDir:                       env("WORKER_DIR", filepath.Join(projectRoot, "worker")),
 		WorkerPython:                    workerPython,
 		WorkerModule:                    env("WORKER_MODULE", "app.main"),
-		WorkerCommand:                   os.Getenv("WORKER_COMMAND"),
-		UploadDir:                       env("UPLOAD_DIR", filepath.Join(projectRoot, "backend", "uploads")),
 		DataCacheDir:                    env("DATA_CACHE_DIR", filepath.Join(projectRoot, "backend", "data-cache")),
 		CVMITRBaseURL:                   env("CVM_ITR_BASE_URL", "https://dados.cvm.gov.br/dados/cia_aberta/DOC/ITR/DADOS"),
 		DefaultUserID:                   1,
@@ -78,9 +72,7 @@ func Load() Config {
 		PluggyClientSecret:              os.Getenv("PLUGGY_CLIENT_SECRET"),
 		PluggyItemIDs:                   parseCORSOrigins(os.Getenv("PLUGGY_ITEM_IDS")),
 		PluggyBaseURL:                   os.Getenv("PLUGGY_BASE_URL"),
-		PluggyReplacesB3:                boolEnv("PLUGGY_REPLACES_B3", false),
 		SyncTimes:                       os.Getenv("SYNC_TIMES"),
-		PushToken:                       os.Getenv("PUSH_TOKEN"),
 		CORSOrigins:                     parseCORSOrigins(env("CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000")),
 		QuotesEnabled:                   boolEnv("QUOTES_ENABLED", true),
 		QuotesProvider:                  env("QUOTES_PROVIDER", "yahoo"),

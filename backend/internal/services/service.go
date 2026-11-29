@@ -13,7 +13,6 @@ import (
 	"log"
 	"math"
 	"math/rand"
-	"mime/multipart"
 	"net/http"
 	"os"
 	"os/exec"
@@ -144,56 +143,6 @@ func (s *Service) lastCompletedImport(ctx context.Context, source string) (time.
 		return time.Time{}, false, err
 	}
 	return t, true, nil
-}
-
-func (s *Service) ImportFile(ctx context.Context, file multipart.File, filename string) (models.ImportJobResponse, error) {
-	if err := os.MkdirAll(s.Config.UploadDir, 0o755); err != nil {
-		return models.ImportJobResponse{}, err
-	}
-	tmp, err := os.CreateTemp(s.Config.UploadDir, "upload-*"+filepath.Ext(filename))
-	if err != nil {
-		return models.ImportJobResponse{}, err
-	}
-	defer os.Remove(tmp.Name())
-	defer tmp.Close()
-	if _, err := io.Copy(tmp, file); err != nil {
-		return models.ImportJobResponse{}, err
-	}
-
-	jobID, _, err := s.createJob(ctx, "manual_b3_export", "running", "Importing "+filename)
-	if err != nil {
-		return models.ImportJobResponse{}, err
-	}
-	holdings, err := s.runWorker(ctx, []string{"import-file", tmp.Name(), "--json"})
-	if err != nil {
-		updated, _ := s.updateJob(ctx, jobID, "failed", err.Error())
-		return updated, nil
-	}
-	if err := s.upsertHoldings(ctx, holdings, "b3"); err != nil {
-		updated, _ := s.updateJob(ctx, jobID, "failed", err.Error())
-		return updated, nil
-	}
-	s.snapshotAfterImport()
-	return s.updateJob(ctx, jobID, "completed", fmt.Sprintf("Imported %d positions from %s", len(holdings), filename))
-}
-
-// ImportPush persists holdings supplied by a remote pusher (typically a
-// local cron that runs the B3 worker on a developer's machine and POSTs the
-// result here, since the worker can't bypass Cloudflare from Railway).
-func (s *Service) ImportPush(ctx context.Context, holdings []models.HoldingPayload, source string) (models.ImportJobResponse, error) {
-	if source == "" {
-		source = "b3"
-	}
-	jobID, _, err := s.createJob(ctx, source, "running", fmt.Sprintf("Push import started (%d holdings)", len(holdings)))
-	if err != nil {
-		return models.ImportJobResponse{}, err
-	}
-	if err := s.upsertHoldings(ctx, holdings, source); err != nil {
-		updated, _ := s.updateJob(ctx, jobID, "failed", err.Error())
-		return updated, nil
-	}
-	s.snapshotAfterImport()
-	return s.updateJob(ctx, jobID, "completed", fmt.Sprintf("Pushed %d positions from %s", len(holdings), source))
 }
 
 func (s *Service) GetPositions(ctx context.Context) ([]models.PositionResponse, error) {
@@ -610,7 +559,7 @@ func (s *Service) GetLatestQuarterlyResults(ctx context.Context) (models.Quarter
 			})
 		}
 		return models.QuarterlyResultsResponse{
-			Provider: "cvm_itr", Configured: true, Message: "Re-upload the B3 workbook once so issuer metadata is stored before CVM matching runs.", Items: items,
+			Provider: "cvm_itr", Configured: true, Message: "Issuer metadata is missing; run a Pluggy sync so company names are stored before CVM matching runs.", Items: items,
 		}, nil
 	}
 	rows, year, err := s.loadLatestITRRows(ctx)
@@ -703,50 +652,6 @@ func (s *Service) updateJob(ctx context.Context, id int64, status, detail string
 	err := s.DB.QueryRowContext(ctx, `SELECT id, source, status, COALESCE(detail,''), created_at, updated_at FROM import_jobs WHERE id=?`, id).
 		Scan(&resp.ID, &resp.Source, &resp.Status, &resp.Detail, &resp.CreatedAt, &resp.UpdatedAt)
 	return resp, err
-}
-
-func (s *Service) runWorker(ctx context.Context, args []string) ([]models.HoldingPayload, error) {
-	// Use a dedicated timeout so the browser-based worker isn't killed if the
-	// HTTP request context is cancelled (e.g. client disconnect or proxy timeout).
-	workerCtx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-	defer cancel()
-	// Still respect explicit cancellation from the caller (e.g. server shutdown).
-	go func() {
-		select {
-		case <-ctx.Done():
-			cancel()
-		case <-workerCtx.Done():
-		}
-	}()
-	var cmd *exec.Cmd
-	if strings.TrimSpace(s.Config.WorkerCommand) != "" {
-		parts := strings.Fields(s.Config.WorkerCommand)
-		cmd = exec.CommandContext(workerCtx, parts[0], parts[1:]...)
-	} else {
-		all := append([]string{"-m", s.Config.WorkerModule}, args...)
-		cmd = exec.CommandContext(workerCtx, s.Config.WorkerPython, all...)
-	}
-	cmd.Dir = s.Config.WorkerDir
-	cmd.Env = os.Environ()
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		msg := strings.TrimSpace(string(output))
-		if msg == "" {
-			msg = err.Error()
-		}
-		return nil, errors.New(msg)
-	}
-	var payload models.WorkerImportResponse
-	if err := json.Unmarshal(output, &payload); err != nil {
-		return nil, err
-	}
-	for i := range payload.Holdings {
-		payload.Holdings[i].Ticker = strings.ToUpper(payload.Holdings[i].Ticker)
-		if payload.Holdings[i].Currency == "" {
-			payload.Holdings[i].Currency = "BRL"
-		}
-	}
-	return payload.Holdings, nil
 }
 
 func (s *Service) runWorkerWithEnv(ctx context.Context, args []string, extraEnv map[string]string) ([]models.HoldingPayload, error) {
@@ -931,7 +836,8 @@ func (s *Service) SetManualAvgPrice(ctx context.Context, ticker string, price *f
 var ErrPositionNotFound = errors.New("position not found")
 
 // removePositionsBySource deletes every position from one import source,
-// returning how many rows went away. Used when Pluggy takes over from B3.
+// returning how many rows went away. Used to drop leftover B3 positions now
+// that Pluggy (Open Finance) is the only source for Brazilian holdings.
 func (s *Service) removePositionsBySource(ctx context.Context, source string) (int64, error) {
 	res, err := s.DB.ExecContext(ctx, `DELETE FROM positions WHERE user_id=? AND source=?`, s.Config.DefaultUserID, source)
 	if err != nil {
@@ -962,7 +868,7 @@ func (s *Service) loadTrackedAssets(ctx context.Context) ([]models.TrackedAsset,
 		FROM assets a
 		JOIN positions p ON p.asset_id = a.id
 		LEFT JOIN asset_metadata m ON m.asset_id = a.id
-		WHERE p.source='b3' AND a.asset_type IN ('stock','bdr')`)
+		WHERE a.currency='BRL' AND a.asset_type IN ('stock','bdr')`)
 	if err != nil {
 		return nil, err
 	}
@@ -1604,7 +1510,7 @@ func (s *Service) GetLatestFIIResults(ctx context.Context) (models.FIIResultsRes
 		SELECT DISTINCT a.id, a.ticker, a.asset_type, COALESCE(m.company_name,''), COALESCE(m.tax_id,'')
 		FROM positions p JOIN assets a ON p.asset_id = a.id
 		LEFT JOIN asset_metadata m ON a.id = m.asset_id
-		WHERE p.source='b3' AND a.asset_type IN ('fii','etf_or_fii','fund') AND a.ticker LIKE '%11'`)
+		WHERE a.currency='BRL' AND a.asset_type IN ('fii','etf_or_fii','fund') AND a.ticker LIKE '%11'`)
 	if err != nil {
 		return models.FIIResultsResponse{}, err
 	}
