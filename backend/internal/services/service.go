@@ -865,9 +865,11 @@ func (s *Service) RecentlyRemovedPositions(ctx context.Context) ([]models.Remove
 			ON latest.ticker = ps.ticker AND latest.d = ps.snapshot_date
 		LEFT JOIN assets a ON a.ticker = ps.ticker
 		LEFT JOIN asset_metadata am ON am.asset_id = a.id
+		LEFT JOIN dismissed_removed_positions d ON d.ticker = ps.ticker
 		WHERE ps.ticker NOT IN (
 			SELECT a2.ticker FROM positions p JOIN assets a2 ON a2.id = p.asset_id WHERE p.user_id = ?
 		)
+		AND (d.last_seen IS NULL OR d.last_seen < ps.snapshot_date)
 		ORDER BY ps.market_value_brl DESC`, since, s.Config.DefaultUserID)
 	if err != nil {
 		return nil, err
@@ -882,6 +884,27 @@ func (s *Service) RecentlyRemovedPositions(ctx context.Context) ([]models.Remove
 		out = append(out, r)
 	}
 	return out, rows.Err()
+}
+
+// DismissRemovedPosition hides a removed position from the "Recently
+// removed" list. It reappears only if the ticker is held and removed again.
+func (s *Service) DismissRemovedPosition(ctx context.Context, ticker string) error {
+	ticker = strings.ToUpper(strings.TrimSpace(ticker))
+	removed, err := s.RecentlyRemovedPositions(ctx)
+	if err != nil {
+		return err
+	}
+	for _, r := range removed {
+		if r.Ticker != ticker {
+			continue
+		}
+		_, err := s.DB.ExecContext(ctx, `
+			INSERT INTO dismissed_removed_positions(ticker, last_seen, dismissed_at) VALUES(?, ?, ?)
+			ON CONFLICT(ticker) DO UPDATE SET last_seen = excluded.last_seen, dismissed_at = excluded.dismissed_at`,
+			ticker, r.LastSeen, time.Now().UTC().Format(time.RFC3339))
+		return err
+	}
+	return ErrPositionNotFound
 }
 
 // RestorePosition re-creates a removed position from its most recent daily

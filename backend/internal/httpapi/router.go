@@ -37,6 +37,7 @@ func New(svc *services.Service, cfg config.Config) http.Handler {
 	authed.HandleFunc("PATCH /positions/{ticker}/avg-price", server.handleSetAvgPrice)
 	authed.HandleFunc("GET /positions/removed", server.handleRemovedPositions)
 	authed.HandleFunc("POST /positions/{ticker}/restore", server.handleRestorePosition)
+	authed.HandleFunc("POST /positions/{ticker}/dismiss-removed", server.handleDismissRemovedPosition)
 	authed.HandleFunc("GET /stocks/latest-results", server.handleLatestResults)
 	authed.HandleFunc("GET /stocks/{ticker}/sentiment", server.handleTickerSentiment)
 	authed.HandleFunc("GET /fiis/latest-results", server.handleLatestFIIResults)
@@ -253,6 +254,19 @@ func (s *Server) handleRestorePosition(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, "no recent snapshot for this ticker", http.StatusNotFound)
 	case errors.Is(err, services.ErrPositionExists):
 		writeErr(w, err.Error(), http.StatusConflict)
+	case err != nil:
+		writeErr(w, err.Error(), http.StatusInternalServerError)
+	default:
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// handleDismissRemovedPosition hides a removed position the user won't restore.
+func (s *Server) handleDismissRemovedPosition(w http.ResponseWriter, r *http.Request) {
+	err := s.Service.DismissRemovedPosition(r.Context(), r.PathValue("ticker"))
+	switch {
+	case errors.Is(err, services.ErrPositionNotFound):
+		writeErr(w, "not in the recently removed list", http.StatusNotFound)
 	case err != nil:
 		writeErr(w, err.Error(), http.StatusInternalServerError)
 	default:

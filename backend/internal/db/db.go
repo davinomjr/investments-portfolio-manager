@@ -128,6 +128,13 @@ func Migrate(database *sql.DB) error {
 			fetched_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
 			FOREIGN KEY(asset_id) REFERENCES assets(id) ON DELETE CASCADE
 		);`,
+		// Removed positions the user chose not to restore. last_seen is the
+		// snapshot date that was dismissed; a later removal shows again.
+		`CREATE TABLE IF NOT EXISTS dismissed_removed_positions (
+			ticker TEXT PRIMARY KEY,
+			last_seen TEXT NOT NULL,
+			dismissed_at TEXT NOT NULL
+		);`,
 		`CREATE TABLE IF NOT EXISTS position_snapshots (
 			snapshot_date TEXT NOT NULL,
 			ticker TEXT NOT NULL,

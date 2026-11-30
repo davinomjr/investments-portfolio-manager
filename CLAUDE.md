@@ -164,6 +164,7 @@ Managed automatically by Go migrations in `internal/db/db.go`. Tables:
 | `sentiment_sources` | Individual data points feeding a snapshot |
 | `sentiment_refresh_log` | Audit trail for sentiment refreshes |
 | `positions.avg_price_manual` | User-entered average price; `upsertHoldings` keeps it over the source's value |
+| `dismissed_removed_positions` | Removed positions the user dismissed (ticker + dismissed snapshot date) |
 | `position_snapshots` | One row per position per day (BRT), written after each successful sync; feeds the growth chart |
 
 Reference DDL for the original PostgreSQL design is in `database/init.sql` (not used at runtime).
@@ -187,6 +188,7 @@ Reference DDL for the original PostgreSQL design is in `database/init.sql` (not 
 | `PATCH` | `/positions/{ticker}/avg-price` | Set a manual average price that syncs keep (`{"avg_price": null}` clears it) |
 | `GET` | `/positions/removed` | Positions held in a daily snapshot within the last 14 days that are no longer held |
 | `POST` | `/positions/{ticker}/restore` | Re-create a removed position from its latest snapshot (204; 404 no snapshot; 409 still held) |
+| `POST` | `/positions/{ticker}/dismiss-removed` | Hide a removed position from the list (204; 404 if not listed); it reappears only if removed again later |
 
 ---
 
