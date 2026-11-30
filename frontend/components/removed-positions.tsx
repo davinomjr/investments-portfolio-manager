@@ -6,6 +6,8 @@ import { dismissRemovedPosition, restorePosition, type RemovedPosition } from "@
 import { formatHoldingLabel } from "@/lib/asset-style";
 import { useVisibility } from "@/components/visibility-context";
 
+const ALL = "__all__";
+
 const brl = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
 
 function formatDay(day: string): string {
@@ -37,9 +39,35 @@ export function RemovedPositions({ positions }: { positions: RemovedPosition[] }
     }
   };
 
+  // Hides every listed position at once (the card disappears).
+  const dismissAll = async () => {
+    setBusy(ALL);
+    setError(null);
+    try {
+      for (const p of positions) {
+        await dismissRemovedPosition(p.ticker);
+      }
+      router.refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to dismiss positions.");
+    } finally {
+      setBusy(null);
+    }
+  };
+
   return (
     <section className="rounded-[2rem] border border-amber-300/25 bg-[#222530] p-4 md:p-6">
-      <p className="text-xs uppercase tracking-[0.3em] text-amber-300/80">Recently removed</p>
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-xs uppercase tracking-[0.3em] text-amber-300/80">Recently removed</p>
+        <button
+          type="button"
+          onClick={() => void dismissAll()}
+          disabled={busy !== null}
+          className="rounded-full border border-white/30 px-3 py-1 text-xs font-semibold text-white/80 transition hover:border-white hover:text-white disabled:opacity-50"
+        >
+          {busy === ALL ? "Dismissing..." : "Dismiss all"}
+        </button>
+      </div>
       <p className="mt-2 text-sm text-white/65">
         These positions were in your portfolio in the last two weeks but a sync removed them. Restore the ones you still hold; dismiss the ones you sold.
       </p>
