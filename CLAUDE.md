@@ -185,6 +185,8 @@ Reference DDL for the original PostgreSQL design is in `database/init.sql` (not 
 | `POST` | `/portfolio/import-pluggy` | Open Finance sync via Meu Pluggy (202); also removes leftover `source='b3'` positions |
 | `GET` | `/portfolio/pluggy/preview` | Mapped Pluggy holdings without writing (`?raw=1` adds the raw API payload) |
 | `PATCH` | `/positions/{ticker}/avg-price` | Set a manual average price that syncs keep (`{"avg_price": null}` clears it) |
+| `GET` | `/positions/removed` | Positions held in a daily snapshot within the last 14 days that are no longer held |
+| `POST` | `/positions/{ticker}/restore` | Re-create a removed position from its latest snapshot (204; 404 no snapshot; 409 still held) |
 
 ---
 
@@ -269,6 +271,8 @@ SYNC_TIMES=08:00,20:00      # optional daily BRT times for the built-in Pluggy +
 ### Open Finance sync (Pluggy)
 
 The only source for Brazilian holdings (the B3 browser sync was removed). The user connects brokers at meu.pluggy.ai; a dashboard.pluggy.ai app connects to them through the **MeuPluggy connector (id 200)**. On the free plan items can only be created through the Pluggy Connect widget, and `GET /v2/items` lists an app's items. Equities come back without cost basis (`amountOriginal` null), so the closing price is used as the average price unless the user sets one manually. Treasury bonds are mapped to `TD<INDEXER><YEAR>` tickers so quotes and history keep working.
+
+**Removal rule:** a Pluggy sync never deletes a position just because it is missing from the response. It removes a position only when Pluggy marks it `TOTAL_WITHDRAWAL` **and** that investment has a `SELL` transaction in the last 60 days. Open Finance feeds have reported held Tesouro bonds as withdrawn with no sale. Kept, unconfirmed and skipped positions are listed in the job detail, and anything removed can be restored from the dashboard's "Recently removed" card.
 
 ### Sync scheduler
 

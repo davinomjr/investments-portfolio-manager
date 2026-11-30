@@ -175,3 +175,16 @@ type TickerSentiment struct {
 	Message         string            `json:"message,omitempty"`
 	Sources         []SentimentSource `json:"sources"`
 }
+
+// RemovedPosition is a position held recently (per the daily snapshots) that
+// is no longer stored, e.g. one a sync removed.
+type RemovedPosition struct {
+	Ticker      string  `json:"ticker"`
+	CompanyName string  `json:"company_name,omitempty"`
+	AssetType   string  `json:"asset_type"`
+	Currency    string  `json:"currency"`
+	Quantity    float64 `json:"quantity"`
+	AvgPrice    float64 `json:"avg_price"`
+	MarketValue float64 `json:"market_value_brl"`
+	LastSeen    string  `json:"last_seen"`
+}
