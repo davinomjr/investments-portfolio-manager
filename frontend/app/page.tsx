@@ -3,6 +3,7 @@ export const dynamic = "force-dynamic";
 import { AllocationChart } from "@/components/allocation-chart";
 import { HistoryChart } from "@/components/history-chart";
 import { PositionsTable } from "@/components/positions-table";
+import { RemovedPositions } from "@/components/removed-positions";
 import { SummaryCards } from "@/components/summary-cards";
 import { SyncPanel } from "@/components/sync-panel";
 import {
@@ -10,10 +11,12 @@ import {
   fetchPortfolio,
   fetchPortfolioHistory,
   fetchPositions,
+  fetchRemovedPositions,
   type ImportJobResponse,
   type Portfolio,
   type PortfolioHistory,
   type Position,
+  type RemovedPosition,
 } from "@/lib/api";
 
 const EMPTY_PORTFOLIO: Portfolio = {
@@ -32,15 +35,17 @@ export default async function HomePage() {
   let history: PortfolioHistory = { points: [] };
   let latestIbkrJob: ImportJobResponse | null = null;
   let latestPluggyJob: ImportJobResponse | null = null;
+  let removedPositions: RemovedPosition[] = [];
   let loadError: string | null = null;
 
   try {
-    [portfolio, positions, history, latestIbkrJob, latestPluggyJob] = await Promise.all([
+    [portfolio, positions, history, latestIbkrJob, latestPluggyJob, removedPositions] = await Promise.all([
       fetchPortfolio(),
       fetchPositions(),
       fetchPortfolioHistory(),
       fetchLatestImportJob(["ibkr"]),
       fetchLatestImportJob(["pluggy"]),
+      fetchRemovedPositions(),
     ]);
   } catch (error) {
     loadError = error instanceof Error ? error.message : "Failed to load portfolio data.";
@@ -59,6 +64,7 @@ export default async function HomePage() {
           {loadError} Start the Go backend and refresh this page.
         </section>
       ) : null}
+      <RemovedPositions positions={removedPositions} />
       <SummaryCards portfolio={portfolio} />
       <HistoryChart points={history.points} />
 

@@ -238,6 +238,35 @@ export async function setManualAvgPrice(ticker: string, avgPrice: number | null)
   }
 }
 
+export type RemovedPosition = {
+  ticker: string;
+  company_name?: string;
+  asset_type: string;
+  currency: string;
+  quantity: number;
+  avg_price: number;
+  market_value_brl: number;
+  last_seen: string;
+};
+
+// Recently held positions that a sync removed. Supplementary: a failure
+// renders nothing rather than failing the dashboard.
+export async function fetchRemovedPositions(): Promise<RemovedPosition[]> {
+  const response = await serverFetch("/positions/removed");
+  if (!response.ok) return [];
+  return response.json();
+}
+
+// Re-creates a removed position from its most recent daily snapshot.
+export async function restorePosition(ticker: string): Promise<void> {
+  const base = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
+  const response = await fetch(`${base}/api/positions/${encodeURIComponent(ticker)}/restore`, { method: "POST" });
+  if (!response.ok && response.status !== 204) {
+    const payload = await response.json().catch(() => ({}));
+    throw new Error(payload.detail ?? "Failed to restore position.");
+  }
+}
+
 export async function fetchMonteCarloSimulation(
   query: Partial<{ years: number; simulations: number; expected_return: number; volatility: number }> = {},
 ): Promise<MonteCarloResponse> {
