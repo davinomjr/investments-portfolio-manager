@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"math"
 	"net/http"
 	"net/url"
@@ -231,21 +232,7 @@ func mapPluggyInvestments(investments []PluggyInvestment) ([]models.HoldingPaylo
 			continue
 		}
 
-		var ticker string
-		displayName := inv.Name
-		switch assetType {
-		case "government_bond":
-			ticker = pluggyTreasuryTicker(inv)
-			displayName = pluggyTreasuryLabel(inv)
-		case "fund", "other":
-			ticker = normalizeTickerText(inv.Name)
-			if len(ticker) > 40 {
-				ticker = ticker[:40]
-			}
-			displayName = shortFundName(inv.Name)
-		default:
-			ticker = strings.ToUpper(strings.TrimSpace(inv.Code))
-		}
+		ticker, displayName := pluggyTickerAndName(inv, assetType)
 		if ticker == "" {
 			skip("no ticker")
 			continue
@@ -291,6 +278,44 @@ func mapPluggyInvestments(investments []PluggyInvestment) ([]models.HoldingPaylo
 		holdings[i].AveragePrice = math.Round(holdings[i].AveragePrice*1e6) / 1e6
 	}
 	return holdings, skipped
+}
+
+// pluggyTickerAndName derives the portfolio ticker and display name for an
+// investment of the given (already mapped) asset type.
+func pluggyTickerAndName(inv PluggyInvestment, assetType string) (ticker, displayName string) {
+	switch assetType {
+	case "government_bond":
+		return pluggyTreasuryTicker(inv), pluggyTreasuryLabel(inv)
+	case "fund", "other":
+		ticker = normalizeTickerText(inv.Name)
+		if len(ticker) > 40 {
+			ticker = ticker[:40]
+		}
+		return ticker, shortFundName(inv.Name)
+	default:
+		return strings.ToUpper(strings.TrimSpace(inv.Code)), inv.Name
+	}
+}
+
+// pluggyWithdrawnTickers lists tickers Pluggy explicitly reports as fully
+// sold (status TOTAL_WITHDRAWAL). Only these may be removed by a sync.
+func pluggyWithdrawnTickers(investments []PluggyInvestment) []string {
+	seen := map[string]bool{}
+	out := make([]string, 0)
+	for _, inv := range investments {
+		if !strings.EqualFold(inv.Status, "TOTAL_WITHDRAWAL") {
+			continue
+		}
+		assetType := pluggyAssetType(inv.Type, inv.Subtype)
+		if assetType == "" {
+			continue
+		}
+		if ticker, _ := pluggyTickerAndName(inv, assetType); ticker != "" && !seen[ticker] {
+			seen[ticker] = true
+			out = append(out, ticker)
+		}
+	}
+	return out
 }
 
 func pluggyAssetType(typ, subtype string) string {
@@ -479,22 +504,76 @@ func (s *Service) runPluggyJob(ctx context.Context, jobID int64) error {
 	if len(holdings) == 0 {
 		return fail(fmt.Errorf("Pluggy returned no importable positions"))
 	}
-	if err := s.upsertHoldings(ctx, holdings, "pluggy"); err != nil {
+	// Upsert without deleting missing rows: a position can be absent from one
+	// response because a single broker's Open Finance data failed to refresh,
+	// and silently deleting it then loses real holdings.
+	if err := s.upsertHoldingsMode(ctx, holdings, "pluggy", false); err != nil {
 		return fail(err)
 	}
 	detail := fmt.Sprintf("Imported %d positions from Pluggy (%d skipped)", len(holdings), len(skipped))
-	// Nothing writes source='b3' any more (the B3 browser sync was removed),
-	// so any such row is a leftover from before the switch to Pluggy.
-	removed, err := s.removePositionsBySource(ctx, "b3")
+
+	reported := make(map[string]bool, len(holdings))
+	for _, h := range holdings {
+		reported[h.Ticker] = true
+	}
+	sold := make([]string, 0)
+	for _, t := range pluggyWithdrawnTickers(investments) {
+		if !reported[t] {
+			sold = append(sold, t)
+		}
+	}
+	removed, err := s.removePositionsByTickers(ctx, "pluggy", sold)
 	if err != nil {
 		return fail(err)
 	}
 	if removed > 0 {
-		detail += fmt.Sprintf(", removed %d leftover B3 positions", removed)
+		detail += fmt.Sprintf(", removed %d sold", removed)
+	}
+
+	stored, err := s.positionTickersBySource(ctx, "pluggy")
+	if err != nil {
+		return fail(err)
+	}
+	kept := make([]string, 0)
+	for _, t := range stored {
+		if !reported[t] {
+			kept = append(kept, t)
+		}
+	}
+	if len(kept) > 0 {
+		detail += fmt.Sprintf(", kept %d not reported by Pluggy (%s)", len(kept), strings.Join(kept, ", "))
+		log.Printf("pluggy sync: kept %d positions Pluggy did not report: %s", len(kept), strings.Join(kept, ", "))
+	}
+	if notes := describeActiveSkips(skipped); notes != "" {
+		detail += "; skipped active: " + notes
+		log.Printf("pluggy sync: skipped active investments: %s", notes)
+	}
+
+	// Nothing writes source='b3' any more (the B3 browser sync was removed),
+	// so any such row is a leftover from before the switch to Pluggy.
+	leftover, err := s.removePositionsBySource(ctx, "b3")
+	if err != nil {
+		return fail(err)
+	}
+	if leftover > 0 {
+		detail += fmt.Sprintf(", removed %d leftover B3 positions", leftover)
 	}
 	s.updateJob(ctx, jobID, "completed", detail)
 	s.snapshotAfterImport()
 	return nil
+}
+
+// describeActiveSkips summarises skipped investments that were not simply
+// sold (e.g. an active bond without a quantity), for the job detail.
+func describeActiveSkips(skipped []PluggySkipped) string {
+	parts := make([]string, 0)
+	for _, sk := range skipped {
+		if strings.HasPrefix(sk.Reason, "status ") {
+			continue
+		}
+		parts = append(parts, fmt.Sprintf("%s (%s)", strings.TrimSpace(sk.Name), sk.Reason))
+	}
+	return strings.Join(parts, ", ")
 }
 
 func truncate(s string, n int) string {

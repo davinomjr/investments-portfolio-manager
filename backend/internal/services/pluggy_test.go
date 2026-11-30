@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -302,5 +303,78 @@ func TestLoadTrackedAssetsIncludesPluggyPositions(t *testing.T) {
 	}
 	if len(tracked) != 1 || tracked[0].Ticker != "BBAS3" || tracked[0].CompanyName != "BANCO DO BRASIL S.A." {
 		t.Fatalf("tracked assets: got %+v, want only BBAS3 with its company name", tracked)
+	}
+}
+
+func TestPluggyWithdrawnTickers(t *testing.T) {
+	got := pluggyWithdrawnTickers([]PluggyInvestment{
+		{Code: "HGRU11", Type: "EQUITY", Subtype: "REAL_ESTATE_FUND", Status: "TOTAL_WITHDRAWAL"},
+		{Code: "BBAS3", Type: "EQUITY", Subtype: "STOCK", Status: "ACTIVE", Quantity: fp(10)},
+		{Name: "LTN", Type: "FIXED_INCOME", Subtype: "TREASURY", Status: "TOTAL_WITHDRAWAL", DueDate: "2029-01-01T03:00:00.000Z"},
+		{Code: "PETRA30", Type: "EQUITY", Subtype: "OPTION", Status: "TOTAL_WITHDRAWAL"},
+	})
+	want := []string{"HGRU11", "TDPREFIXADO2029"}
+	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
+		t.Fatalf("got %v want %v", got, want)
+	}
+}
+
+// A position missing from one Pluggy response (e.g. a broker's Open Finance
+// data failed to refresh) must survive; only explicitly sold ones go.
+func TestImportPluggyKeepsUnreportedAndRemovesSold(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/auth":
+			_ = json.NewEncoder(w).Encode(map[string]string{"apiKey": "k"})
+		case "/items/item-1":
+			_ = json.NewEncoder(w).Encode(map[string]string{"status": "UPDATED"})
+		case "/investments":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"totalPages": 1,
+				"results": []map[string]any{
+					{"code": "BBAS3", "type": "EQUITY", "subtype": "STOCK", "status": "ACTIVE", "quantity": 1300, "value": 16.9, "balance": 21970},
+					{"code": "HGRU11", "type": "EQUITY", "subtype": "REAL_ESTATE_FUND", "status": "TOTAL_WITHDRAWAL", "quantity": 0},
+					// Active bond without a quantity: skipped, but reported in the job detail.
+					{"name": "NTNB PRINC", "type": "FIXED_INCOME", "subtype": "TREASURY", "status": "ACTIVE", "rateType": "IPCA", "dueDate": "2040-08-15T03:00:00.000Z", "balance": 41000},
+				},
+			})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	svc := newTestServiceWithConfig(t, config.Config{DefaultUserID: 1, PluggyClientID: "id", PluggyClientSecret: "secret", PluggyItemIDs: []string{"item-1"}, PluggyBaseURL: srv.URL})
+	ctx := context.Background()
+	if err := svc.upsertHoldings(ctx, []models.HoldingPayload{
+		{Ticker: "BBAS3", Quantity: 1300, AveragePrice: 14, AssetType: "stock"},
+		{Ticker: "HGRU11", Quantity: 10, AveragePrice: 120, AssetType: "fii"},
+		{Ticker: "TDIPCA2032", Quantity: 21.2, AveragePrice: 3124, AssetType: "government_bond"},
+		{Ticker: "TDIPCA2040", Quantity: 23.19, AveragePrice: 1788, AssetType: "government_bond"},
+	}, "pluggy"); err != nil {
+		t.Fatal(err)
+	}
+
+	jobID, _, err := svc.createJob(ctx, "pluggy", "running", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.runPluggyJob(ctx, jobID); err != nil {
+		t.Fatal(err)
+	}
+
+	tickers, err := svc.positionTickersBySource(ctx, "pluggy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "BBAS3,TDIPCA2032,TDIPCA2040"
+	if got := strings.Join(tickers, ","); got != want {
+		t.Fatalf("positions: got %s want %s (HGRU11 sold, bonds kept)", got, want)
+	}
+	job, _ := svc.GetLatestImportJob(ctx, []string{"pluggy"})
+	for _, frag := range []string{"removed 1 sold", "kept 2 not reported by Pluggy (TDIPCA2032, TDIPCA2040)", "skipped active: NTNB PRINC (zero quantity)"} {
+		if !strings.Contains(job.Detail, frag) {
+			t.Errorf("job detail %q missing %q", job.Detail, frag)
+		}
 	}
 }

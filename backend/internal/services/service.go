@@ -56,9 +56,9 @@ type Service struct {
 
 func New(db *sql.DB, cfg config.Config) *Service {
 	return &Service{
-		DB:          db,
-		Config:      cfg,
-		Client:      &http.Client{Timeout: 60 * time.Second},
+		DB:            db,
+		Config:        cfg,
+		Client:        &http.Client{Timeout: 60 * time.Second},
 		quotesCache:   map[string]quoteCacheEntry{},
 		quoteFailures: map[string]time.Time{},
 		yahooResolved: map[string]string{},
@@ -698,6 +698,14 @@ var importTickerDenylist = map[string]struct{}{
 }
 
 func (s *Service) upsertHoldings(ctx context.Context, holdings []models.HoldingPayload, source string) error {
+	return s.upsertHoldingsMode(ctx, holdings, source, true)
+}
+
+// upsertHoldingsMode writes holdings for source. With removeMissing, the
+// source's positions absent from holdings are deleted (subject to the
+// incomplete-import guard); without it, they are left untouched so the caller
+// can decide (Pluggy only removes positions it explicitly reports as sold).
+func (s *Service) upsertHoldingsMode(ctx context.Context, holdings []models.HoldingPayload, source string, removeMissing bool) error {
 	filtered := make([]models.HoldingPayload, 0, len(holdings))
 	for _, h := range holdings {
 		if _, skip := importTickerDenylist[h.Ticker]; skip {
@@ -761,6 +769,10 @@ func (s *Service) upsertHoldings(ctx context.Context, holdings []models.HoldingP
 			return err
 		}
 		seenAssetIDs = append(seenAssetIDs, assetID)
+	}
+
+	if !removeMissing {
+		return tx.Commit()
 	}
 
 	var existingCount int
@@ -834,6 +846,43 @@ func (s *Service) SetManualAvgPrice(ctx context.Context, ticker string, price *f
 
 // ErrPositionNotFound is returned when a ticker has no stored position.
 var ErrPositionNotFound = errors.New("position not found")
+
+// positionTickersBySource lists the tickers of every position from source.
+func (s *Service) positionTickersBySource(ctx context.Context, source string) ([]string, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT a.ticker FROM positions p JOIN assets a ON a.id = p.asset_id WHERE p.user_id=? AND p.source=? ORDER BY a.ticker`, s.Config.DefaultUserID, source)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]string, 0)
+	for rows.Next() {
+		var t string
+		if err := rows.Scan(&t); err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+// removePositionsByTickers deletes source's positions for the given tickers,
+// returning how many rows went away.
+func (s *Service) removePositionsByTickers(ctx context.Context, source string, tickers []string) (int64, error) {
+	if len(tickers) == 0 {
+		return 0, nil
+	}
+	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(tickers)), ",")
+	args := make([]any, 0, len(tickers)+2)
+	args = append(args, s.Config.DefaultUserID, source)
+	for _, t := range tickers {
+		args = append(args, t)
+	}
+	res, err := s.DB.ExecContext(ctx, `DELETE FROM positions WHERE user_id=? AND source=? AND asset_id IN (SELECT id FROM assets WHERE ticker IN (`+placeholders+`))`, args...)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
 
 // removePositionsBySource deletes every position from one import source,
 // returning how many rows went away. Used to drop leftover B3 positions now
