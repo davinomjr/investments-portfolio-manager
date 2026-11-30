@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { restorePosition, type RemovedPosition } from "@/lib/api";
+import { dismissRemovedPosition, restorePosition, type RemovedPosition } from "@/lib/api";
 import { formatHoldingLabel } from "@/lib/asset-style";
 import { useVisibility } from "@/components/visibility-context";
 
@@ -24,14 +24,14 @@ export function RemovedPositions({ positions }: { positions: RemovedPosition[] }
 
   if (positions.length === 0) return null;
 
-  const onRestore = async (ticker: string) => {
+  const run = async (ticker: string, action: (t: string) => Promise<void>, failure: string) => {
     setBusy(ticker);
     setError(null);
     try {
-      await restorePosition(ticker);
+      await action(ticker);
       router.refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to restore position.");
+      setError(err instanceof Error ? err.message : failure);
     } finally {
       setBusy(null);
     }
@@ -41,7 +41,7 @@ export function RemovedPositions({ positions }: { positions: RemovedPosition[] }
     <section className="rounded-[2rem] border border-amber-300/25 bg-[#222530] p-4 md:p-6">
       <p className="text-xs uppercase tracking-[0.3em] text-amber-300/80">Recently removed</p>
       <p className="mt-2 text-sm text-white/65">
-        These positions were in your portfolio in the last two weeks but a sync removed them. If you still hold one, restore it.
+        These positions were in your portfolio in the last two weeks but a sync removed them. Restore the ones you still hold; dismiss the ones you sold.
       </p>
       <ul className="mt-4 flex flex-col gap-2">
         {positions.map((p) => (
@@ -52,14 +52,24 @@ export function RemovedPositions({ positions }: { positions: RemovedPosition[] }
                 {visible ? `${p.quantity} · ${brl.format(p.market_value_brl)}` : "**"} · last seen {formatDay(p.last_seen)}
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => void onRestore(p.ticker)}
-              disabled={busy !== null}
-              className="rounded-full border border-white bg-white px-4 py-2 text-sm font-semibold text-[#1a1d25] transition hover:bg-transparent hover:text-white disabled:opacity-50"
-            >
-              {busy === p.ticker ? "Restoring..." : "Restore"}
-            </button>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => void run(p.ticker, dismissRemovedPosition, "Failed to dismiss position.")}
+                disabled={busy !== null}
+                className="rounded-full border border-white/30 px-4 py-2 text-sm font-semibold text-white/80 transition hover:border-white hover:text-white disabled:opacity-50"
+              >
+                Dismiss
+              </button>
+              <button
+                type="button"
+                onClick={() => void run(p.ticker, restorePosition, "Failed to restore position.")}
+                disabled={busy !== null}
+                className="rounded-full border border-white bg-white px-4 py-2 text-sm font-semibold text-[#1a1d25] transition hover:bg-transparent hover:text-white disabled:opacity-50"
+              >
+                {busy === p.ticker ? "Working..." : "Restore"}
+              </button>
+            </div>
           </li>
         ))}
       </ul>

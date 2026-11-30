@@ -267,6 +267,16 @@ export async function restorePosition(ticker: string): Promise<void> {
   }
 }
 
+// Hides a removed position the user doesn't want to restore.
+export async function dismissRemovedPosition(ticker: string): Promise<void> {
+  const base = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
+  const response = await fetch(`${base}/api/positions/${encodeURIComponent(ticker)}/dismiss-removed`, { method: "POST" });
+  if (!response.ok && response.status !== 204) {
+    const payload = await response.json().catch(() => ({}));
+    throw new Error(payload.detail ?? "Failed to dismiss position.");
+  }
+}
+
 export async function fetchMonteCarloSimulation(
   query: Partial<{ years: number; simulations: number; expected_return: number; volatility: number }> = {},
 ): Promise<MonteCarloResponse> {
