@@ -306,22 +306,25 @@ func TestLoadTrackedAssetsIncludesPluggyPositions(t *testing.T) {
 	}
 }
 
-func TestPluggyWithdrawnTickers(t *testing.T) {
-	got := pluggyWithdrawnTickers([]PluggyInvestment{
-		{Code: "HGRU11", Type: "EQUITY", Subtype: "REAL_ESTATE_FUND", Status: "TOTAL_WITHDRAWAL"},
-		{Code: "BBAS3", Type: "EQUITY", Subtype: "STOCK", Status: "ACTIVE", Quantity: fp(10)},
-		{Name: "LTN", Type: "FIXED_INCOME", Subtype: "TREASURY", Status: "TOTAL_WITHDRAWAL", DueDate: "2029-01-01T03:00:00.000Z"},
-		{Code: "PETRA30", Type: "EQUITY", Subtype: "OPTION", Status: "TOTAL_WITHDRAWAL"},
+func TestPluggyWithdrawn(t *testing.T) {
+	got := pluggyWithdrawn([]PluggyInvestment{
+		{ID: "a", Code: "HGRU11", Type: "EQUITY", Subtype: "REAL_ESTATE_FUND", Status: "TOTAL_WITHDRAWAL"},
+		{ID: "b", Code: "BBAS3", Type: "EQUITY", Subtype: "STOCK", Status: "ACTIVE", Quantity: fp(10)},
+		{ID: "c", Name: "LTN", Type: "FIXED_INCOME", Subtype: "TREASURY", Status: "TOTAL_WITHDRAWAL", DueDate: "2029-01-01T03:00:00.000Z"},
+		{ID: "d", Name: "LTN", Type: "FIXED_INCOME", Subtype: "TREASURY", Status: "TOTAL_WITHDRAWAL", DueDate: "2029-01-01T03:00:00.000Z"},
+		{ID: "e", Code: "PETRA30", Type: "EQUITY", Subtype: "OPTION", Status: "TOTAL_WITHDRAWAL"},
 	})
-	want := []string{"HGRU11", "TDPREFIXADO2029"}
-	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
-		t.Fatalf("got %v want %v", got, want)
+	if len(got) != 2 || strings.Join(got["HGRU11"], ",") != "a" || strings.Join(got["TDPREFIXADO2029"], ",") != "c,d" {
+		t.Fatalf("got %v", got)
 	}
 }
 
-// A position missing from one Pluggy response (e.g. a broker's Open Finance
-// data failed to refresh) must survive; only explicitly sold ones go.
-func TestImportPluggyKeepsUnreportedAndRemovesSold(t *testing.T) {
+// Reproduces the production incident: Pluggy reported two held NTN-B bonds as
+// TOTAL_WITHDRAWAL with no sale. They must be kept; a withdrawn FII with a
+// recent SELL transaction is removed; an unreported position is kept.
+func TestImportPluggyOnlyRemovesConfirmedSales(t *testing.T) {
+	recent := time.Now().Add(-48 * time.Hour).UTC().Format(time.RFC3339)
+	old := time.Now().Add(-200 * 24 * time.Hour).UTC().Format(time.RFC3339)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/auth":
@@ -332,12 +335,21 @@ func TestImportPluggyKeepsUnreportedAndRemovesSold(t *testing.T) {
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"totalPages": 1,
 				"results": []map[string]any{
-					{"code": "BBAS3", "type": "EQUITY", "subtype": "STOCK", "status": "ACTIVE", "quantity": 1300, "value": 16.9, "balance": 21970},
-					{"code": "HGRU11", "type": "EQUITY", "subtype": "REAL_ESTATE_FUND", "status": "TOTAL_WITHDRAWAL", "quantity": 0},
-					// Active bond without a quantity: skipped, but reported in the job detail.
-					{"name": "NTNB PRINC", "type": "FIXED_INCOME", "subtype": "TREASURY", "status": "ACTIVE", "rateType": "IPCA", "dueDate": "2040-08-15T03:00:00.000Z", "balance": 41000},
+					{"id": "bbas", "code": "BBAS3", "type": "EQUITY", "subtype": "STOCK", "status": "ACTIVE", "quantity": 1300, "value": 16.9, "balance": 21970},
+					{"id": "hgru", "code": "HGRU11", "type": "EQUITY", "subtype": "REAL_ESTATE_FUND", "status": "TOTAL_WITHDRAWAL", "quantity": 0},
+					{"id": "ntnb32", "name": "NTNB PRINC", "type": "FIXED_INCOME", "subtype": "TREASURY", "status": "TOTAL_WITHDRAWAL", "rateType": "IPCA", "dueDate": "2032-08-15T03:00:00.000Z", "quantity": 0},
+					{"id": "ntnb40", "name": "NTNB PRINC", "type": "FIXED_INCOME", "subtype": "TREASURY", "status": "TOTAL_WITHDRAWAL", "rateType": "IPCA", "dueDate": "2040-08-15T03:00:00.000Z", "quantity": 0},
+					// Active bond without a quantity: skipped, reported in the job detail.
+					{"id": "lft", "name": "LFT", "type": "FIXED_INCOME", "subtype": "TREASURY", "status": "ACTIVE", "rateType": "SELIC", "dueDate": "2031-03-01T03:00:00.000Z", "balance": 29000},
 				},
 			})
+		case "/investments/hgru/transactions":
+			_ = json.NewEncoder(w).Encode(map[string]any{"results": []map[string]any{{"type": "SELL", "date": recent}}})
+		case "/investments/ntnb32/transactions":
+			// Only an old sale: doesn't confirm today's withdrawal.
+			_ = json.NewEncoder(w).Encode(map[string]any{"results": []map[string]any{{"type": "SELL", "date": old}, {"type": "BUY", "date": recent}}})
+		case "/investments/ntnb40/transactions":
+			_ = json.NewEncoder(w).Encode(map[string]any{"results": []map[string]any{}})
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -351,6 +363,7 @@ func TestImportPluggyKeepsUnreportedAndRemovesSold(t *testing.T) {
 		{Ticker: "HGRU11", Quantity: 10, AveragePrice: 120, AssetType: "fii"},
 		{Ticker: "TDIPCA2032", Quantity: 21.2, AveragePrice: 3124, AssetType: "government_bond"},
 		{Ticker: "TDIPCA2040", Quantity: 23.19, AveragePrice: 1788, AssetType: "government_bond"},
+		{Ticker: "TDSELIC2031", Quantity: 1.47, AveragePrice: 20241, AssetType: "government_bond"},
 	}, "pluggy"); err != nil {
 		t.Fatal(err)
 	}
@@ -367,14 +380,64 @@ func TestImportPluggyKeepsUnreportedAndRemovesSold(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "BBAS3,TDIPCA2032,TDIPCA2040"
-	if got := strings.Join(tickers, ","); got != want {
-		t.Fatalf("positions: got %s want %s (HGRU11 sold, bonds kept)", got, want)
+	if got, want := strings.Join(tickers, ","), "BBAS3,TDIPCA2032,TDIPCA2040,TDSELIC2031"; got != want {
+		t.Fatalf("positions: got %s want %s", got, want)
 	}
 	job, _ := svc.GetLatestImportJob(ctx, []string{"pluggy"})
-	for _, frag := range []string{"removed 1 sold", "kept 2 not reported by Pluggy (TDIPCA2032, TDIPCA2040)", "skipped active: NTNB PRINC (zero quantity)"} {
+	for _, frag := range []string{
+		"removed 1 sold (HGRU11)",
+		"kept 2 marked withdrawn without a sale (TDIPCA2032, TDIPCA2040)",
+		"kept 1 not reported by Pluggy (TDSELIC2031)",
+		"skipped active: LFT (zero quantity)",
+	} {
 		if !strings.Contains(job.Detail, frag) {
 			t.Errorf("job detail %q missing %q", job.Detail, frag)
 		}
+	}
+}
+
+func TestRestoreRemovedPosition(t *testing.T) {
+	svc := newTestServiceWithConfig(t, config.Config{DefaultUserID: 1})
+	ctx := context.Background()
+	if err := svc.upsertHoldings(ctx, []models.HoldingPayload{
+		{Ticker: "BBAS3", Quantity: 1300, AveragePrice: 14, AssetType: "stock"},
+		{Ticker: "TDIPCA2040", Quantity: 23.19, AveragePrice: 1788, AssetType: "government_bond", CompanyName: "TD NTNB 2040"},
+	}, "pluggy"); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.SnapshotPortfolio(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.removePositionsByTickers(ctx, "pluggy", []string{"TDIPCA2040"}); err != nil {
+		t.Fatal(err)
+	}
+
+	removed, err := svc.RecentlyRemovedPositions(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(removed) != 1 || removed[0].Ticker != "TDIPCA2040" || removed[0].Quantity != 23.19 || removed[0].CompanyName != "TD NTNB 2040" {
+		t.Fatalf("removed: %+v", removed)
+	}
+
+	if err := svc.RestorePosition(ctx, "tdipca2040"); err != nil {
+		t.Fatal(err)
+	}
+	var qty, avg float64
+	var source string
+	if err := svc.DB.QueryRowContext(ctx, `SELECT p.quantity, p.avg_price, p.source FROM positions p JOIN assets a ON a.id=p.asset_id WHERE a.ticker='TDIPCA2040'`).Scan(&qty, &avg, &source); err != nil {
+		t.Fatal(err)
+	}
+	if qty != 23.19 || avg != 1788 || source != "pluggy" {
+		t.Fatalf("restored: qty=%v avg=%v source=%s", qty, avg, source)
+	}
+	if removed, _ := svc.RecentlyRemovedPositions(ctx); len(removed) != 0 {
+		t.Fatalf("restored position still listed as removed: %+v", removed)
+	}
+	if err := svc.RestorePosition(ctx, "TDIPCA2040"); !errors.Is(err, ErrPositionExists) {
+		t.Fatalf("second restore: want ErrPositionExists, got %v", err)
+	}
+	if err := svc.RestorePosition(ctx, "XXXX3"); !errors.Is(err, ErrPositionNotFound) {
+		t.Fatalf("unknown ticker: want ErrPositionNotFound, got %v", err)
 	}
 }

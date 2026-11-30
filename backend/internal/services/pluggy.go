@@ -297,11 +297,11 @@ func pluggyTickerAndName(inv PluggyInvestment, assetType string) (ticker, displa
 	}
 }
 
-// pluggyWithdrawnTickers lists tickers Pluggy explicitly reports as fully
-// sold (status TOTAL_WITHDRAWAL). Only these may be removed by a sync.
-func pluggyWithdrawnTickers(investments []PluggyInvestment) []string {
-	seen := map[string]bool{}
-	out := make([]string, 0)
+// pluggyWithdrawn maps each ticker Pluggy reports as TOTAL_WITHDRAWAL to the
+// IDs of those investment records. Withdrawn alone is not proof of a sale:
+// Open Finance feeds have reported held Tesouro bonds as withdrawn.
+func pluggyWithdrawn(investments []PluggyInvestment) map[string][]string {
+	out := map[string][]string{}
 	for _, inv := range investments {
 		if !strings.EqualFold(inv.Status, "TOTAL_WITHDRAWAL") {
 			continue
@@ -310,12 +310,57 @@ func pluggyWithdrawnTickers(investments []PluggyInvestment) []string {
 		if assetType == "" {
 			continue
 		}
-		if ticker, _ := pluggyTickerAndName(inv, assetType); ticker != "" && !seen[ticker] {
-			seen[ticker] = true
-			out = append(out, ticker)
+		if ticker, _ := pluggyTickerAndName(inv, assetType); ticker != "" {
+			out[ticker] = append(out[ticker], inv.ID)
 		}
 	}
 	return out
+}
+
+// pluggySaleLookback bounds how old a SELL transaction may be to confirm
+// that a withdrawn position was really sold.
+const pluggySaleLookback = 60 * 24 * time.Hour
+
+// pluggyHasRecentSale reports whether any of the investment records has a
+// SELL transaction within pluggySaleLookback. Errors count as "no".
+func (s *Service) pluggyHasRecentSale(ctx context.Context, client *http.Client, apiKey string, investmentIDs []string) bool {
+	cutoff := time.Now().Add(-pluggySaleLookback)
+	for _, id := range investmentIDs {
+		if id == "" {
+			continue
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.pluggyBaseURL()+"/investments/"+url.PathEscape(id)+"/transactions?pageSize=500", nil)
+		if err != nil {
+			continue
+		}
+		req.Header.Set("X-API-KEY", apiKey)
+		resp, err := client.Do(req)
+		if err != nil {
+			log.Printf("pluggy transactions %s: %v", id, err)
+			continue
+		}
+		var out struct {
+			Results []struct {
+				Type string `json:"type"`
+				Date string `json:"date"`
+			} `json:"results"`
+		}
+		decodeErr := json.NewDecoder(io.LimitReader(resp.Body, 5<<20)).Decode(&out)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK || decodeErr != nil {
+			log.Printf("pluggy transactions %s: status %d", id, resp.StatusCode)
+			continue
+		}
+		for _, tx := range out.Results {
+			if !strings.EqualFold(tx.Type, "SELL") {
+				continue
+			}
+			if when, err := time.Parse(time.RFC3339, tx.Date); err == nil && when.After(cutoff) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func pluggyAssetType(typ, subtype string) string {
@@ -516,10 +561,35 @@ func (s *Service) runPluggyJob(ctx context.Context, jobID int64) error {
 	for _, h := range holdings {
 		reported[h.Ticker] = true
 	}
+	stored, err := s.positionTickersBySource(ctx, "pluggy")
+	if err != nil {
+		return fail(err)
+	}
+
+	// A held position Pluggy marks as withdrawn is only removed when a SELL
+	// transaction confirms it; otherwise it's treated as a feed glitch.
+	withdrawn := pluggyWithdrawn(investments)
 	sold := make([]string, 0)
-	for _, t := range pluggyWithdrawnTickers(investments) {
-		if !reported[t] {
-			sold = append(sold, t)
+	unconfirmed := make([]string, 0)
+	if len(withdrawn) > 0 {
+		var client *http.Client
+		var apiKey string
+		for _, t := range stored {
+			ids, ok := withdrawn[t]
+			if !ok || reported[t] {
+				continue
+			}
+			if client == nil {
+				client = &http.Client{Timeout: 30 * time.Second}
+				if apiKey, err = s.pluggyAPIKey(ctx, client); err != nil {
+					return fail(err)
+				}
+			}
+			if s.pluggyHasRecentSale(ctx, client, apiKey, ids) {
+				sold = append(sold, t)
+			} else {
+				unconfirmed = append(unconfirmed, t)
+			}
 		}
 	}
 	removed, err := s.removePositionsByTickers(ctx, "pluggy", sold)
@@ -527,16 +597,20 @@ func (s *Service) runPluggyJob(ctx context.Context, jobID int64) error {
 		return fail(err)
 	}
 	if removed > 0 {
-		detail += fmt.Sprintf(", removed %d sold", removed)
+		detail += fmt.Sprintf(", removed %d sold (%s)", removed, strings.Join(sold, ", "))
+	}
+	if len(unconfirmed) > 0 {
+		detail += fmt.Sprintf(", kept %d marked withdrawn without a sale (%s)", len(unconfirmed), strings.Join(unconfirmed, ", "))
+		log.Printf("pluggy sync: kept %d positions Pluggy marks withdrawn but shows no sale: %s", len(unconfirmed), strings.Join(unconfirmed, ", "))
+	}
+	isUnconfirmed := make(map[string]bool, len(unconfirmed))
+	for _, t := range unconfirmed {
+		isUnconfirmed[t] = true
 	}
 
-	stored, err := s.positionTickersBySource(ctx, "pluggy")
-	if err != nil {
-		return fail(err)
-	}
 	kept := make([]string, 0)
 	for _, t := range stored {
-		if !reported[t] {
+		if !reported[t] && !isUnconfirmed[t] && !contains(sold, t) {
 			kept = append(kept, t)
 		}
 	}
@@ -574,6 +648,15 @@ func describeActiveSkips(skipped []PluggySkipped) string {
 		parts = append(parts, fmt.Sprintf("%s (%s)", strings.TrimSpace(sk.Name), sk.Reason))
 	}
 	return strings.Join(parts, ", ")
+}
+
+func contains(list []string, v string) bool {
+	for _, x := range list {
+		if x == v {
+			return true
+		}
+	}
+	return false
 }
 
 func truncate(s string, n int) string {
