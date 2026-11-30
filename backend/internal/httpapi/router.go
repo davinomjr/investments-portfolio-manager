@@ -35,6 +35,8 @@ func New(svc *services.Service, cfg config.Config) http.Handler {
 	authed.HandleFunc("GET /positions", server.handlePositions)
 	authed.HandleFunc("PATCH /positions/visibility", server.handleSetPositionsVisibility)
 	authed.HandleFunc("PATCH /positions/{ticker}/avg-price", server.handleSetAvgPrice)
+	authed.HandleFunc("GET /positions/removed", server.handleRemovedPositions)
+	authed.HandleFunc("POST /positions/{ticker}/restore", server.handleRestorePosition)
 	authed.HandleFunc("GET /stocks/latest-results", server.handleLatestResults)
 	authed.HandleFunc("GET /stocks/{ticker}/sentiment", server.handleTickerSentiment)
 	authed.HandleFunc("GET /fiis/latest-results", server.handleLatestFIIResults)
@@ -232,6 +234,27 @@ func (s *Server) handleSetAvgPrice(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err.Error(), http.StatusNotFound)
 	case err != nil:
 		writeErr(w, err.Error(), http.StatusBadRequest)
+	default:
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// handleRemovedPositions lists recently held positions that are gone now.
+func (s *Server) handleRemovedPositions(w http.ResponseWriter, r *http.Request) {
+	resp, err := s.Service.RecentlyRemovedPositions(r.Context())
+	writeJSON(w, resp, err, http.StatusOK)
+}
+
+// handleRestorePosition re-creates a removed position from its last snapshot.
+func (s *Server) handleRestorePosition(w http.ResponseWriter, r *http.Request) {
+	err := s.Service.RestorePosition(r.Context(), r.PathValue("ticker"))
+	switch {
+	case errors.Is(err, services.ErrPositionNotFound):
+		writeErr(w, "no recent snapshot for this ticker", http.StatusNotFound)
+	case errors.Is(err, services.ErrPositionExists):
+		writeErr(w, err.Error(), http.StatusConflict)
+	case err != nil:
+		writeErr(w, err.Error(), http.StatusInternalServerError)
 	default:
 		w.WriteHeader(http.StatusNoContent)
 	}
