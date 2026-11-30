@@ -441,3 +441,43 @@ func TestRestoreRemovedPosition(t *testing.T) {
 		t.Fatalf("unknown ticker: want ErrPositionNotFound, got %v", err)
 	}
 }
+
+func TestDismissRemovedPosition(t *testing.T) {
+	svc := newTestServiceWithConfig(t, config.Config{DefaultUserID: 1})
+	ctx := context.Background()
+	if err := svc.upsertHoldings(ctx, []models.HoldingPayload{
+		{Ticker: "BBAS3", Quantity: 1300, AveragePrice: 14, AssetType: "stock"},
+		{Ticker: "HGRU11", Quantity: 10, AveragePrice: 120, AssetType: "fii"},
+	}, "pluggy"); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.SnapshotPortfolio(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.removePositionsByTickers(ctx, "pluggy", []string{"HGRU11"}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := svc.DismissRemovedPosition(ctx, "hgru11"); err != nil {
+		t.Fatal(err)
+	}
+	if removed, _ := svc.RecentlyRemovedPositions(ctx); len(removed) != 0 {
+		t.Fatalf("dismissed position still listed: %+v", removed)
+	}
+	if err := svc.DismissRemovedPosition(ctx, "BBAS3"); !errors.Is(err, ErrPositionNotFound) {
+		t.Fatalf("held ticker: want ErrPositionNotFound, got %v", err)
+	}
+
+	// Held again and removed on a later day → shown again.
+	tomorrow := time.Now().In(snapshotLocation).AddDate(0, 0, 1).Format("2006-01-02")
+	if _, err := svc.DB.ExecContext(ctx, `INSERT INTO position_snapshots(snapshot_date,ticker,asset_type,currency,quantity,avg_price,cost_basis_brl,market_value_brl,quote_status,captured_at) VALUES(?, 'HGRU11', 'fii', 'BRL', 5, 120, 600, 600, 'missing', ?)`, tomorrow, time.Now().UTC().Format(time.RFC3339)); err != nil {
+		t.Fatal(err)
+	}
+	removed, err := svc.RecentlyRemovedPositions(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(removed) != 1 || removed[0].Ticker != "HGRU11" || removed[0].Quantity != 5 {
+		t.Fatalf("later removal should reappear: %+v", removed)
+	}
+}
