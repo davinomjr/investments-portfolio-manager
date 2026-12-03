@@ -19,10 +19,12 @@ RUN pip install --no-cache-dir -e ./worker
 COPY --from=go-builder /app/server ./server
 
 # Create runtime directories
-RUN mkdir -p /data /app/backend/data-cache
+RUN mkdir -p /data/cache
 
 ENV DATABASE_URL=/data/portfolio.db
-ENV DATA_CACHE_DIR=/app/backend/data-cache
+# On the /data volume so the Tesouro price index and CVM downloads survive
+# deploys (otherwise bond quotes are stale for ~1 min after every deploy).
+ENV DATA_CACHE_DIR=/data/cache
 ENV WORKER_DIR=/app/worker
 ENV WORKER_PYTHON=python3
 
