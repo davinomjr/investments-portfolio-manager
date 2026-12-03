@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
-import { setManualAvgPrice, type Position } from "@/lib/api";
+import { removePosition, setManualAvgPrice, type Position } from "@/lib/api";
 import { formatHoldingLabel, getAssetStyle } from "@/lib/asset-style";
 import { useVisibility } from "@/components/visibility-context";
 
@@ -157,6 +157,36 @@ function AvgPriceEditor({ position }: { position: Position }) {
   );
 }
 
+// Removes a position after confirmation, for holdings the sync source no
+// longer reports (a sync that still reports it adds it back).
+function RemovePositionButton({ position }: { position: Position }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const label = formatHoldingLabel(position.ticker, position.company_name, position.asset_type);
+  const onClick = async () => {
+    if (!window.confirm(`Remove ${label} from the portfolio?`)) return;
+    setBusy(true);
+    try {
+      await removePosition(position.ticker);
+      router.refresh();
+    } catch (err) {
+      window.alert(err instanceof Error ? err.message : "Failed to remove position.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <button
+      type="button"
+      onClick={() => void onClick()}
+      disabled={busy}
+      className="mt-1 block text-[10px] font-normal uppercase tracking-[0.2em] text-white/35 transition hover:text-rose-300 disabled:opacity-50"
+    >
+      {busy ? "Removing…" : "Remove"}
+    </button>
+  );
+}
+
 export function PositionsTable({ positions }: { positions: Position[] }) {
   const { visible } = useVisibility();
   const [sortKey, setSortKey] = useState<SortKey>("value");
@@ -221,6 +251,7 @@ export function PositionsTable({ positions }: { positions: Position[] }) {
                       {position.quote_status === "stale" ? (
                         <span className="ml-2 text-[10px] uppercase tracking-[0.2em] text-amber-300/80">stale</span>
                       ) : null}
+                      <RemovePositionButton position={position} />
                     </td>
                     <td className="hidden px-3 py-2.5 lg:table-cell md:px-4 md:py-3">
                       <span
