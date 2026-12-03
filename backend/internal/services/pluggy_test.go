@@ -482,58 +482,141 @@ func TestDismissRemovedPosition(t *testing.T) {
 	}
 }
 
-func TestShortIssuerAndFixedIncomeLabel(t *testing.T) {
-	cases := map[string]string{
-		"NU FINANCEIRA S.A. - SOCIEDADE DE CREDITO, FINANCIAMENTO E INVESTIMENTO": "Nu Financeira",
-		"BANCO INTER S.A.": "Banco Inter",
-		"ÉXITO CAPITAL":    "Éxito Capital",
-		"":                 "",
+func TestFixedIncomeLabelAndTicker(t *testing.T) {
+	cases := []struct {
+		inv         PluggyInvestment
+		label, tick string
+	}{
+		// Real Nubank shape: the issuer is embedded in the name.
+		{PluggyInvestment{Name: "CDB - NU FINANCEIRA S.A. - SOCIEDADE DE CREDITO, FINANCIAMENTO E INVESTIMENTO", DueDate: "2028-05-10T03:00:00.000Z"}, "CDB - NU FINANCEIRA", "CDBNUFINANCEIRA"},
+		// Issuer only in the issuer field.
+		{PluggyInvestment{Name: "LCI", Issuer: "BANCO INTER S.A."}, "LCI - BANCO INTER", "LCIBANCOINTER"},
+		// Bare name.
+		{PluggyInvestment{Name: "CDB"}, "CDB", "CDB"},
 	}
-	for in, want := range cases {
-		if got := shortIssuer(in); got != want {
-			t.Errorf("shortIssuer(%q)=%q want %q", in, got, want)
+	for _, c := range cases {
+		if got := pluggyFixedIncomeLabel(c.inv); got != c.label {
+			t.Errorf("label(%q)=%q want %q", c.inv.Name, got, c.label)
 		}
-	}
-	inv := PluggyInvestment{Name: "CDB", Issuer: "NU FINANCEIRA S.A. - SOCIEDADE DE CREDITO", DueDate: "2028-05-10T03:00:00.000Z"}
-	if got := pluggyFixedIncomeLabel(inv); got != "CDB Nu Financeira 2028" {
-		t.Errorf("label=%q", got)
-	}
-	if got := pluggyFixedIncomeTicker(inv); got != "CDBNUFINANCEIRA20280510" {
-		t.Errorf("ticker=%q", got)
-	}
-	// Minimal data still yields a stable ticker and a readable label.
-	bare := PluggyInvestment{Name: "CDB"}
-	if pluggyFixedIncomeTicker(bare) != "CDB" || pluggyFixedIncomeLabel(bare) != "CDB" {
-		t.Errorf("bare: ticker=%q label=%q", pluggyFixedIncomeTicker(bare), pluggyFixedIncomeLabel(bare))
+		if got := pluggyFixedIncomeTicker(c.inv); got != c.tick {
+			t.Errorf("ticker(%q)=%q want %q", c.inv.Name, got, c.tick)
+		}
 	}
 }
 
-// Shape seen from Nubank: a CDB reported as millions of R$ 0,01 units.
-func TestMapPluggyFixedIncomeAsOneUnit(t *testing.T) {
+// Nubank reports each CDB deposit separately (different maturities, odd
+// R$ 0,01 unit counts); they collapse into one position per product+issuer.
+func TestMapPluggyFixedIncomeGroupsDeposits(t *testing.T) {
 	holdings, skipped := mapPluggyInvestments([]PluggyInvestment{
-		{Name: "CDB", Type: "FIXED_INCOME", Subtype: "CDB", Status: "ACTIVE", Issuer: "NU FINANCEIRA S.A.", DueDate: "2028-05-10T03:00:00.000Z",
-			Quantity: fp(4286604.3424), Value: fp(0.01), AmountOriginal: fp(40000), Balance: 42866.04},
-		// Same product without amountOriginal: cost falls back to the balance.
-		{Name: "LCI", Type: "FIXED_INCOME", Subtype: "LCI", Status: "ACTIVE", Balance: 1000},
-		{Name: "CDB", Type: "FIXED_INCOME", Subtype: "CDB", Status: "ACTIVE", Balance: 0},
+		{Name: "CDB - NU FINANCEIRA S.A. - SOCIEDADE DE CREDITO, FINANCIAMENTO E INVESTIMENTO", Type: "FIXED_INCOME", Subtype: "CDB", Status: "ACTIVE", DueDate: "2028-05-10T03:00:00.000Z",
+			Quantity: fp(54303.4), Value: fp(0.01), AmountOriginal: fp(543.40), Balance: 656.14},
+		{Name: "CDB - NU FINANCEIRA S.A. - SOCIEDADE DE CREDITO, FINANCIAMENTO E INVESTIMENTO", Type: "FIXED_INCOME", Subtype: "CDB", Status: "ACTIVE", DueDate: "2027-01-02T03:00:00.000Z",
+			Quantity: fp(27003), Value: fp(0.01), AmountOriginal: fp(270.03), Balance: 270.12},
+		// No amountOriginal: cost falls back to the balance.
+		{Name: "CDB - NU FINANCEIRA S.A. - SOCIEDADE DE CREDITO, FINANCIAMENTO E INVESTIMENTO", Type: "FIXED_INCOME", Subtype: "CDB", Status: "ACTIVE", Balance: 83.74},
+		{Name: "LCI - BANCO INTER S.A.", Type: "FIXED_INCOME", Subtype: "LCI", Status: "ACTIVE", Balance: 1000},
+		{Name: "CDB - NU FINANCEIRA S.A. - SOCIEDADE DE CREDITO, FINANCIAMENTO E INVESTIMENTO", Type: "FIXED_INCOME", Subtype: "CDB", Status: "ACTIVE", Balance: 0},
 		{Code: "PLURAL", Name: "Plural Debentures", Type: "MUTUAL_FUND", Subtype: "MULTIMARKET_FUND", Status: "ACTIVE", Quantity: fp(2519.65), Value: fp(1.99), Balance: 5002.38},
 	})
 	if len(holdings) != 3 || len(skipped) != 1 || skipped[0].Reason != "zero balance" {
 		t.Fatalf("holdings=%+v skipped=%+v", holdings, skipped)
 	}
-	cdb := holdings[0]
-	if cdb.AssetType != "fixed_income" || cdb.Quantity != 1 || cdb.AveragePrice != 40000 || cdb.LastPrice != 42866.04 || cdb.CompanyName != "CDB Nu Financeira 2028" {
-		t.Errorf("cdb: %+v", cdb)
+	nu := holdings[0]
+	if nu.Ticker != "CDBNUFINANCEIRA" || nu.CompanyName != "CDB - NU FINANCEIRA" || nu.AssetType != "fixed_income" || nu.Quantity != 1 {
+		t.Errorf("nubank: %+v", nu)
 	}
-	if lci := holdings[1]; lci.Quantity != 1 || lci.AveragePrice != 1000 || lci.LastPrice != 1000 {
-		t.Errorf("lci: %+v", lci)
+	if nu.AveragePrice != 897.17 || nu.LastPrice != 1010 {
+		t.Errorf("nubank cost/value: avg=%v last=%v want 897.17/1010", nu.AveragePrice, nu.LastPrice)
+	}
+	if inter := holdings[1]; inter.Ticker != "LCIBANCOINTER" || inter.Quantity != 1 || inter.AveragePrice != 1000 {
+		t.Errorf("inter: %+v", inter)
 	}
 	if fund := holdings[2]; fund.AssetType != "fund" || fund.LastPrice != 1.99 {
 		t.Errorf("fund: %+v", fund)
 	}
 }
 
-// Import-reported prices value assets without a market quote.
+func TestIsSupersededPluggyRow(t *testing.T) {
+	groups := []string{"CDBNUFINANCEIRA"}
+	cases := []struct {
+		ticker, typ string
+		want        bool
+	}{
+		{"CDB", "other", true},
+		{"CDBNUFINANCEIRASASOC20280510", "fixed_income", true},
+		{"CDBNUFINANCEIRA", "fixed_income", false},
+		{"LCIBANCOINTER", "fixed_income", false},
+		{"TDIPCA2032", "government_bond", false},
+		{"BBAS3", "stock", false},
+	}
+	for _, c := range cases {
+		if got := isSupersededPluggyRow(c.ticker, c.typ, groups); got != c.want {
+			t.Errorf("isSupersededPluggyRow(%q,%q)=%v want %v", c.ticker, c.typ, got, c.want)
+		}
+	}
+}
+
+// The production state after #85: the legacy 42k "CDB" row and per-deposit
+// rows are replaced by one grouped position, and don't show as removed.
+func TestImportPluggyReplacesOutdatedFixedIncomeRows(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/auth":
+			_ = json.NewEncoder(w).Encode(map[string]string{"apiKey": "k"})
+		case "/items/item-1":
+			_ = json.NewEncoder(w).Encode(map[string]string{"status": "UPDATED"})
+		case "/investments":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"totalPages": 1,
+				"results": []map[string]any{
+					{"id": "a", "name": "CDB - NU FINANCEIRA S.A. - SOCIEDADE DE CREDITO, FINANCIAMENTO E INVESTIMENTO", "type": "FIXED_INCOME", "subtype": "CDB", "status": "ACTIVE", "dueDate": "2028-05-10T03:00:00.000Z", "amountOriginal": 543.40, "balance": 656.14},
+					{"id": "b", "name": "CDB - NU FINANCEIRA S.A. - SOCIEDADE DE CREDITO, FINANCIAMENTO E INVESTIMENTO", "type": "FIXED_INCOME", "subtype": "CDB", "status": "ACTIVE", "dueDate": "2027-01-02T03:00:00.000Z", "amountOriginal": 270.03, "balance": 270.12},
+					{"id": "c", "code": "BBAS3", "type": "EQUITY", "subtype": "STOCK", "status": "ACTIVE", "quantity": 1300, "value": 17, "balance": 22100},
+				},
+			})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	svc := newTestServiceWithConfig(t, config.Config{DefaultUserID: 1, PluggyClientID: "id", PluggyClientSecret: "secret", PluggyItemIDs: []string{"item-1"}, PluggyBaseURL: srv.URL})
+	ctx := context.Background()
+	if err := svc.upsertHoldings(ctx, []models.HoldingPayload{
+		{Ticker: "CDB", Quantity: 4286604.34, AveragePrice: 0.01, AssetType: "other"},
+		{Ticker: "CDBNUFINANCEIRASASOC20280510", Quantity: 1, AveragePrice: 543.40, AssetType: "fixed_income"},
+		{Ticker: "CDBNUFINANCEIRASASOC20270102", Quantity: 1, AveragePrice: 270.03, AssetType: "fixed_income"},
+		{Ticker: "BBAS3", Quantity: 1300, AveragePrice: 17, AssetType: "stock"},
+		{Ticker: "TDIPCA2032", Quantity: 21.2, AveragePrice: 3124, AssetType: "government_bond"},
+	}, "pluggy"); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.SnapshotPortfolio(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	jobID, _, err := svc.createJob(ctx, "pluggy", "running", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.runPluggyJob(ctx, jobID); err != nil {
+		t.Fatal(err)
+	}
+
+	tickers, _ := svc.positionTickersBySource(ctx, "pluggy")
+	if got, want := strings.Join(tickers, ","), "BBAS3,CDBNUFINANCEIRA,TDIPCA2032"; got != want {
+		t.Fatalf("positions: got %s want %s (legacy CDB rows replaced, unreported bond kept)", got, want)
+	}
+	removed, _ := svc.RecentlyRemovedPositions(ctx)
+	if len(removed) != 0 {
+		t.Fatalf("replaced rows must not show as removed: %+v", removed)
+	}
+	job, _ := svc.GetLatestImportJob(ctx, []string{"pluggy"})
+	if !strings.Contains(job.Detail, "replaced 3 outdated rows") || !strings.Contains(job.Detail, "kept 1 not reported by Pluggy (TDIPCA2032)") {
+		t.Errorf("job detail: %s", job.Detail)
+	}
+}
+
 func TestImportPriceValuesFixedIncome(t *testing.T) {
 	svc := newTestServiceWithConfig(t, config.Config{DefaultUserID: 1, QuotesEnabled: true, QuotesTTL: time.Minute})
 	ctx := context.Background()
