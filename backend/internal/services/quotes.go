@@ -45,7 +45,7 @@ type quoteRequest struct {
 // import's own price instead.
 func isQuotableAssetType(t string) bool {
 	switch t {
-	case "international_bond", "fund":
+	case "international_bond", "fund", "fixed_income":
 		return false
 	}
 	return true

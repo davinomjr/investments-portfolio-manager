@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"investments-portfolio-manager/backend/internal/models"
 )
@@ -227,6 +228,19 @@ func mapPluggyInvestments(investments []PluggyInvestment) ([]models.HoldingPaylo
 		if inv.Quantity != nil {
 			quantity = *inv.Quantity
 		}
+		// Fixed income (CDB, RDB, LCI…) is held as one unit worth its current
+		// balance: brokers report odd unit counts (Nubank: R$ 0,01 units).
+		current := inv.Balance
+		if current <= 0 && inv.Amount != nil {
+			current = *inv.Amount
+		}
+		if assetType == "fixed_income" {
+			if current <= 0 {
+				skip("zero balance")
+				continue
+			}
+			quantity = 1
+		}
 		if quantity <= 0 {
 			skip("zero quantity")
 			continue
@@ -242,10 +256,22 @@ func mapPluggyInvestments(investments []PluggyInvestment) ([]models.HoldingPaylo
 		switch {
 		case inv.AmountOriginal != nil && *inv.AmountOriginal > 0:
 			avg = *inv.AmountOriginal / quantity
+		case assetType == "fixed_income":
+			avg = current
 		case inv.Value != nil && *inv.Value > 0:
 			avg = *inv.Value
 		case inv.Balance > 0:
 			avg = inv.Balance / quantity
+		}
+		// Current unit price as reported by the institution.
+		var last float64
+		switch {
+		case assetType == "fixed_income":
+			last = current
+		case inv.Value != nil && *inv.Value > 0:
+			last = *inv.Value
+		case current > 0:
+			last = current / quantity
 		}
 
 		broker := ""
@@ -257,6 +283,7 @@ func mapPluggyInvestments(investments []PluggyInvestment) ([]models.HoldingPaylo
 			h := &holdings[i]
 			total := h.Quantity + quantity
 			h.AveragePrice = (h.AveragePrice*h.Quantity + avg*quantity) / total
+			h.LastPrice = (h.LastPrice*h.Quantity + last*quantity) / total
 			h.Quantity = total
 			if broker != "" && !strings.Contains(h.Broker, broker) {
 				h.Broker = strings.TrimPrefix(h.Broker+", "+broker, ", ")
@@ -272,10 +299,12 @@ func mapPluggyInvestments(investments []PluggyInvestment) ([]models.HoldingPaylo
 			AssetType:    assetType,
 			Currency:     defaultString(inv.CurrencyCode, "BRL"),
 			CompanyName:  displayName,
+			LastPrice:    last,
 		})
 	}
 	for i := range holdings {
 		holdings[i].AveragePrice = math.Round(holdings[i].AveragePrice*1e6) / 1e6
+		holdings[i].LastPrice = math.Round(holdings[i].LastPrice*1e6) / 1e6
 	}
 	return holdings, skipped
 }
@@ -286,6 +315,8 @@ func pluggyTickerAndName(inv PluggyInvestment, assetType string) (ticker, displa
 	switch assetType {
 	case "government_bond":
 		return pluggyTreasuryTicker(inv), pluggyTreasuryLabel(inv)
+	case "fixed_income":
+		return pluggyFixedIncomeTicker(inv), pluggyFixedIncomeLabel(inv)
 	case "fund", "other":
 		ticker = normalizeTickerText(inv.Name)
 		if len(ticker) > 40 {
@@ -387,7 +418,7 @@ func pluggyAssetType(typ, subtype string) string {
 		if strings.EqualFold(subtype, "TREASURY") {
 			return "government_bond"
 		}
-		return "other"
+		return "fixed_income"
 	}
 	return ""
 }
@@ -462,6 +493,59 @@ func pluggyTreasuryLabel(inv PluggyInvestment) string {
 		bond = indexer
 	}
 	return strings.TrimSpace("TD " + bond + " " + year)
+}
+
+// pluggyFixedIncomeTicker identifies a fixed-income product by name, issuer
+// and maturity, so two CDBs from different issuers/dates don't merge.
+func pluggyFixedIncomeTicker(inv PluggyInvestment) string {
+	ticker := normalizeTickerText(inv.Name)
+	if len(ticker) > 20 {
+		ticker = ticker[:20]
+	}
+	if issuer := normalizeTickerText(shortIssuer(inv.Issuer)); issuer != "" {
+		ticker += issuer
+	}
+	if len(inv.DueDate) >= 10 {
+		ticker += strings.ReplaceAll(inv.DueDate[:10], "-", "")
+	}
+	return ticker
+}
+
+// pluggyFixedIncomeLabel gives e.g. "CDB Nu Financeira 2028".
+func pluggyFixedIncomeLabel(inv PluggyInvestment) string {
+	parts := []string{strings.TrimSpace(inv.Name)}
+	if issuer := shortIssuer(inv.Issuer); issuer != "" && !strings.Contains(strings.ToUpper(inv.Name), strings.ToUpper(issuer)) {
+		parts = append(parts, issuer)
+	}
+	if len(inv.DueDate) >= 4 {
+		parts = append(parts, inv.DueDate[:4])
+	}
+	return strings.Join(parts, " ")
+}
+
+// issuerStopWords end the descriptive part of an issuer's legal name.
+var issuerStopWords = map[string]bool{"S.A.": true, "S/A": true, "SA": true, "S.A": true, "LTDA": true, "LTDA.": true, "-": true, "SOCIEDADE": true}
+
+// shortIssuer keeps the first two descriptive words of an issuer's legal
+// name, title-cased: "NU FINANCEIRA S.A. - SOCIEDADE…" → "Nu Financeira".
+func shortIssuer(issuer string) string {
+	out := make([]string, 0, 2)
+	for _, w := range strings.Fields(issuer) {
+		if issuerStopWords[strings.ToUpper(w)] {
+			break
+		}
+		w = strings.Trim(w, ",.")
+		if w == "" {
+			continue
+		}
+		r := []rune(strings.ToLower(w))
+		r[0] = unicode.ToUpper(r[0])
+		out = append(out, string(r))
+		if len(out) == 2 {
+			break
+		}
+	}
+	return strings.Join(out, " ")
 }
 
 // fundNameStopWords mark where a fund's legal name stops being descriptive
