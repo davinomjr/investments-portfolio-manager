@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -13,7 +14,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
 
 	"investments-portfolio-manager/backend/internal/models"
 )
@@ -281,6 +281,12 @@ func mapPluggyInvestments(investments []PluggyInvestment) ([]models.HoldingPaylo
 
 		if i, ok := index[ticker]; ok {
 			h := &holdings[i]
+			if assetType == "fixed_income" {
+				// Deposits of the same product/issuer add up into one unit.
+				h.AveragePrice += avg
+				h.LastPrice += last
+				continue
+			}
 			total := h.Quantity + quantity
 			h.AveragePrice = (h.AveragePrice*h.Quantity + avg*quantity) / total
 			h.LastPrice = (h.LastPrice*h.Quantity + last*quantity) / total
@@ -495,54 +501,53 @@ func pluggyTreasuryLabel(inv PluggyInvestment) string {
 	return strings.TrimSpace("TD " + bond + " " + year)
 }
 
-// pluggyFixedIncomeTicker identifies a fixed-income product by name, issuer
-// and maturity, so two CDBs from different issuers/dates don't merge.
+// pluggyFixedIncomeTicker groups fixed income by product and issuer: every
+// Nubank CDB deposit (one investment per deposit and maturity) lands on the
+// same "CDB - NU FINANCEIRA" position.
 func pluggyFixedIncomeTicker(inv PluggyInvestment) string {
-	ticker := normalizeTickerText(inv.Name)
-	if len(ticker) > 20 {
-		ticker = ticker[:20]
-	}
-	if issuer := normalizeTickerText(shortIssuer(inv.Issuer)); issuer != "" {
-		ticker += issuer
-	}
-	if len(inv.DueDate) >= 10 {
-		ticker += strings.ReplaceAll(inv.DueDate[:10], "-", "")
+	ticker := normalizeTickerText(pluggyFixedIncomeLabel(inv))
+	if len(ticker) > 40 {
+		ticker = ticker[:40]
 	}
 	return ticker
 }
 
-// pluggyFixedIncomeLabel gives e.g. "CDB Nu Financeira 2028".
+// pluggyFixedIncomeLabel gives "<product> - <issuer>", e.g. "CDB - NU
+// FINANCEIRA" from "CDB - NU FINANCEIRA S.A. - SOCIEDADE DE CREDITO, …".
+// The issuer comes from the name when it embeds one, else from `issuer`.
 func pluggyFixedIncomeLabel(inv PluggyInvestment) string {
-	parts := []string{strings.TrimSpace(inv.Name)}
-	if issuer := shortIssuer(inv.Issuer); issuer != "" && !strings.Contains(strings.ToUpper(inv.Name), strings.ToUpper(issuer)) {
-		parts = append(parts, issuer)
+	name := strings.TrimSpace(inv.Name)
+	product, rest := name, ""
+	if i := strings.Index(name, " - "); i > 0 {
+		product, rest = strings.TrimSpace(name[:i]), name[i+3:]
 	}
-	if len(inv.DueDate) >= 4 {
-		parts = append(parts, inv.DueDate[:4])
+	issuer := shortIssuer(rest)
+	if issuer == "" {
+		issuer = shortIssuer(inv.Issuer)
 	}
-	return strings.Join(parts, " ")
+	if issuer == "" || strings.Contains(strings.ToUpper(product), strings.ToUpper(issuer)) {
+		return product
+	}
+	return product + " - " + issuer
 }
 
 // issuerStopWords end the descriptive part of an issuer's legal name.
-var issuerStopWords = map[string]bool{"S.A.": true, "S/A": true, "SA": true, "S.A": true, "LTDA": true, "LTDA.": true, "-": true, "SOCIEDADE": true}
+var issuerStopWords = map[string]bool{"S.A.": true, "S.A.,": true, "S/A": true, "SA": true, "S.A": true, "LTDA": true, "LTDA.": true, "-": true, "SOCIEDADE": true}
 
-// shortIssuer keeps the first two descriptive words of an issuer's legal
-// name, title-cased: "NU FINANCEIRA S.A. - SOCIEDADE…" → "Nu Financeira".
+// shortIssuer keeps the descriptive start of an issuer's legal name (up to
+// four words, original casing): "NU FINANCEIRA S.A. - SOCIEDADE…" → "NU FINANCEIRA".
 func shortIssuer(issuer string) string {
-	out := make([]string, 0, 2)
+	out := make([]string, 0, 4)
 	for _, w := range strings.Fields(issuer) {
 		if issuerStopWords[strings.ToUpper(w)] {
 			break
 		}
-		w = strings.Trim(w, ",.")
-		if w == "" {
-			continue
+		trimmed := strings.TrimRight(w, ",")
+		if trimmed != "" {
+			out = append(out, trimmed)
 		}
-		r := []rune(strings.ToLower(w))
-		r[0] = unicode.ToUpper(r[0])
-		out = append(out, string(r))
-		if len(out) == 2 {
-			break
+		if len(out) == 4 || trimmed != w {
+			break // a trailing comma ends the name
 		}
 	}
 	return strings.Join(out, " ")
@@ -692,11 +697,42 @@ func (s *Service) runPluggyJob(ctx context.Context, jobID int64) error {
 		isUnconfirmed[t] = true
 	}
 
+	// Rows left behind by an earlier mapping of the same holdings are
+	// replaced, not kept: legacy `other` fixed income (now `fixed_income`)
+	// and per-deposit fixed income rows now grouped by product + issuer.
+	storedTypes, err := s.positionTypesBySource(ctx, "pluggy")
+	if err != nil {
+		return fail(err)
+	}
+	reportedFixedIncome := make([]string, 0)
+	for _, h := range holdings {
+		if h.AssetType == "fixed_income" {
+			reportedFixedIncome = append(reportedFixedIncome, h.Ticker)
+		}
+	}
+	replaced := make([]string, 0)
 	kept := make([]string, 0)
 	for _, t := range stored {
-		if !reported[t] && !isUnconfirmed[t] && !contains(sold, t) {
-			kept = append(kept, t)
+		if reported[t] || isUnconfirmed[t] || contains(sold, t) {
+			continue
 		}
+		if isSupersededPluggyRow(t, storedTypes[t], reportedFixedIncome) {
+			replaced = append(replaced, t)
+			continue
+		}
+		kept = append(kept, t)
+	}
+	if len(replaced) > 0 {
+		if _, err := s.removePositionsByTickers(ctx, "pluggy", replaced); err != nil {
+			return fail(err)
+		}
+		for _, t := range replaced {
+			// Not a sale: keep them out of "Recently removed".
+			if err := s.DismissRemovedPosition(ctx, t); err != nil && !errors.Is(err, ErrPositionNotFound) {
+				return fail(err)
+			}
+		}
+		detail += fmt.Sprintf(", replaced %d outdated rows (%s)", len(replaced), strings.Join(replaced, ", "))
 	}
 	if len(kept) > 0 {
 		detail += fmt.Sprintf(", kept %d not reported by Pluggy (%s)", len(kept), strings.Join(kept, ", "))
@@ -732,6 +768,25 @@ func describeActiveSkips(skipped []PluggySkipped) string {
 		parts = append(parts, fmt.Sprintf("%s (%s)", strings.TrimSpace(sk.Name), sk.Reason))
 	}
 	return strings.Join(parts, ", ")
+}
+
+// isSupersededPluggyRow reports whether an unreported stored row was produced
+// by an earlier mapping of holdings the sync still reports in a new shape.
+func isSupersededPluggyRow(ticker, assetType string, reportedFixedIncome []string) bool {
+	switch assetType {
+	case "other":
+		// Pluggy fixed income used to map to `other`; nothing maps there now.
+		return true
+	case "fixed_income":
+		// Per-deposit tickers ("CDBNUFINANCEIRASASOC20280510") start with the
+		// grouped product+issuer ticker ("CDBNUFINANCEIRA").
+		for _, group := range reportedFixedIncome {
+			if ticker != group && strings.HasPrefix(ticker, group) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func contains(list []string, v string) bool {

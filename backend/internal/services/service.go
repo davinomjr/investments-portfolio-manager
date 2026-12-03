@@ -1034,6 +1034,24 @@ func (s *Service) positionTickersBySource(ctx context.Context, source string) ([
 	return out, rows.Err()
 }
 
+// positionTypesBySource maps each of source's position tickers to its asset type.
+func (s *Service) positionTypesBySource(ctx context.Context, source string) (map[string]string, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT a.ticker, a.asset_type FROM positions p JOIN assets a ON a.id = p.asset_id WHERE p.user_id=? AND p.source=?`, s.Config.DefaultUserID, source)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var t, typ string
+		if err := rows.Scan(&t, &typ); err != nil {
+			return nil, err
+		}
+		out[t] = typ
+	}
+	return out, rows.Err()
+}
+
 // removePositionsByTickers deletes source's positions for the given tickers,
 // returning how many rows went away.
 func (s *Service) removePositionsByTickers(ctx context.Context, source string, tickers []string) (int64, error) {
