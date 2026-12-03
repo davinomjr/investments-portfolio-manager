@@ -26,7 +26,7 @@ func TestPluggyAssetType(t *testing.T) {
 		{"MUTUAL_FUND", "FIXED_INCOME_FUND", "fund"},
 		{"MUTUAL_FUND", "MULTIMARKET_FUND", "fund"},
 		{"FIXED_INCOME", "TREASURY", "government_bond"},
-		{"FIXED_INCOME", "CDB", "other"},
+		{"FIXED_INCOME", "CDB", "fixed_income"},
 		{"COE", "", ""},
 	}
 	for _, c := range cases {
@@ -479,5 +479,105 @@ func TestDismissRemovedPosition(t *testing.T) {
 	}
 	if len(removed) != 1 || removed[0].Ticker != "HGRU11" || removed[0].Quantity != 5 {
 		t.Fatalf("later removal should reappear: %+v", removed)
+	}
+}
+
+func TestShortIssuerAndFixedIncomeLabel(t *testing.T) {
+	cases := map[string]string{
+		"NU FINANCEIRA S.A. - SOCIEDADE DE CREDITO, FINANCIAMENTO E INVESTIMENTO": "Nu Financeira",
+		"BANCO INTER S.A.": "Banco Inter",
+		"ÉXITO CAPITAL":    "Éxito Capital",
+		"":                 "",
+	}
+	for in, want := range cases {
+		if got := shortIssuer(in); got != want {
+			t.Errorf("shortIssuer(%q)=%q want %q", in, got, want)
+		}
+	}
+	inv := PluggyInvestment{Name: "CDB", Issuer: "NU FINANCEIRA S.A. - SOCIEDADE DE CREDITO", DueDate: "2028-05-10T03:00:00.000Z"}
+	if got := pluggyFixedIncomeLabel(inv); got != "CDB Nu Financeira 2028" {
+		t.Errorf("label=%q", got)
+	}
+	if got := pluggyFixedIncomeTicker(inv); got != "CDBNUFINANCEIRA20280510" {
+		t.Errorf("ticker=%q", got)
+	}
+	// Minimal data still yields a stable ticker and a readable label.
+	bare := PluggyInvestment{Name: "CDB"}
+	if pluggyFixedIncomeTicker(bare) != "CDB" || pluggyFixedIncomeLabel(bare) != "CDB" {
+		t.Errorf("bare: ticker=%q label=%q", pluggyFixedIncomeTicker(bare), pluggyFixedIncomeLabel(bare))
+	}
+}
+
+// Shape seen from Nubank: a CDB reported as millions of R$ 0,01 units.
+func TestMapPluggyFixedIncomeAsOneUnit(t *testing.T) {
+	holdings, skipped := mapPluggyInvestments([]PluggyInvestment{
+		{Name: "CDB", Type: "FIXED_INCOME", Subtype: "CDB", Status: "ACTIVE", Issuer: "NU FINANCEIRA S.A.", DueDate: "2028-05-10T03:00:00.000Z",
+			Quantity: fp(4286604.3424), Value: fp(0.01), AmountOriginal: fp(40000), Balance: 42866.04},
+		// Same product without amountOriginal: cost falls back to the balance.
+		{Name: "LCI", Type: "FIXED_INCOME", Subtype: "LCI", Status: "ACTIVE", Balance: 1000},
+		{Name: "CDB", Type: "FIXED_INCOME", Subtype: "CDB", Status: "ACTIVE", Balance: 0},
+		{Code: "PLURAL", Name: "Plural Debentures", Type: "MUTUAL_FUND", Subtype: "MULTIMARKET_FUND", Status: "ACTIVE", Quantity: fp(2519.65), Value: fp(1.99), Balance: 5002.38},
+	})
+	if len(holdings) != 3 || len(skipped) != 1 || skipped[0].Reason != "zero balance" {
+		t.Fatalf("holdings=%+v skipped=%+v", holdings, skipped)
+	}
+	cdb := holdings[0]
+	if cdb.AssetType != "fixed_income" || cdb.Quantity != 1 || cdb.AveragePrice != 40000 || cdb.LastPrice != 42866.04 || cdb.CompanyName != "CDB Nu Financeira 2028" {
+		t.Errorf("cdb: %+v", cdb)
+	}
+	if lci := holdings[1]; lci.Quantity != 1 || lci.AveragePrice != 1000 || lci.LastPrice != 1000 {
+		t.Errorf("lci: %+v", lci)
+	}
+	if fund := holdings[2]; fund.AssetType != "fund" || fund.LastPrice != 1.99 {
+		t.Errorf("fund: %+v", fund)
+	}
+}
+
+// Import-reported prices value assets without a market quote.
+func TestImportPriceValuesFixedIncome(t *testing.T) {
+	svc := newTestServiceWithConfig(t, config.Config{DefaultUserID: 1, QuotesEnabled: true, QuotesTTL: time.Minute})
+	ctx := context.Background()
+	if err := svc.upsertHoldings(ctx, []models.HoldingPayload{
+		{Ticker: "CDBNUFINANCEIRA20280510", Quantity: 1, AveragePrice: 40000, LastPrice: 42866.04, AssetType: "fixed_income", CompanyName: "CDB Nu Financeira 2028"},
+	}, "pluggy"); err != nil {
+		t.Fatal(err)
+	}
+	positions, err := svc.GetPositions(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := positions[0]
+	if p.MarketValueBRL != 42866.04 || p.CostBasisBRL != 40000 || p.QuoteStatus != "live" {
+		t.Fatalf("position: %+v", p)
+	}
+	if p.PnLBRL < 2866.03 || p.PnLBRL > 2866.05 {
+		t.Fatalf("pnl=%v", p.PnLBRL)
+	}
+}
+
+func TestRemovePosition(t *testing.T) {
+	svc := newTestServiceWithConfig(t, config.Config{DefaultUserID: 1})
+	ctx := context.Background()
+	if err := svc.upsertHoldings(ctx, []models.HoldingPayload{
+		{Ticker: "CDB", Quantity: 4286604.34, AveragePrice: 0.01, AssetType: "other"},
+		{Ticker: "BBAS3", Quantity: 1300, AveragePrice: 17, AssetType: "stock"},
+	}, "pluggy"); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.SnapshotPortfolio(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.RemovePosition(ctx, "cdb"); err != nil {
+		t.Fatal(err)
+	}
+	tickers, _ := svc.positionTickersBySource(ctx, "pluggy")
+	if strings.Join(tickers, ",") != "BBAS3" {
+		t.Fatalf("positions: %v", tickers)
+	}
+	if removed, _ := svc.RecentlyRemovedPositions(ctx); len(removed) != 0 {
+		t.Fatalf("a manual removal must not appear in Recently removed: %+v", removed)
+	}
+	if err := svc.RemovePosition(ctx, "CDB"); !errors.Is(err, ErrPositionNotFound) {
+		t.Fatalf("second remove: want ErrPositionNotFound, got %v", err)
 	}
 }

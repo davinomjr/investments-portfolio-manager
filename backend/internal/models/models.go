@@ -117,6 +117,10 @@ type HoldingPayload struct {
 	Currency     string  `json:"currency"`
 	CompanyName  string  `json:"company_name"`
 	TaxID        string  `json:"tax_id"`
+	// LastPrice is the source's current unit price (Pluggy). Stored as the
+	// asset's quote: the price of record for assets without a market quote
+	// (fixed income, funds) and a fallback for the rest.
+	LastPrice float64 `json:"last_price,omitempty"`
 }
 
 type WorkerImportResponse struct {

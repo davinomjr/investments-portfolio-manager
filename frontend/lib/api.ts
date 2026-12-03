@@ -277,6 +277,16 @@ export async function dismissRemovedPosition(ticker: string): Promise<void> {
   }
 }
 
+// Deletes a held position, e.g. one the sync source no longer reports.
+export async function removePosition(ticker: string): Promise<void> {
+  const base = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
+  const response = await fetch(`${base}/api/positions/${encodeURIComponent(ticker)}`, { method: "DELETE" });
+  if (!response.ok && response.status !== 204) {
+    const payload = await response.json().catch(() => ({}));
+    throw new Error(payload.detail ?? "Failed to remove position.");
+  }
+}
+
 export async function fetchMonteCarloSimulation(
   query: Partial<{ years: number; simulations: number; expected_return: number; volatility: number }> = {},
 ): Promise<MonteCarloResponse> {

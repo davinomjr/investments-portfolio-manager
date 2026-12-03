@@ -38,6 +38,7 @@ func New(svc *services.Service, cfg config.Config) http.Handler {
 	authed.HandleFunc("GET /positions/removed", server.handleRemovedPositions)
 	authed.HandleFunc("POST /positions/{ticker}/restore", server.handleRestorePosition)
 	authed.HandleFunc("POST /positions/{ticker}/dismiss-removed", server.handleDismissRemovedPosition)
+	authed.HandleFunc("DELETE /positions/{ticker}", server.handleRemovePosition)
 	authed.HandleFunc("GET /stocks/latest-results", server.handleLatestResults)
 	authed.HandleFunc("GET /stocks/{ticker}/sentiment", server.handleTickerSentiment)
 	authed.HandleFunc("GET /fiis/latest-results", server.handleLatestFIIResults)
@@ -267,6 +268,19 @@ func (s *Server) handleDismissRemovedPosition(w http.ResponseWriter, r *http.Req
 	switch {
 	case errors.Is(err, services.ErrPositionNotFound):
 		writeErr(w, "not in the recently removed list", http.StatusNotFound)
+	case err != nil:
+		writeErr(w, err.Error(), http.StatusInternalServerError)
+	default:
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// handleRemovePosition deletes a held position on the user's request.
+func (s *Server) handleRemovePosition(w http.ResponseWriter, r *http.Request) {
+	err := s.Service.RemovePosition(r.Context(), r.PathValue("ticker"))
+	switch {
+	case errors.Is(err, services.ErrPositionNotFound):
+		writeErr(w, "position not found", http.StatusNotFound)
 	case err != nil:
 		writeErr(w, err.Error(), http.StatusInternalServerError)
 	default:

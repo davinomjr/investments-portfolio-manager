@@ -57,6 +57,13 @@ const ASSET_STYLES: Record<
     border: "#fdba74",
     text: "#c2410c",
   },
+  fixed_income: {
+    label: "Fixed Income",
+    color: "#059669",
+    soft: "#d1fae5",
+    border: "#6ee7b7",
+    text: "#047857",
+  },
   government_bond: {
     label: "Gov Bond",
     color: "#16a34a",
@@ -91,7 +98,7 @@ export function getAssetStyle(assetType: string) {
   return ASSET_STYLES[assetType] ?? ASSET_STYLES.other;
 }
 
-const FRIENDLY_LABEL_TYPES = new Set(["government_bond", "fund", "other"]);
+const FRIENDLY_LABEL_TYPES = new Set(["government_bond", "fixed_income", "fund", "other"]);
 
 export function formatHoldingLabel(
   ticker: string,
@@ -124,6 +131,7 @@ export function allocationBucket(assetType: string, source?: string): Allocation
     case "etf_or_fii":
       return "Real Estate";
     case "government_bond":
+    case "fixed_income":
     case "fund":
     case "other":
       return "Fixed Income";

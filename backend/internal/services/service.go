@@ -190,6 +190,20 @@ func (s *Service) loadEnrichedPositions(ctx context.Context) ([]models.PositionR
 	if d := time.Since(fetchStart); d > 200*time.Millisecond {
 		log.Printf("quote fan-out: %d requests, %d resolved, %v", len(requests), len(quotes), d.Round(time.Millisecond))
 	}
+	// Assets without a market quote (fixed income, funds) are valued at the
+	// price their import last reported, if any.
+	for _, rd := range rowsData {
+		if isQuotableAssetType(rd.pos.AssetType) {
+			continue
+		}
+		if q, ok := s.loadDBQuote(ctx, rd.assetID, rd.pos.Ticker); ok {
+			q.Stale = !q.FetchedAt.IsZero() && time.Since(q.FetchedAt) > importPriceMaxAge
+			if quotes == nil {
+				quotes = map[string]Quote{}
+			}
+			quotes[rd.pos.Ticker] = q
+		}
+	}
 
 	out := make([]models.PositionResponse, 0, len(rowsData))
 	for _, rd := range rowsData {
@@ -768,6 +782,18 @@ func (s *Service) upsertHoldingsMode(ctx context.Context, holdings []models.Hold
 		} else {
 			return err
 		}
+		if holding.LastPrice > 0 {
+			if _, err := tx.ExecContext(ctx, `
+				INSERT INTO asset_quotes(asset_id, last_price, previous_close, currency, fetched_at)
+				VALUES(?, ?, NULL, ?, ?)
+				ON CONFLICT(asset_id) DO UPDATE SET
+					last_price = excluded.last_price,
+					currency = excluded.currency,
+					fetched_at = excluded.fetched_at`,
+				assetID, holding.LastPrice, defaultString(holding.Currency, "BRL"), now); err != nil {
+				return err
+			}
+		}
 		seenAssetIDs = append(seenAssetIDs, assetID)
 	}
 
@@ -884,6 +910,29 @@ func (s *Service) RecentlyRemovedPositions(ctx context.Context) ([]models.Remove
 		out = append(out, r)
 	}
 	return out, rows.Err()
+}
+
+// importPriceMaxAge is how old an import-reported price may be before the
+// position is shown as stale (syncs run at least daily).
+const importPriceMaxAge = 48 * time.Hour
+
+// RemovePosition deletes a held position (any source) on the user's request,
+// e.g. a holding the source no longer reports, and keeps it out of the
+// "Recently removed" list. A sync that still reports it will add it back.
+func (s *Service) RemovePosition(ctx context.Context, ticker string) error {
+	ticker = strings.ToUpper(strings.TrimSpace(ticker))
+	res, err := s.DB.ExecContext(ctx, `DELETE FROM positions WHERE user_id=? AND asset_id IN (SELECT id FROM assets WHERE ticker=?)`, s.Config.DefaultUserID, ticker)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrPositionNotFound
+	}
+	if err := s.DismissRemovedPosition(ctx, ticker); err != nil && !errors.Is(err, ErrPositionNotFound) {
+		return err
+	}
+	s.snapshotAfterImport()
+	return nil
 }
 
 // DismissRemovedPosition hides a removed position from the "Recently
