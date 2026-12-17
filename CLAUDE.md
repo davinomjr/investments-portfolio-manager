@@ -18,7 +18,7 @@ A full-stack **Brazilian stock portfolio management application** that syncs hol
 | Frontend  | Next.js 15, React 19, Tailwind CSS 3, TypeScript 5 |
 | Worker    | Python (IBKR Flex Query import, stdlib only) |
 | Database  | SQLite (WAL mode, single file `database/portfolio.db`) |
-| CI/CD     | GitHub Actions (issue summarization only) |
+| CI/CD     | GitHub Actions (tests, build, issue summarization); Railway deploys `main` |
 
 ---
 
@@ -92,7 +92,7 @@ make setup-frontend   # npm install (inside frontend/)
 
 ```bash
 # Backend unit tests
-cd backend && go test ./internal/services/...
+make test
 
 # No frontend or worker tests exist yet
 ```
@@ -222,7 +222,12 @@ Reference DDL for the original PostgreSQL design is in `database/init.sql` (not 
 
 ## CI/CD
 
-The only GitHub Actions workflow (`.github/workflows/summary.yml`) auto-summarizes new issues using GitHub's AI inference action. It does **not** run tests or deploy anything. There is no automated test or deployment pipeline at this time.
+GitHub Actions workflows in `.github/workflows/`:
+- `test.yml` (job `backend`): runs `make test` on pushes to `main` and on PRs.
+- `go.yml` (job `build`): runs `go build ./...` and `go test ./...` in `backend/` on pushes to `main` and on PRs.
+- `summary.yml`: auto-summarizes new issues using GitHub's AI inference action.
+
+`backend` and `build` are required checks on `main`. CI does not run `go vet`. There is no deploy workflow: Railway deploys from `main` automatically.
 
 ---
 
