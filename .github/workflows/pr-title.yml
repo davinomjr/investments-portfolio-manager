@@ -1,0 +1,26 @@
+name: Capitalize PR title
+
+on:
+  pull_request:
+    types: [opened, edited, reopened]
+
+permissions:
+  pull-requests: write
+
+jobs:
+  capitalize:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Uppercase first letter of the title
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          first="${PR_TITLE:0:1}"
+          upper="$(printf '%s' "$first" | tr '[:lower:]' '[:upper:]')"
+          new="${upper}${PR_TITLE:1}"
+          if [ "$new" != "$PR_TITLE" ]; then
+            gh pr edit "$PR_NUMBER" --title "$new"
+          fi

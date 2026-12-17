@@ -220,7 +220,7 @@ Reference DDL for the original PostgreSQL design is in `database/init.sql` (not 
 
 ## CI/CD
 
-The only GitHub Actions workflow (`.github/workflows/summary.yml`) auto-summarizes new issues using GitHub's AI inference action. It does **not** run tests or deploy anything. There is no automated test or deployment pipeline at this time.
+GitHub Actions workflows in `.github/workflows/`: `test.yml` and `go.yml` build and test the backend on pushes to `main` and on PRs; `summary.yml` auto-summarizes new issues using GitHub's AI inference action; `pr-title.yml` capitalizes the first letter of PR titles on open/edit. There is no automated deployment pipeline (Railway deploys from `main`).
 
 ---
 
@@ -232,7 +232,7 @@ The only GitHub Actions workflow (`.github/workflows/summary.yml`) auto-summariz
 
 ### Pull request descriptions
 
-PR titles always start with an uppercase letter (e.g. `Add table-driven test for yahooSymbolCandidates`). This applies to PR titles only; commit messages stay imperative and lowercase.
+PR titles always start with an uppercase letter (e.g. `Add table-driven test for yahooSymbolCandidates`); the `pr-title.yml` workflow enforces this automatically. This applies to PR titles only; commit messages stay imperative and lowercase.
 
 Every PR gets a written description — never leave it empty or a bare commit list. `.github/pull_request_template.md` provides the structure for PRs opened in the browser. When creating a PR from the CLI, always pass the body explicitly (`gh pr create --body-file ...` / `gh pr edit --body-file`), since `gh` with `--body` does not apply the template. Use this style:
 
