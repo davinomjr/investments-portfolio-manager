@@ -229,13 +229,13 @@ The only GitHub Actions workflow (`.github/workflows/summary.yml`) auto-summariz
 
 Every PR gets a written description — never leave it empty or a bare commit list. `.github/pull_request_template.md` provides the structure for PRs opened in the browser. When creating a PR from the CLI, always pass the body explicitly (`gh pr create --body-file ...` / `gh pr edit --body-file`), since `gh` with `--body` does not apply the template. Use this style:
 
-**What**
+### What
 <what this PR changes>
 
-**Why**
+### Why
 <why this change is needed>
 
-**Testing**
+### Testing
 <how it was tested, and what was not>
 
 ---
