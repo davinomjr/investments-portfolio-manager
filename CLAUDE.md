@@ -232,13 +232,18 @@ The only GitHub Actions workflow (`.github/workflows/summary.yml`) auto-summariz
 
 ### Pull request descriptions
 
-Every PR gets a written description of what was built — never leave the GitHub default (a bare commit list). When pushing a branch for a PR, create or update it with `gh pr create` / `gh pr edit --body-file` using this structure:
+PR titles always start with an uppercase letter (e.g. `Add table-driven test for yahooSymbolCandidates`). This applies to PR titles only; commit messages stay imperative and lowercase.
 
-- **Summary** — what the PR delivers and why (the problem it solves), in 2–3 sentences.
-- **What changed** — grouped by area (backend / frontend / infra), naming new tables, endpoints, components, and behaviours; reference commit SHAs.
-- **Testing** — what was actually run (unit tests, local end-to-end, builds) and what was *not* verified.
-- **After deploy** — concrete steps to confirm it works in production, when relevant.
-- **Notes** — limitations, trade-offs, or follow-ups.
+Every PR gets a written description — never leave it empty or a bare commit list. `.github/pull_request_template.md` provides the structure for PRs opened in the browser. When creating a PR from the CLI, always pass the body explicitly (`gh pr create --body-file ...` / `gh pr edit --body-file`), since `gh` with `--body` does not apply the template. Use this style:
+
+### What
+<what this PR changes>
+
+### Why
+<why this change is needed>
+
+### Testing
+<how it was tested, and what was not>
 
 ---
 
