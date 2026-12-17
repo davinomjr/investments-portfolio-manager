@@ -24,9 +24,7 @@ func TestYahooSymbolCandidates(t *testing.T) {
 	}{
 		{"brazilian stock gets SA suffix", "PETR4", "BRL", "stock", []string{"PETR4.SA"}},
 		{"empty currency defaults to SA suffix", "PETR4", "", "stock", []string{"PETR4.SA"}},
-		// yahooSymbol matches "BRL" exactly, so lowercase "brl" gets no .SA
-		// suffix; fetchYahooQuote compares currencies case-insensitively
-		// (strings.EqualFold), but that does not affect symbol construction.
+		// Pins current behavior: the currency match is case-sensitive.
 		{"lowercase brl gets no SA suffix", "PETR4", "brl", "stock", []string{"PETR4"}},
 		{"us stock used as-is", "AAPL", "USD", "stock", []string{"AAPL"}},
 		{"foreign etf without international type used as-is", "IWDA", "EUR", "etf", []string{"IWDA"}},
