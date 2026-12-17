@@ -1,6 +1,8 @@
 # CLAUDE.md — Investments Portfolio Manager
 
-This document provides guidance for AI assistants working in this repository.
+@AGENTS.md
+
+This document provides guidance for AI assistants working in this repository. The git flow, PR rules and short list of rules live in `AGENTS.md` (imported above); this file keeps the detailed reference.
 
 ---
 
@@ -16,7 +18,7 @@ A full-stack **Brazilian stock portfolio management application** that syncs hol
 | Frontend  | Next.js 15, React 19, Tailwind CSS 3, TypeScript 5 |
 | Worker    | Python (IBKR Flex Query import, stdlib only) |
 | Database  | SQLite (WAL mode, single file `database/portfolio.db`) |
-| CI/CD     | GitHub Actions (issue summarization only) |
+| CI/CD     | GitHub Actions (tests, build, issue summarization); Railway deploys `main` |
 
 ---
 
@@ -90,7 +92,7 @@ make setup-frontend   # npm install (inside frontend/)
 
 ```bash
 # Backend unit tests
-cd backend && go test ./internal/services/...
+make test
 
 # No frontend or worker tests exist yet
 ```
@@ -220,30 +222,18 @@ Reference DDL for the original PostgreSQL design is in `database/init.sql` (not 
 
 ## CI/CD
 
-The only GitHub Actions workflow (`.github/workflows/summary.yml`) auto-summarizes new issues using GitHub's AI inference action. It does **not** run tests or deploy anything. There is no automated test or deployment pipeline at this time.
+GitHub Actions workflows in `.github/workflows/`:
+- `test.yml` (job `backend`): runs `make test` on pushes to `main` and on PRs.
+- `go.yml` (job `build`): runs `go build ./...` and `go test ./...` in `backend/` on pushes to `main` and on PRs.
+- `summary.yml`: auto-summarizes new issues using GitHub's AI inference action.
+
+`backend` and `build` are required checks on `main`. CI does not run `go vet`. There is no deploy workflow: Railway deploys from `main` automatically.
 
 ---
 
-## Branching & Commit Guidelines
+## Branching, Commits & Pull Requests
 
-- Feature branches follow the pattern `claude/<short-description>-<id>` or `feature/<short-description>`.
-- Commit messages are imperative and lowercase (e.g. `add monte carlo endpoint`, `fix: sentiment ttl check`).
-- Keep commits focused; one logical change per commit.
-
-### Pull request descriptions
-
-PR titles always start with an uppercase letter (e.g. `Add table-driven test for yahooSymbolCandidates`). This applies to PR titles only; commit messages stay imperative and lowercase.
-
-Every PR gets a written description — never leave it empty or a bare commit list. `.github/pull_request_template.md` provides the structure for PRs opened in the browser. When creating a PR from the CLI, always pass the body explicitly (`gh pr create --body-file ...` / `gh pr edit --body-file`), since `gh` with `--body` does not apply the template. Use this style:
-
-### What
-<what this PR changes>
-
-### Why
-<why this change is needed>
-
-### Testing
-<how it was tested, and what was not>
+See the "Git flow" section of `AGENTS.md`. PR descriptions follow `.github/pull_request_template.md` (`### What`, `### Why`, `### Testing`). PR titles start with an uppercase letter; commit messages stay imperative and lowercase.
 
 ---
 
