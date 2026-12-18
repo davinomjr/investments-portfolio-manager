@@ -19,6 +19,8 @@ func TestLevel(t *testing.T) {
 		"quote fetch failed for XUSE: yahoo http 404":                        "error",
 		"sync scheduler: scheduled ibkr sync failed: boom":                   "error",
 		"startup failed: database is locked":                                 "error",
+		`ibkr sync job 3 failed: exec: "python": executable file not found`:  "error",
+		"ibkr sync job 3 completed: 12 positions":                            "info",
 	}
 	for msg, want := range cases {
 		if got := Level(msg); got != want {
