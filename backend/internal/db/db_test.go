@@ -79,6 +79,44 @@ func TestMigrateCreatesAllTables(t *testing.T) {
 	}
 }
 
+func TestMigrateCreatesPluggyAccountTables(t *testing.T) {
+	database := openMigrated(t)
+
+	if _, err := database.Exec(
+		`INSERT INTO pluggy_items(item_id, status, checked_at) VALUES('item-1','UPDATED','2026-01-01T00:00:00Z')`); err != nil {
+		t.Fatalf("insert pluggy_items: %v", err)
+	}
+	if _, err := database.Exec(
+		`INSERT INTO accounts(id, item_id, type, synced_at) VALUES('acc-1','item-1','BANK','2026-01-01T00:00:00Z')`); err != nil {
+		t.Fatalf("insert accounts: %v", err)
+	}
+
+	var historyComplete sql.NullString
+	if err := database.QueryRow(`SELECT history_complete_at FROM accounts WHERE id='acc-1'`).Scan(&historyComplete); err != nil {
+		t.Fatalf("scan history_complete_at: %v", err)
+	}
+	if historyComplete.Valid {
+		t.Errorf("history_complete_at should default to NULL, got %q", historyComplete.String)
+	}
+
+	// Personal data must have no column to land in.
+	rows, err := database.Query(`SELECT name FROM pragma_table_info('accounts')`)
+	if err != nil {
+		t.Fatalf("table_info: %v", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var col string
+		if err := rows.Scan(&col); err != nil {
+			t.Fatalf("scan column: %v", err)
+		}
+		switch col {
+		case "number", "owner", "tax_number", "document":
+			t.Errorf("accounts must not store personal column %q", col)
+		}
+	}
+}
+
 func TestMigrateIsIdempotent(t *testing.T) {
 	database := openMigrated(t)
 	if err := Migrate(database); err != nil {

@@ -149,6 +149,43 @@ func Migrate(database *sql.DB) error {
 			captured_at TEXT NOT NULL,
 			PRIMARY KEY(snapshot_date, ticker)
 		);`,
+		// Open Finance items as last checked by the accounts sync. health_error
+		// is our own message (status codes), never a response body.
+		`CREATE TABLE IF NOT EXISTS pluggy_items (
+			item_id TEXT PRIMARY KEY,
+			connector_name TEXT NOT NULL DEFAULT '',
+			status TEXT NOT NULL DEFAULT '',
+			execution_status TEXT NOT NULL DEFAULT '',
+			last_updated_at TEXT,
+			consent_expires_at TEXT,
+			next_auto_sync_at TEXT,
+			health_error TEXT,
+			checked_at TEXT NOT NULL
+		);`,
+		// No number/owner/tax number on purpose: the repo is public and those
+		// are personal data. history_complete_at is set only once a full
+		// history fetch finished with every page OK; until then each sync
+		// fetches the full history again. item_id has no foreign key so sync
+		// order doesn't matter.
+		`CREATE TABLE IF NOT EXISTS accounts (
+			id TEXT PRIMARY KEY,
+			item_id TEXT NOT NULL,
+			type TEXT NOT NULL,
+			subtype TEXT NOT NULL DEFAULT '',
+			name TEXT NOT NULL DEFAULT '',
+			marketing_name TEXT NOT NULL DEFAULT '',
+			currency TEXT NOT NULL DEFAULT 'BRL',
+			balance REAL,
+			credit_limit REAL,
+			available_credit_limit REAL,
+			balance_due_date TEXT,
+			balance_close_date TEXT,
+			minimum_payment REAL,
+			updated_at TEXT,
+			synced_at TEXT NOT NULL,
+			history_complete_at TEXT
+		);`,
+		`CREATE INDEX IF NOT EXISTS idx_accounts_item ON accounts(item_id);`,
 	}
 	for _, stmt := range stmts {
 		if _, err := database.Exec(stmt); err != nil {
