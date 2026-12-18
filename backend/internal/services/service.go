@@ -119,12 +119,22 @@ func (s *Service) runIBKRJob(ctx context.Context, jobID int64) error {
 		err = s.upsertHoldings(ctx, holdings, "ibkr")
 	}
 	if err != nil {
+		log.Printf("ibkr sync job %d failed: %s", jobID, s.redactIBKRSecrets(err.Error()))
 		s.updateJob(ctx, jobID, "failed", err.Error())
 		return err
 	}
+	log.Printf("ibkr sync job %d completed: %d positions", jobID, len(holdings))
 	s.updateJob(ctx, jobID, "completed", fmt.Sprintf("Imported %d positions from IBKR", len(holdings)))
 	s.snapshotAfterImport()
 	return nil
+}
+
+// redactIBKRSecrets keeps the Flex token out of log lines.
+func (s *Service) redactIBKRSecrets(msg string) string {
+	if s.Config.IBKRFlexToken == "" {
+		return msg
+	}
+	return strings.ReplaceAll(msg, s.Config.IBKRFlexToken, "<redacted>")
 }
 
 // lastCompletedImport returns when the newest completed job for source
