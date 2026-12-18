@@ -119,7 +119,10 @@ func (s *Service) runIBKRJob(ctx context.Context, jobID int64) error {
 		err = s.upsertHoldings(ctx, holdings, "ibkr")
 	}
 	if err != nil {
-		log.Printf("ibkr sync job %d failed: %s", jobID, s.redactIBKRSecrets(err.Error()))
+		// Redact once so the log, the job record and the scheduler's own
+		// log line (which prints the returned error) never carry the token.
+		err = errors.New(s.redactIBKRSecrets(err.Error()))
+		log.Printf("ibkr sync job %d failed: %v", jobID, err)
 		s.updateJob(ctx, jobID, "failed", err.Error())
 		return err
 	}

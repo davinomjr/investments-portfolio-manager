@@ -53,6 +53,11 @@ var errorMarkers = []string{"failed", "fatal", "panic", "error", "refusing"}
 // Level classifies a log message by keywords.
 func Level(msg string) string {
 	lower := strings.ToLower(msg)
+	// A failed sync job is always an error, whatever the underlying error text
+	// says (e.g. `executable file not found` would otherwise read as a warning).
+	if strings.HasPrefix(lower, "ibkr sync job ") && strings.Contains(lower, " failed: ") {
+		return "error"
+	}
 	for _, m := range warnMarkers {
 		if strings.Contains(lower, m) {
 			return "warn"
