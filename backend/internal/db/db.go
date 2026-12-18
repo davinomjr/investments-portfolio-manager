@@ -150,7 +150,10 @@ func Migrate(database *sql.DB) error {
 			PRIMARY KEY(snapshot_date, ticker)
 		);`,
 		// Open Finance items as last checked by the accounts sync. health_error
-		// is our own message (status codes), never a response body.
+		// is our own message (status codes), never a response body. Text
+		// columns are NOT NULL DEFAULT '': the sync models use plain strings
+		// (a JSON null decodes to ""), and the DEFAULT only applies when a
+		// column is left out of an INSERT, so never bind an explicit NULL.
 		`CREATE TABLE IF NOT EXISTS pluggy_items (
 			item_id TEXT PRIMARY KEY,
 			connector_name TEXT NOT NULL DEFAULT '',
