@@ -172,8 +172,9 @@ func Migrate(database *sql.DB) error {
 		);`,
 		// No number/owner/tax number on purpose: the repo is public and those
 		// are personal data. item_id has no foreign key so sync order doesn't
-		// matter. subtype, name, marketing_name and currency are NOT NULL
-		// DEFAULT ''. balance_due_date, balance_close_date and updated_at are
+		// matter. subtype, name and marketing_name are NOT NULL DEFAULT ''.
+		// currency is NOT NULL DEFAULT 'BRL' and the sync binds 'BRL' when
+		// Pluggy sends none. balance_due_date, balance_close_date and updated_at are
 		// nullable, but the accounts sync writes '' (not NULL) when Pluggy sends
 		// none, and GET /accounts maps '' to absent. balance, credit_limit,
 		// available_credit_limit and minimum_payment are NULL when absent.
