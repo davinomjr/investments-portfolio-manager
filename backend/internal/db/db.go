@@ -150,10 +150,15 @@ func Migrate(database *sql.DB) error {
 			PRIMARY KEY(snapshot_date, ticker)
 		);`,
 		// Open Finance items as last checked by the accounts sync. health_error
-		// is our own message (status codes), never a response body. Text
-		// columns are NOT NULL DEFAULT '': the sync models use plain strings
-		// (a JSON null decodes to ""), and the DEFAULT only applies when a
-		// column is left out of an INSERT, so never bind an explicit NULL.
+		// is our own message (status codes), never a response body.
+		// connector_name, status and execution_status are NOT NULL DEFAULT ''.
+		// last_updated_at, consent_expires_at, next_auto_sync_at and health_error
+		// are nullable, but the sync never writes NULL there: an absent Pluggy
+		// value, and health_error on a healthy check, is stored as '' (the
+		// models use plain strings, and a JSON null decodes to ""). No reader
+		// of this table exists yet; readers must treat '' as absent. checked_at
+		// is NOT NULL. The DEFAULT only applies when a column is left out of an
+		// INSERT, so never bind an explicit NULL.
 		`CREATE TABLE IF NOT EXISTS pluggy_items (
 			item_id TEXT PRIMARY KEY,
 			connector_name TEXT NOT NULL DEFAULT '',
@@ -166,10 +171,16 @@ func Migrate(database *sql.DB) error {
 			checked_at TEXT NOT NULL
 		);`,
 		// No number/owner/tax number on purpose: the repo is public and those
-		// are personal data. history_complete_at is set only once a full
+		// are personal data. item_id has no foreign key so sync order doesn't
+		// matter. subtype, name, marketing_name and currency are NOT NULL
+		// DEFAULT ''. balance_due_date, balance_close_date and updated_at are
+		// nullable, but the accounts sync writes '' (not NULL) when Pluggy sends
+		// none, and GET /accounts maps '' to absent. balance, credit_limit,
+		// available_credit_limit and minimum_payment are NULL when absent.
+		// history_complete_at is set by the transactions sync only once a full
 		// history fetch finished with every page OK; until then each sync
-		// fetches the full history again. item_id has no foreign key so sync
-		// order doesn't matter.
+		// fetches the full history again. The accounts upsert never writes it,
+		// so it stays NULL until then.
 		`CREATE TABLE IF NOT EXISTS accounts (
 			id TEXT PRIMARY KEY,
 			item_id TEXT NOT NULL,
@@ -192,7 +203,15 @@ func Migrate(database *sql.DB) error {
 		// Transactions synced from Pluggy. No foreign key on account_id so
 		// sync order doesn't matter; date is BRT YYYY-MM-DD, updated_at is
 		// Pluggy's time and synced_at is our run stamp: UTC RFC3339 with whole
-		// seconds, because the PENDING cleanup compares it as text.
+		// seconds, because the PENDING cleanup compares it as text. The optional
+		// text columns (purchase_date, bill_post_date, bill_forecast_month,
+		// description, description_raw, pluggy_category, pluggy_category_id,
+		// bill_id, payment_method, payee_mcc, operation_type) are NOT NULL
+		// DEFAULT '' and bound '' when Pluggy sends none; updated_at is nullable
+		// and bound NULL when empty. amount_account_currency, installment_number
+		// and total_installments are NULL when absent. GET /transactions maps ''
+		// and NULL to absent for purchase_date, bill_post_date,
+		// bill_forecast_month, bill_id and updated_at.
 		`CREATE TABLE IF NOT EXISTS transactions (
 			id TEXT PRIMARY KEY,
 			account_id TEXT NOT NULL,
@@ -230,7 +249,10 @@ func Migrate(database *sql.DB) error {
 			updated_at TEXT NOT NULL
 		);`,
 		// Card bills. due_date and closing_date are BRT YYYY-MM-DD, like
-		// transactions.date; synced_at has the same format as there.
+		// transactions.date, and '' when Pluggy sends none (NOT NULL DEFAULT
+		// ''). synced_at is UTC RFC3339 with whole seconds, the same format as
+		// transactions.synced_at. total_amount and minimum_payment are NULL when
+		// absent; updated_at is nullable and bound NULL when empty.
 		`CREATE TABLE IF NOT EXISTS credit_card_bills (
 			id TEXT PRIMARY KEY,
 			account_id TEXT NOT NULL,
@@ -248,6 +270,7 @@ func Migrate(database *sql.DB) error {
 		// Text columns are NOT NULL DEFAULT '' (sync models use plain strings): never bind NULL.
 		// Exceptions: updated_at is NULL when Pluggy sends nothing; balance is 0, not NULL.
 		// Dates are the strings Pluggy sends; synced_at is UTC RFC3339 with whole seconds.
+		// amount_original, amount, taxes, taxes2, rate and fixed_annual_rate are NULL when absent.
 		`CREATE TABLE IF NOT EXISTS fixed_income_lots (
 			id TEXT PRIMARY KEY,
 			item_id TEXT NOT NULL DEFAULT '',
