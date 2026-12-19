@@ -13,7 +13,7 @@ import (
 	"testing"
 )
 
-// Shared privacy scan (PR 13, Test 11). Fake data only: the four CPFs below
+// Shared privacy scan. Fake data only: the four CPFs below
 // are obviously fake. The scan reads every table that sqlite_master lists,
 // every column of it (CAST to TEXT, so INTEGER and REAL values and
 // numeric-looking text are covered), every import_jobs.detail, and any
@@ -139,12 +139,9 @@ func (r piiScanReport) String() string {
 // scanDatabaseForPII scans every table sqlite_master lists, every column of
 // each table, and every import_jobs.detail.
 //
-// Attribution: import_jobs is read only for rows with id > sinceJobID, the
-// rows the calling scenario created. Earlier rows were scanned by the
-// scenario that created them, so a leak is blamed on the scenario that
-// wrote it. The other tables are read in full on every scan; that is safe
-// because each scenario fails on its first hit, so the first failing
-// scenario is the one whose writes introduced the value.
+// import_jobs is read only for rows after sinceJobID, so a leak is blamed on
+// the scenario that wrote it. Other tables are read in full: the first
+// failing scenario is the one whose writes introduced the value.
 func scanDatabaseForPII(t *testing.T, db *sql.DB, needles []piiNeedle, sinceJobID int64) piiScanReport {
 	t.Helper()
 	ctx := context.Background()

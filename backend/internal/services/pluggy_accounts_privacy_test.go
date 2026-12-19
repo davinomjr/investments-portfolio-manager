@@ -15,16 +15,13 @@ import (
 	"investments-portfolio-manager/backend/internal/config"
 )
 
-// Privacy test for the accounts job (PR 13, Test 11). Fake data only: the
-// CPFs are 111.111.111-11, 222.222.222-22, 333.333.333-33 and 444.444.444-44
-// (formatted and digits-only). Every scenario runs runPluggyAccountsJob end
-// to end and then scans the database, the job outcomes and the captured log
-// for every fake CPF. The fake is the accounts job's fake (accountsJobFake)
-// behind a recording wrapper, so each scenario can prove that the failure
-// it names was really served. No real Pluggy is ever called.
+// Fake data only: the CPFs are obviously fake, and no real Pluggy is called.
+// Each scenario runs the job end to end, then scans the database, the job
+// outcomes and the captured log. A scenario must prove its failure really
+// ran, so the recording wrapper checks what the fake served.
 
-// privacyNewTables are the tables PR 1-11 created or filled. Each must hold
-// at least one scanned row in every scenario.
+// Each table must hold at least one scanned row in every scenario, or the
+// scan proves nothing about it.
 var privacyNewTables = []string{
 	"pluggy_items", "accounts", "transactions", "transaction_overrides",
 	"credit_card_bills", "fixed_income_lots", "import_jobs",
@@ -154,7 +151,7 @@ var privacyAccounts = []privacyAccount{
 
 // privacyTxTemplate is one fake transaction. desc and raw are the
 // description and descriptionRaw Pluggy sends; expDesc and expRaw are the
-// exact stored values after the mapping masks them (D5). payer and receiver
+// exact stored values after the mapping masks them. payer and receiver
 // are the paymentData documentNumber values. Together the templates put own
 // and third-party CPFs, formatted and bare, into descriptions and payment
 // documents, and include one card transaction.
@@ -371,13 +368,10 @@ func privacyTxJSONs(acc privacyAccount) []string {
 	return out
 }
 
-// writePrivacyLotsAndOverride writes one fixed-income lot (so
-// fixed_income_lots has a row) and one transaction override (so
-// transaction_overrides has a row). The lot's Institution carries a fake CPF
-// in a field the lot writer never reads. The lot list also has an id-less
-// lot, which upsertPluggyLots skips with a log line; that keeps the captured
-// log non-empty in every scenario, including success, where the job itself
-// logs nothing. The lot writer is not HTTP, so its CPF lives in the Go value.
+// writePrivacyLotsAndOverride writes one lot and one override so their tables
+// hold rows. The id-less lot is skipped with a log line, which keeps the
+// captured log non-empty even on success. The lot writer is not HTTP, so its
+// CPF sits in a Go field it never reads.
 func writePrivacyLotsAndOverride(t *testing.T, env *privacyEnv) {
 	t.Helper()
 	amount := 1000.0
