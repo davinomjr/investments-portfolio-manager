@@ -16,15 +16,19 @@ const (
 	padStars14 = "**************"
 	padStars11 = "***********"
 	padFormatS = "***.***.***-**"
-	padOwn     = "00011111111111"
+
+	padOwn = "00011111111111"
+
 	padOwnBare = "11111111111"
-	padThird   = "00033333333333"
+
+	padThird = "00033333333333"
 )
 
 func TestTxMaskPaddedCPFRuns(t *testing.T) {
 	cases := []struct {
-		name       string
-		in         string
+		name string
+		in   string
+
 		wantPadded string
 		wantDesc   string
 	}{
