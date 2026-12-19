@@ -191,7 +191,8 @@ func Migrate(database *sql.DB) error {
 		`CREATE INDEX IF NOT EXISTS idx_accounts_item ON accounts(item_id);`,
 		// Transactions synced from Pluggy. No foreign key on account_id so
 		// sync order doesn't matter; date is BRT YYYY-MM-DD, updated_at is
-		// Pluggy's time and synced_at is our run stamp.
+		// Pluggy's time and synced_at is our run stamp: UTC RFC3339 with whole
+		// seconds, because the PENDING cleanup compares it as text.
 		`CREATE TABLE IF NOT EXISTS transactions (
 			id TEXT PRIMARY KEY,
 			account_id TEXT NOT NULL,
@@ -228,6 +229,8 @@ func Migrate(database *sql.DB) error {
 			category TEXT NOT NULL,
 			updated_at TEXT NOT NULL
 		);`,
+		// Card bills. due_date and closing_date are BRT YYYY-MM-DD, like
+		// transactions.date; synced_at has the same format as there.
 		`CREATE TABLE IF NOT EXISTS credit_card_bills (
 			id TEXT PRIMARY KEY,
 			account_id TEXT NOT NULL,

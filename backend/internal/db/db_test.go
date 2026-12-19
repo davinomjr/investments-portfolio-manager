@@ -202,9 +202,11 @@ func TestMigrateForeignKeyEnforced(t *testing.T) {
 	}
 }
 
-// The column lists are exact on purpose: personal data (account number,
-// owner, tax number, documents) must have no column to land in, so adding
-// any column here is a deliberate edit of this test, not an accident.
+// The column lists are exact on purpose: there is no column dedicated to
+// documents, account numbers or owner identity, so adding any column here is a
+// deliberate edit of this test, not an accident. description and
+// description_raw are free text from the bank and can still carry names; those
+// are covered by the privacy scan, not by this test.
 func TestMigrateTransactionTablesHaveExactColumns(t *testing.T) {
 	database := openMigrated(t)
 
@@ -259,18 +261,33 @@ func TestMigrateTransactionConstraints(t *testing.T) {
 		VALUES('tx-2','acc-1','2026-01-15',-10.5,'DEBIT','POSTED','t',NULL,NULL,NULL,NULL)`); err != nil {
 		t.Errorf("nullable transaction columns rejected NULL: %v", err)
 	}
-	// Required columns must reject NULL; own_transfer is checked to 0/1.
-	for _, stmt := range []string{
-		`INSERT INTO transactions(id, account_id, date, amount, type, status, synced_at) VALUES('x',NULL,'2026-01-15',1,'DEBIT','POSTED','t')`,
-		`INSERT INTO transactions(id, account_id, date, amount, type, status, synced_at) VALUES('x','acc-1',NULL,1,'DEBIT','POSTED','t')`,
-		`INSERT INTO transactions(id, account_id, date, amount, type, status, synced_at) VALUES('x','acc-1','2026-01-15',NULL,'DEBIT','POSTED','t')`,
-		`INSERT INTO transactions(id, account_id, date, amount, type, status, synced_at) VALUES('x','acc-1','2026-01-15',1,NULL,'POSTED','t')`,
-		`INSERT INTO transactions(id, account_id, date, amount, type, status, synced_at) VALUES('x','acc-1','2026-01-15',1,'DEBIT',NULL,'t')`,
-		`INSERT INTO transactions(id, account_id, date, amount, type, status, synced_at) VALUES('x','acc-1','2026-01-15',1,'DEBIT','POSTED',NULL)`,
-		`INSERT INTO transactions(id, account_id, date, amount, type, status, synced_at, own_transfer) VALUES('x','acc-1','2026-01-15',1,'DEBIT','POSTED','t',2)`,
+	// Defaults matter: sync relies on new rows getting own_transfer 0.
+	var ownTransfer int
+	var currency, purchaseDate, billID, description string
+	if err := database.QueryRow(`SELECT own_transfer, currency, purchase_date, bill_id, description
+		FROM transactions WHERE id='tx-1'`).Scan(&ownTransfer, &currency, &purchaseDate, &billID, &description); err != nil {
+		t.Fatalf("read transaction defaults: %v", err)
+	}
+	if ownTransfer != 0 || currency != "BRL" || purchaseDate != "" || billID != "" || description != "" {
+		t.Errorf("transaction defaults = %d,%q,%q,%q,%q; want 0,BRL and empty strings",
+			ownTransfer, currency, purchaseDate, billID, description)
+	}
+
+	// Required columns must reject NULL; own_transfer is checked to 0/1. Each
+	// statement has its own id and must fail with the expected message, so a
+	// missing constraint can't hide behind a duplicate key or a typo.
+	for _, c := range []struct{ stmt, want string }{
+		{`INSERT INTO transactions(id, account_id, date, amount, type, status, synced_at) VALUES('x1',NULL,'2026-01-15',1,'DEBIT','POSTED','t')`, "transactions.account_id"},
+		{`INSERT INTO transactions(id, account_id, date, amount, type, status, synced_at) VALUES('x2','acc-1',NULL,1,'DEBIT','POSTED','t')`, "transactions.date"},
+		{`INSERT INTO transactions(id, account_id, date, amount, type, status, synced_at) VALUES('x3','acc-1','2026-01-15',NULL,'DEBIT','POSTED','t')`, "transactions.amount"},
+		{`INSERT INTO transactions(id, account_id, date, amount, type, status, synced_at) VALUES('x4','acc-1','2026-01-15',1,NULL,'POSTED','t')`, "transactions.type"},
+		{`INSERT INTO transactions(id, account_id, date, amount, type, status, synced_at) VALUES('x5','acc-1','2026-01-15',1,'DEBIT',NULL,'t')`, "transactions.status"},
+		{`INSERT INTO transactions(id, account_id, date, amount, type, status, synced_at) VALUES('x6','acc-1','2026-01-15',1,'DEBIT','POSTED',NULL)`, "transactions.synced_at"},
+		{`INSERT INTO transactions(id, account_id, date, amount, type, status, synced_at, own_transfer) VALUES('x7','acc-1','2026-01-15',1,'DEBIT','POSTED','t',2)`, "CHECK constraint failed"},
 	} {
-		if _, err := database.Exec(stmt); err == nil {
-			t.Errorf("expected constraint violation for %q", stmt)
+		_, err := database.Exec(c.stmt)
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("stmt %q: got error %v, want one containing %q", c.stmt, err, c.want)
 		}
 	}
 
@@ -282,12 +299,32 @@ func TestMigrateTransactionConstraints(t *testing.T) {
 		VALUES('bill-2','acc-1','t',NULL,NULL,NULL)`); err != nil {
 		t.Errorf("nullable bill columns rejected NULL: %v", err)
 	}
-	for _, stmt := range []string{
-		`INSERT INTO credit_card_bills(id, account_id, synced_at) VALUES('x',NULL,'t')`,
-		`INSERT INTO credit_card_bills(id, account_id, synced_at) VALUES('x','acc-1',NULL)`,
+	var dueDate, closingDate, billCurrency string
+	if err := database.QueryRow(`SELECT due_date, closing_date, currency FROM credit_card_bills WHERE id='bill-1'`).
+		Scan(&dueDate, &closingDate, &billCurrency); err != nil {
+		t.Fatalf("read bill defaults: %v", err)
+	}
+	if dueDate != "" || closingDate != "" || billCurrency != "BRL" {
+		t.Errorf("bill defaults = %q,%q,%q; want empty,empty,BRL", dueDate, closingDate, billCurrency)
+	}
+	for _, c := range []struct{ stmt, want string }{
+		{`INSERT INTO credit_card_bills(id, account_id, synced_at) VALUES('x1',NULL,'t')`, "credit_card_bills.account_id"},
+		{`INSERT INTO credit_card_bills(id, account_id, synced_at) VALUES('x2','acc-1',NULL)`, "credit_card_bills.synced_at"},
 	} {
-		if _, err := database.Exec(stmt); err == nil {
-			t.Errorf("expected NOT NULL violation for %q", stmt)
+		_, err := database.Exec(c.stmt)
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("stmt %q: got error %v, want one containing %q", c.stmt, err, c.want)
+		}
+	}
+
+	// None of the three tables may have foreign keys (sync order is free).
+	for _, table := range []string{"transactions", "transaction_overrides", "credit_card_bills"} {
+		var n int
+		if err := database.QueryRow(`SELECT count(*) FROM pragma_foreign_key_list(?)`, table).Scan(&n); err != nil {
+			t.Fatalf("foreign_key_list %s: %v", table, err)
+		}
+		if n != 0 {
+			t.Errorf("%s has %d foreign keys, want 0", table, n)
 		}
 	}
 }
