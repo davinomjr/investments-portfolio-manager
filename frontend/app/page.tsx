@@ -35,16 +35,18 @@ export default async function HomePage() {
   let history: PortfolioHistory = { points: [] };
   let latestIbkrJob: ImportJobResponse | null = null;
   let latestPluggyJob: ImportJobResponse | null = null;
+  let latestAccountsJob: ImportJobResponse | null = null;
   let removedPositions: RemovedPosition[] = [];
   let loadError: string | null = null;
 
   try {
-    [portfolio, positions, history, latestIbkrJob, latestPluggyJob, removedPositions] = await Promise.all([
+    [portfolio, positions, history, latestIbkrJob, latestPluggyJob, latestAccountsJob, removedPositions] = await Promise.all([
       fetchPortfolio(),
       fetchPositions(),
       fetchPortfolioHistory(),
       fetchLatestImportJob(["ibkr"]),
       fetchLatestImportJob(["pluggy"]),
+      fetchLatestImportJob(["pluggy_accounts"]),
       fetchRemovedPositions(),
     ]);
   } catch (error) {
@@ -58,7 +60,7 @@ export default async function HomePage() {
         <p className="text-xs text-white/55 sm:text-sm">Open Finance and IBKR holdings</p>
       </section>
 
-      <SyncPanel latestIbkrJob={latestIbkrJob} latestPluggyJob={latestPluggyJob} />
+      <SyncPanel latestIbkrJob={latestIbkrJob} latestPluggyJob={latestPluggyJob} latestAccountsJob={latestAccountsJob} />
       {loadError ? (
         <section className="rounded-[2rem] border border-white/15 bg-white/10 p-5 text-sm text-white">
           {loadError} Start the Go backend and refresh this page.
