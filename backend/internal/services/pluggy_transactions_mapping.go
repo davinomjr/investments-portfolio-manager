@@ -269,6 +269,7 @@ func pluggyTxDateBRT(value string) (string, bool) {
 // ok=false with a nil error means no id: skipped, never stored under "". The id is
 // checked first, so such a record is skipped even when its other fields are bad.
 // Other failures return errPluggyTransactionInvalid, never raw JSON or a field value.
+// Descriptions are PII-masked (see maskDescriptionPII) before storing.
 func mapPluggyTransaction(raw json.RawMessage, accountID string, own map[string]struct{}, runAt string) (row pluggyTransactionRow, ok bool, err error) {
 	var idOnly struct {
 		ID string `json:"id"`
@@ -349,8 +350,8 @@ func mapPluggyTransaction(raw json.RawMessage, accountID string, own map[string]
 		PurchaseDate:          purchaseDate,
 		BillPostDate:          billPostDate,
 		BillForecastMonth:     billForecastMonth,
-		Description:           maskCPFLikeDigits(payload.Description),
-		DescriptionRaw:        maskCPFLikeDigits(payload.DescriptionRaw),
+		Description:           maskDescriptionPII(payload.Description),
+		DescriptionRaw:        maskDescriptionPII(payload.DescriptionRaw),
 		Amount:                *payload.Amount,
 		AmountAccountCurrency: payload.AmountInAccountCurrency,
 		Currency:              defaultString(payload.CurrencyCode, "BRL"),
@@ -554,4 +555,60 @@ func matchCPFLikeAt(s string, start int) (end int, hasSeparator bool, ok bool) {
 		return 0, false, false
 	}
 	return pos, hasSeparator, true
+}
+
+// maskPaddedCPFRuns masks a zero-padded CPF: a maximal run of exactly 14
+// ASCII digits that starts with "000" (a CPF padded to CNPJ length) becomes
+// 14 asterisks, "**************". Owner decision, PR 14b, option A. It covers
+// the whole run and nothing else.
+//
+// What is masked: a maximal digit run of exactly 14 digits whose first
+// three digits are "000", including one embedded in other text (for
+// example "12 34:56 00011111111111 NOME SOBRENOME").
+//
+// What is NOT masked: any other 14-digit run (a CNPJ-like run such as
+// "11111111000111" stays as it is); a formatted CNPJ such as
+// "11.111.111/0001-11"; runs of any other length (13, 15, 16 digits, and
+// so on); and a 14-digit run starting with "000" that has a digit directly
+// before or after it, because that run is part of a longer run.
+//
+// The mask length is always 14 asterisks, so a padded run is replaced
+// byte for byte with a run of the same length. Every other byte is copied
+// unchanged, and masking is idempotent: asterisks are not digits, so a
+// masked value contains no padded run. Runs of 11 digits are not touched
+// here; maskCPFLikeDigits handles them (see maskDescriptionPII).
+func maskPaddedCPFRuns(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	for i := 0; i < len(s); {
+		if !isASCIIDigit(s[i]) {
+			b.WriteByte(s[i])
+			i++
+			continue
+		}
+		end := i
+		for end < len(s) && isASCIIDigit(s[end]) {
+			end++
+		}
+		if end-i == paddedCPFRunLen && s[i:i+3] == "000" {
+			b.WriteString("**************")
+		} else {
+			b.WriteString(s[i:end])
+		}
+		i = end
+	}
+	return b.String()
+}
+
+// paddedCPFRunLen is the length of a zero-padded CPF digit run (see
+// maskPaddedCPFRuns): 11 CPF digits plus the 3-digit "000" padding.
+const paddedCPFRunLen = 14
+
+// maskDescriptionPII is what the mapper stores for description and
+// description_raw. The padded pass runs first, so the 11-digit CPF pass
+// never sees the digits of a padded run; the two passes touch disjoint
+// digit runs. See maskPaddedCPFRuns and maskCPFLikeDigits for what each one
+// masks and what it leaves alone.
+func maskDescriptionPII(s string) string {
+	return maskCPFLikeDigits(maskPaddedCPFRuns(s))
 }
