@@ -46,6 +46,9 @@ type accountsJobFake struct {
 	itemStatus map[string]int
 
 	accountsBody map[string]string
+	// accountsPages, when set for an item, replaces accountsBody: it maps
+	// the page query value ("1", "2", ...) to that page's body.
+	accountsPages map[string]map[string]string
 	// accountsStatus overrides the /accounts status per item (0 → 200).
 	accountsStatus map[string]int
 	// onAccounts, when set, runs before the /accounts answer of an item. It
@@ -74,6 +77,7 @@ func newAccountsJobFake() *accountsJobFake {
 		itemBody:       map[string]string{},
 		itemStatus:     map[string]int{},
 		accountsBody:   map[string]string{},
+		accountsPages:  map[string]map[string]string{},
 		accountsStatus: map[string]int{},
 		identityStatus: http.StatusOK,
 		identityBody:   `{"document":null}`,
@@ -147,6 +151,9 @@ func (f *accountsJobFake) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		f.mu.Lock()
 		code, body, ok := f.accountsStatus[itemID], f.accountsBody[itemID], f.accountsBody[itemID] != ""
+		if pages, paged := f.accountsPages[itemID]; paged {
+			body, ok = pages[query.Get("page")]
+		}
 		f.mu.Unlock()
 		if !ok {
 			w.WriteHeader(http.StatusNotFound)
@@ -410,6 +417,10 @@ func TestAccountsJobCompletesAndWritesEverything(t *testing.T) {
 	}
 	if n := env.count(`SELECT COUNT(*) FROM transactions WHERE status = 'POSTED'`); n != postedBefore {
 		t.Errorf("POSTED rows after second run=%d, want %d (none removed)", n, postedBefore)
+	}
+	// The bank accounts carry the own document, so /identity is never asked.
+	if got := requestsTo(env.fake.recorded(), "identity:"); len(got) != 0 {
+		t.Errorf("/identity requested %v, want none when the bank accounts give the own set", got)
 	}
 }
 
@@ -713,4 +724,115 @@ func TestAccountsJobAuthFailureDetailHasNoBody(t *testing.T) {
 	if got := env.fake.recorded(); len(got) != 0 {
 		t.Errorf("data requests after a failed auth=%v, want none", got)
 	}
+}
+
+// accountsJobPagedPage is one /accounts page of a multi-page response.
+func accountsJobPagedPage(page, totalPages int, results ...string) string {
+	return fmt.Sprintf(`{"page":%d,"total":%d,"totalPages":%d,"results":[%s]}`, page, len(results), totalPages, strings.Join(results, ","))
+}
+
+// countRequests counts the recorded requests equal to want.
+func countRequests(recorded []string, want string) int {
+	n := 0
+	for _, r := range recorded {
+		if r == want {
+			n++
+		}
+	}
+	return n
+}
+
+// A credit account whose transactions request fails still gets its bills
+// synced: the two units are independent. Only the transactions unit is named.
+func TestAccountsJobCreditTransactionsFailureStillSyncsBills(t *testing.T) {
+	env := newAccountsJobEnv(t, accJobItemA, accJobItemB)
+	accountsJobWorld(env)
+	env.fake.configure(func(f *accountsJobFake) {
+		f.txPages[accJobCardA] = map[string]string{"": `{"detail":"fake 111.111.111-11 card body"}`}
+		f.txStatus[accJobCardA] = map[string]int{"": http.StatusInternalServerError}
+	})
+
+	out := env.runJob()
+	const wantDetail = "Synced 4 accounts, 6 transactions (0 pending removed), 4 bills; failed: CREDIT/CREDIT_CARD ...ca01 transactions"
+	if out.status != "failed" || out.err == nil {
+		t.Fatalf("status=%q err=%v, want failed", out.status, out.err)
+	}
+	if out.detail != wantDetail {
+		t.Errorf("detail=%q, want %q", out.detail, wantDetail)
+	}
+	if strings.Contains(out.detail, "111.111") {
+		t.Errorf("detail %q carries the response body", out.detail)
+	}
+	if n := env.count(`SELECT COUNT(*) FROM credit_card_bills WHERE account_id = ?`, accJobCardA); n != 2 {
+		t.Errorf("failing card's bills=%d, want 2 (bills still stored)", n)
+	}
+	if n := env.count(`SELECT COUNT(*) FROM transactions WHERE account_id = ?`, accJobCardA); n != 0 {
+		t.Errorf("failing card's transactions=%d, want 0", n)
+	}
+}
+
+// Repeated item ids are synced once, and an account id that appears on two
+// /accounts pages of one item is synced once. Both cases leave the counts
+// and the row counts as if each appeared once.
+func TestAccountsJobSkipsDuplicateItemsAndAccounts(t *testing.T) {
+	const wantDetail = "Synced 4 accounts, 8 transactions (0 pending removed), 4 bills"
+
+	t.Run("repeated item id", func(t *testing.T) {
+		env := newAccountsJobEnv(t, accJobItemA, accJobItemA, accJobItemB)
+		accountsJobWorld(env)
+
+		out := env.runJob()
+		if out.status != "completed" || out.err != nil {
+			t.Fatalf("status=%q err=%v detail=%q, want completed", out.status, out.err, out.detail)
+		}
+		if out.detail != wantDetail {
+			t.Errorf("detail=%q, want %q", out.detail, wantDetail)
+		}
+		recorded := env.fake.recorded()
+		if n := countRequests(recorded, "items:"+accJobItemA); n != 1 {
+			t.Errorf("health checks for the repeated item=%d, want 1", n)
+		}
+		if n := countRequests(recorded, "accounts:"+accJobItemA); n != 1 {
+			t.Errorf("accounts requests for the repeated item=%d, want 1", n)
+		}
+		if n := env.count(`SELECT COUNT(*) FROM pluggy_items`); n != 2 {
+			t.Errorf("pluggy_items rows=%d, want 2", n)
+		}
+	})
+
+	t.Run("account id on two pages", func(t *testing.T) {
+		env := newAccountsJobEnv(t, accJobItemA, accJobItemB)
+		accountsJobWorld(env)
+		env.fake.configure(func(f *accountsJobFake) {
+			// The card appears again on page 2 of item A.
+			f.accountsPages[accJobItemA] = map[string]string{
+				"1": accountsJobPagedPage(1, 2, accountsJobBankJSON(accJobBankA, accJobCPF), accountsJobCardJSON(accJobCardA)),
+				"2": accountsJobPagedPage(2, 2, accountsJobCardJSON(accJobCardA)),
+			}
+		})
+
+		out := env.runJob()
+		if out.status != "completed" || out.err != nil {
+			t.Fatalf("status=%q err=%v detail=%q, want completed", out.status, out.err, out.detail)
+		}
+		if out.detail != wantDetail {
+			t.Errorf("detail=%q, want %q", out.detail, wantDetail)
+		}
+		recorded := env.fake.recorded()
+		if n := countRequests(recorded, "tx:"+accJobCardA+":"); n != 1 {
+			t.Errorf("transactions requests for the duplicated card=%d, want 1", n)
+		}
+		if n := countRequests(recorded, "bills:"+accJobCardA); n != 1 {
+			t.Errorf("bills requests for the duplicated card=%d, want 1", n)
+		}
+		if n := env.count(`SELECT COUNT(*) FROM accounts`); n != 4 {
+			t.Errorf("accounts rows=%d, want 4", n)
+		}
+		if n := env.count(`SELECT COUNT(*) FROM transactions`); n != 8 {
+			t.Errorf("transactions rows=%d, want 8", n)
+		}
+		if n := env.count(`SELECT COUNT(*) FROM credit_card_bills`); n != 4 {
+			t.Errorf("credit_card_bills rows=%d, want 4", n)
+		}
+	})
 }

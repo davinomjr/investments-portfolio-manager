@@ -78,13 +78,15 @@ func pluggyAccountUnit(acc pluggyAccountRef) string {
 // item and records the outcome on jobID (the caller creates the import_jobs
 // row). It is not scheduled or exposed by an endpoint yet.
 //
-// Phase 1, per configured item: GET /items/{id}. An unhealthy item or a
-// failed health check is a failed unit and the item is skipped. A healthy
-// item's accounts are upserted; a failure there is a failed unit too. Own
-// documents are the union over the healthy items' bank accounts; when that
-// union is empty, /identity is tried for each healthy item, and a failure
-// there adds nothing to the failure list. If the set is still empty, the
-// detail says so and own_transfer is left as stored.
+// Phase 1, per configured item (a repeated item id is synced once): GET
+// /items/{id}. An unhealthy item or a failed health check is a failed unit
+// and the item is skipped. A healthy item's accounts are upserted; a failure
+// there is a failed unit too. Own documents are the union over the healthy
+// items' bank accounts. Only when that union is empty is /identity tried,
+// and only for the healthy items whose accounts synced (the healthy list):
+// an item that failed its health check or its accounts sync is never asked.
+// A /identity failure adds nothing to the failure list. If the set is still
+// empty, the detail says so and own_transfer is left as stored.
 //
 // Phase 2, per account of the healthy items: transactions, then bills for
 // CREDIT accounts. A failing transactions or bills request is a failed unit
@@ -136,11 +138,17 @@ func (s *Service) runPluggyAccountsJob(ctx context.Context, jobID int64) error {
 	healthy := make([]healthyItem, 0, len(s.Config.PluggyItemIDs))
 
 	// Phase 1: items and their accounts.
+	seenItems := make(map[string]struct{}, len(s.Config.PluggyItemIDs))
 	for _, itemID := range s.Config.PluggyItemIDs {
+		// A repeated id in the configured list is synced once.
+		if _, dup := seenItems[itemID]; dup {
+			continue
+		}
+		seenItems[itemID] = struct{}{}
 		health, err := s.checkPluggyItemHealth(ctx, client, apiKey, itemID)
 		if err != nil {
-			log.Printf("pluggy accounts: %s health not recorded", pluggyItemUnit(itemID))
-			failed = append(failed, pluggyItemUnit(itemID)+": health not recorded")
+			log.Printf("pluggy accounts: %s health check error", pluggyItemUnit(itemID))
+			failed = append(failed, pluggyItemUnit(itemID)+": health check error")
 			continue
 		}
 		if !health.Healthy {
