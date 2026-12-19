@@ -12,30 +12,17 @@ import (
 	"strings"
 )
 
-// maxPluggyAccountsPages bounds GET /accounts paging for one item: a server
-// that keeps reporting more pages than this is treated as broken instead of
-// being followed forever. Accounts per item are few, so 100 pages is far
-// above any real response.
+// maxPluggyAccountsPages stops a server that keeps reporting more pages from
+// being followed forever. Accounts per item are few, so 100 is far above any real response.
 const maxPluggyAccountsPages = 100
 
-// errPluggyAccountsUpsert marks a failure to write an item's accounts to
-// the database. It is distinct from an /accounts API failure: the API
-// errors carry the endpoint plus status code or a fixed cause text, while
-// this sentinel means every page was fetched but the upsert failed, so a
-// caller can tell the two apart with errors.Is. The underlying driver
-// error is never wrapped or returned: it could carry SQL/driver detail
-// (and, in principle, bound values) that must not reach job details.
+// errPluggyAccountsUpsert marks a failed accounts write, so callers can tell it from an API error with errors.Is.
+// Never wrap the driver error: it can carry SQL detail and bound values.
 var errPluggyAccountsUpsert = errors.New("accounts upsert failed")
 
-// pluggyAccountPayload is the subset of Pluggy's GET /accounts item the
-// accounts sync stores. Plain strings: a JSON null decodes to "". Numeric
-// fields are pointers so an absent value binds NULL, never 0.
-//
-// The payload deliberately has no Number or Owner field: Pluggy's account
-// number and owner are personal data that must never be decoded into a
-// stored, logged or returned value, so they are not represented at all. TaxNumber
-// is decoded only so a bank account's own document can be collected in
-// memory (see syncPluggyAccountsForItem); it is never stored.
+// pluggyAccountPayload is the subset of a GET /accounts item that is stored.
+// Numeric fields are pointers so an absent value binds NULL, not 0.
+// Number and Owner are never decoded: they are personal data. TaxNumber is only used in memory.
 type pluggyAccountPayload struct {
 	ID            string                   `json:"id"`
 	Type          string                   `json:"type"`
@@ -60,13 +47,8 @@ type pluggyAccountCreditData struct {
 	MinimumPayment       *float64 `json:"minimumPayment"`
 }
 
-// digitsOnlyCPF reduces a document value to its digits and reports whether
-// what remains is exactly an 11-digit CPF. Formatted CPFs
-// ("111.111.111-11") are accepted; CNPJs (14 digits), masked values (which
-// contain '*', so they are rejected outright even when 11 digits survive
-// the masking) and every other length are discarded. The result is the
-// only form in which a document may exist outside the HTTP response: digits
-// only, in memory, never stored or logged.
+// digitsOnlyCPF returns the digits of value when exactly 11 remain.
+// A masked value ('*') is rejected even when 11 digits survive; CNPJs and other lengths are dropped.
 func digitsOnlyCPF(value string) (string, bool) {
 	if strings.Contains(value, "*") {
 		return "", false
@@ -85,25 +67,9 @@ func digitsOnlyCPF(value string) (string, bool) {
 	return digits, true
 }
 
-// syncPluggyAccountsForItem fetches every page of GET /accounts for one
-// (already checked healthy) item, upserts all of its accounts in a single
-// transaction, and returns the item's own document numbers: the digits-only
-// CPFs collected from its bank accounts' taxNumber. Credit accounts are
-// ignored for documents. The returned set is the only place a document
-// exists — taxNumber is never stored, logged or included in an error.
-//
-// runAt is the run stamp (UTC RFC3339, whole seconds) written to synced_at;
-// the caller owns the clock.
-//
-// Paging follows the response: page 1, 2, ... until page >= totalPages,
-// with a guard of maxPluggyAccountsPages pages. Any failure returns a nil
-// set: the caller marks this item failed and continues with the others,
-// and nothing is written unless every page was fetched successfully. An
-// /accounts failure carries the endpoint plus the HTTP status code or a
-// fixed cause text only (never a response body, never a URL/host, never a
-// document); an upsert failure instead returns errPluggyAccountsUpsert
-// (see its comment), so the caller can tell a DB failure from an API
-// failure with errors.Is.
+// syncPluggyAccountsForItem fetches every GET /accounts page for one healthy item and upserts them in one transaction.
+// It returns the item's own CPFs from bank taxNumbers, the only place a document exists. Any failure returns nil and writes nothing.
+// Errors carry only the endpoint, status or a fixed cause: never a body, URL or document.
 func (s *Service) syncPluggyAccountsForItem(ctx context.Context, client *http.Client, apiKey, itemID, runAt string) (map[string]struct{}, error) {
 	accounts := make([]pluggyAccountPayload, 0)
 	for page := 1; ; page++ {
@@ -160,8 +126,7 @@ func (s *Service) syncPluggyAccountsForItem(ctx context.Context, client *http.Cl
 			ownDocuments[digits] = struct{}{}
 		}
 	}
-	// The documents are collected; clear the raw tax numbers now so no
-	// later debug print of these structs can show a CPF.
+	// Clear raw tax numbers so a later debug print of these structs cannot show a CPF.
 	for i := range accounts {
 		accounts[i].TaxNumber = ""
 	}
@@ -172,19 +137,9 @@ func (s *Service) syncPluggyAccountsForItem(ctx context.Context, client *http.Cl
 	return ownDocuments, nil
 }
 
-// upsertPluggyAccounts writes all of one item's accounts in a single
-// transaction. The conflict clause updates every stored column except
-// history_complete_at, which a later PR sets once a full-history fetch
-// finishes: an accounts sync must never clear or overwrite it (it is not in
-// the INSERT column list either, so new rows start with it NULL). Text
-// columns are bound as plain strings ("" for a JSON null, including the
-// nullable date/updated_at columns, matching pluggy_items), currency
-// defaults to BRL when Pluggy sends none, and numeric columns bind NULL
-// when absent (a bank account's credit fields, a missing balance). Accounts
-// without an id are skipped: they cannot be keyed and would all collide on
-// the empty id. This mirrors the id-less lots skip from PR 4
-// (upsertPluggyLots) and is an open owner decision in plan-1a — revisit if
-// the owner decides id-less rows should be handled differently.
+// upsertPluggyAccounts writes one item's accounts in a single transaction.
+// The conflict update must never touch history_complete_at: a full-history fetch sets it, and new rows start NULL.
+// Accounts without an id are skipped, as upsertPluggyLots does: they would all collide on the empty id.
 func (s *Service) upsertPluggyAccounts(ctx context.Context, itemID string, accounts []pluggyAccountPayload, runAt string) error {
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
@@ -253,21 +208,8 @@ func (s *Service) upsertPluggyAccounts(ctx context.Context, itemID string, accou
 	return nil
 }
 
-// pluggyIdentityOwnDocuments is the /identity fallback for collecting an
-// item's own document when no healthy item's bank accounts yielded one:
-// GET /identity?itemId=... and, on success, the digits-only CPF from the
-// response's document field (an empty set when the document is absent, a
-// CNPJ, masked, or otherwise not an 11-digit CPF).
-//
-// A failure of /identity alone is NOT a job failure, so this function
-// reports it in a way the caller can ignore: on any failure (request build,
-// transport, non-200 status, decode) it returns a nil set and an error
-// carrying the endpoint plus the HTTP status code or a fixed cause text
-// only — never a response body, never a URL/host, never a document. The
-// caller must not fail the job for this error; it proceeds with whatever
-// own-document set it already has (and reports own documents unavailable
-// if that set is still empty). The error exists only so the caller may log
-// the safe diagnostic if it wants to. The document is never stored.
+// pluggyIdentityOwnDocuments is the /identity fallback for an item's own CPF, used when no healthy bank account yielded one.
+// A failure here is not a job failure: the caller ignores the error and keeps its own set. The error never carries a body, URL or document.
 func (s *Service) pluggyIdentityOwnDocuments(ctx context.Context, client *http.Client, apiKey, itemID string) (map[string]struct{}, error) {
 	q := url.Values{}
 	q.Set("itemId", itemID)

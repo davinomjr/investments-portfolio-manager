@@ -15,22 +15,18 @@ import (
 	"investments-portfolio-manager/backend/internal/config"
 )
 
-// pluggyAccountsSyncFake serves GET /accounts and GET /identity for the
-// accounts-sync tests. It enforces the exact paths and the X-API-KEY header
-// (any other path 404s, any other key 403s) and records the requested
-// account pages and identity item ids for later assertions.
+// pluggyAccountsSyncFake serves GET /accounts and GET /identity for the accounts-sync tests.
+// Other paths 404, other API keys 403, and it records requested pages and item ids.
 type pluggyAccountsSyncFake struct {
 	mu sync.Mutex
 
-	// accountsStatus, when non-zero, is returned for every /accounts
-	// request together with accountsBody.
+	// When non-zero, accountsStatus and accountsBody answer every /accounts request.
 	accountsStatus int
 	accountsBody   string
-	// accountsPages maps a 1-based page number to its response body.
+
 	accountsPages map[int]string
-	// accountsPageFunc, when set, produces (status, body) for any page; it
-	// takes precedence over accountsPages. Used by the page-guard test,
-	// whose fake server never stops claiming there are more pages.
+	// accountsPageFunc takes precedence over accountsPages. The page-guard test needs
+	// it: its server always claims one more page.
 	accountsPageFunc func(page int) (int, string)
 
 	identityStatus int
@@ -187,7 +183,6 @@ func assertOwnDocuments(t *testing.T, got map[string]struct{}, want ...string) {
 	}
 }
 
-// accountsSyncTableColumns lists a table's column names via PRAGMA.
 func accountsSyncTableColumns(t *testing.T, svc *Service, table string) []string {
 	t.Helper()
 	rows, err := svc.DB.QueryContext(context.Background(), fmt.Sprintf(`PRAGMA table_info(%s)`, table))
@@ -213,8 +208,7 @@ func accountsSyncTableColumns(t *testing.T, svc *Service, table string) []string
 	return columns
 }
 
-// accountsSyncTextColumnValues returns every value stored in the table's
-// TEXT columns (column names come from PRAGMA, never from a response).
+// Column names come from PRAGMA, never from a response.
 func accountsSyncTextColumnValues(t *testing.T, svc *Service, table string) []string {
 	t.Helper()
 	rows, err := svc.DB.QueryContext(context.Background(), fmt.Sprintf(`PRAGMA table_info(%s)`, table))
@@ -357,7 +351,6 @@ func TestAccountsSyncUpsertsAccountsAndPages(t *testing.T) {
 		t.Errorf("credit synced_at=%q, want runAt %q", credit.SyncedAt, runAt)
 	}
 
-	// A second sync of the same item updates rows in place.
 	if _, err := svc.syncPluggyAccountsForItem(ctx, srv.Client(), "k", "item-1", runAt); err != nil {
 		t.Fatalf("second syncPluggyAccountsForItem: %v", err)
 	}
@@ -386,8 +379,7 @@ func TestAccountsSyncKeepsHistoryCompleteAt(t *testing.T) {
 		t.Fatalf("set history_complete_at: %v", err)
 	}
 
-	// Re-sync the same account with a later run stamp: every other column
-	// is rewritten, history_complete_at must survive untouched.
+	// Re-sync with a later run stamp: history_complete_at must survive untouched.
 	const runAt2 = "2026-12-19T12:00:00Z"
 	if _, err := svc.syncPluggyAccountsForItem(ctx, srv.Client(), "k", "item-1", runAt2); err != nil {
 		t.Fatalf("second syncPluggyAccountsForItem: %v", err)
@@ -550,11 +542,7 @@ func TestAccountsIdentityFallback(t *testing.T) {
 	}
 }
 
-// pluggyIdentityOwnDocuments documents that a failure of /identity alone is
-// not a job failure: it returns a nil set plus a safe error the caller can
-// ignore and proceed with an empty own-document set. This test pins that
-// contract — the caller-facing result is empty documents, and the error is
-// endpoint+status only, with no body text.
+// A failed /identity must not fail the job: the caller gets no own documents, and the error holds no body text.
 func TestAccountsIdentityFailureTolerated(t *testing.T) {
 	fake := &pluggyAccountsSyncFake{
 		identityStatus: http.StatusInternalServerError,
