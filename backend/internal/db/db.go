@@ -150,15 +150,9 @@ func Migrate(database *sql.DB) error {
 			PRIMARY KEY(snapshot_date, ticker)
 		);`,
 		// Open Finance items as last checked by the accounts sync. health_error
-		// is our own message (status codes), never a response body.
-		// connector_name, status and execution_status are NOT NULL DEFAULT ''.
-		// last_updated_at, consent_expires_at, next_auto_sync_at and health_error
-		// are nullable, but the sync never writes NULL there: an absent Pluggy
-		// value, and health_error on a healthy check, is stored as '' (the
-		// models use plain strings, and a JSON null decodes to ""). No reader
-		// of this table exists yet; readers must treat '' as absent. checked_at
-		// is NOT NULL. The DEFAULT only applies when a column is left out of an
-		// INSERT, so never bind an explicit NULL.
+		// is our own message (status codes), never a response body. Nullable
+		// columns, health_error included, are written '' when absent, so readers
+		// treat '' as absent.
 		`CREATE TABLE IF NOT EXISTS pluggy_items (
 			item_id TEXT PRIMARY KEY,
 			connector_name TEXT NOT NULL DEFAULT '',
@@ -171,17 +165,11 @@ func Migrate(database *sql.DB) error {
 			checked_at TEXT NOT NULL
 		);`,
 		// No number/owner/tax number on purpose: the repo is public and those
-		// are personal data. item_id has no foreign key so sync order doesn't
-		// matter. subtype, name and marketing_name are NOT NULL DEFAULT ''.
-		// currency is NOT NULL DEFAULT 'BRL' and the sync binds 'BRL' when
-		// Pluggy sends none. balance_due_date, balance_close_date and updated_at are
-		// nullable, but the accounts sync writes '' (not NULL) when Pluggy sends
-		// none, and GET /accounts maps '' to absent. balance, credit_limit,
-		// available_credit_limit and minimum_payment are NULL when absent.
-		// history_complete_at is set by the transactions sync only once a full
-		// history fetch finished with every page OK; until then each sync
-		// fetches the full history again. The accounts upsert never writes it,
-		// so it stays NULL until then.
+		// are personal data.
+		// currency defaults to 'BRL' and the sync binds 'BRL' when Pluggy sends none.
+		// balance_due_date, balance_close_date and updated_at are written '' when
+		// absent; balance, credit_limit, available_credit_limit and minimum_payment are NULL.
+		// history_complete_at is set by the transactions sync, never this upsert.
 		`CREATE TABLE IF NOT EXISTS accounts (
 			id TEXT PRIMARY KEY,
 			item_id TEXT NOT NULL,
@@ -204,15 +192,9 @@ func Migrate(database *sql.DB) error {
 		// Transactions synced from Pluggy. No foreign key on account_id so
 		// sync order doesn't matter; date is BRT YYYY-MM-DD, updated_at is
 		// Pluggy's time and synced_at is our run stamp: UTC RFC3339 with whole
-		// seconds, because the PENDING cleanup compares it as text. The optional
-		// text columns (purchase_date, bill_post_date, bill_forecast_month,
-		// description, description_raw, pluggy_category, pluggy_category_id,
-		// bill_id, payment_method, payee_mcc, operation_type) are NOT NULL
-		// DEFAULT '' and bound '' when Pluggy sends none; updated_at is nullable
-		// and bound NULL when empty. amount_account_currency, installment_number
-		// and total_installments are NULL when absent. GET /transactions maps ''
-		// and NULL to absent for purchase_date, bill_post_date,
-		// bill_forecast_month, bill_id and updated_at.
+		// seconds, because the PENDING cleanup compares it as text.
+		// Optional text columns hold '' when Pluggy sends none; readers treat '' as absent.
+		// updated_at, amount_account_currency and the installment counts: NULL when absent.
 		`CREATE TABLE IF NOT EXISTS transactions (
 			id TEXT PRIMARY KEY,
 			account_id TEXT NOT NULL,
@@ -241,10 +223,8 @@ func Migrate(database *sql.DB) error {
 		);`,
 		`CREATE INDEX IF NOT EXISTS idx_transactions_account_date ON transactions(account_id, date);`,
 		`CREATE INDEX IF NOT EXISTS idx_transactions_date ON transactions(date);`,
-		// Serves GET /transactions' ORDER BY date DESC, id DESC when no item
-		// scope is applied (all=1): the planner then scans this index in order
-		// and drops the temp B-tree sort. The default configured-items scope
-		// still uses idx_transactions_account_date and sorts.
+		// Removes the sort for GET /transactions' ORDER BY date DESC, id DESC when all=1
+		// (no item scope). The default scope uses idx_transactions_account_date and sorts.
 		`CREATE INDEX IF NOT EXISTS idx_transactions_date_id ON transactions(date, id);`,
 		// User category overrides. No foreign key (and no cascade) to
 		// transactions: deleting a stale PENDING transaction must never
@@ -255,10 +235,8 @@ func Migrate(database *sql.DB) error {
 			updated_at TEXT NOT NULL
 		);`,
 		// Card bills. due_date and closing_date are BRT YYYY-MM-DD, like
-		// transactions.date, and '' when Pluggy sends none (NOT NULL DEFAULT
-		// ''). synced_at is UTC RFC3339 with whole seconds, the same format as
-		// transactions.synced_at. total_amount and minimum_payment are NULL when
-		// absent; updated_at is nullable and bound NULL when empty.
+		// transactions.date, and '' when absent. synced_at is UTC RFC3339 with
+		// whole seconds. updated_at, total_amount and minimum_payment are NULL when absent.
 		`CREATE TABLE IF NOT EXISTS credit_card_bills (
 			id TEXT PRIMARY KEY,
 			account_id TEXT NOT NULL,
