@@ -13,9 +13,7 @@ func TestClassifyOwnTransferCounterpartyRule(t *testing.T) {
 		"11111111111": {},
 		"22222222222": {},
 	}
-	// Amounts are not an input: the classifier takes no amount, so a
-	// zero-amount transaction is decided by its type alone, exactly like
-	// any other transaction of that type.
+	// No amount input: a zero-amount transaction is decided by its type alone.
 	tests := []struct {
 		name        string
 		txType      string
@@ -175,11 +173,8 @@ func TestClassifyOwnTransferUnknownType(t *testing.T) {
 	}
 }
 
-// classifyOwnTransfer must hold for every input, checked two ways against
-// an oracle written independently of the implementation below: with an
-// empty own set the result is always unknown, and with a non-empty set the
-// result must equal the oracle's answer for every input, not merely avoid
-// producing own where the oracle would not.
+// Empty own is always unknown; a non-empty own set must match the oracle
+// below for every input, not merely avoid false own.
 func FuzzClassifyOwnTransfer(f *testing.F) {
 	for _, seed := range []struct{ txType, payerDoc, receiverDoc string }{
 		{"DEBIT", "33333333333", "11111111111"},
@@ -200,11 +195,7 @@ func FuzzClassifyOwnTransfer(f *testing.F) {
 		"11111111111": {},
 		"22222222222": {},
 	}
-	// Oracle, written from the allowlist rule rather than by calling (or
-	// mirroring the structure of) the implementation: after trimming, a
-	// document counts as own only when every byte is an ASCII digit or one
-	// of '.', '-', '/' or ' ', the digit count is exactly 11, and those
-	// digits are in the own set.
+	// Written from the allowlist rule, not by mirroring the implementation.
 	oracleIsOwn := func(value string) bool {
 		trimmed := strings.TrimSpace(value)
 		digits := make([]byte, 0, len(trimmed))
