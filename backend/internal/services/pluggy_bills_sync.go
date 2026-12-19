@@ -75,13 +75,12 @@ func pluggyBillDateBRT(value string) (string, bool) {
 	return pluggyTxDateBRT(trimmed)
 }
 
-// syncPluggyBillsForAccount syncs one account's bills from GET /bills. The
-// caller must pass only CREDIT accounts: the type is not checked here.
+// syncPluggyBillsForAccount syncs one account's bills. The caller must pass
+// only CREDIT accounts (the type is not checked here). On error the result is
+// zero, so skips are not counted.
 //
 // Every page is fetched before anything is written, so a failure on any page
-// writes nothing for this account. Bills are never deleted. On error the
-// result is zero, so skips are not counted, and the error carries no body,
-// URL, host or id.
+// writes nothing. Bills are never deleted. Errors carry no body, URL, host or id.
 func (s *Service) syncPluggyBillsForAccount(ctx context.Context, client *http.Client, apiKey, accountID, runAt string) (pluggyBillsResult, error) {
 	bills := make([]pluggyBillPayload, 0)
 	for page := 1; ; page++ {
