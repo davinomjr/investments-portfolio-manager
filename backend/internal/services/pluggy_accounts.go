@@ -90,14 +90,16 @@ func (s *Service) checkPluggyItemHealth(ctx context.Context, client *http.Client
 	checkedAt := time.Now().UTC().Format(time.RFC3339)
 	endpoint := "/items/" + url.PathEscape(itemID)
 
-	// recordFailure stores a row for a check that produced no item payload
-	// and reports the item as failed. Recording uses a context without
-	// cancellation: when ctx is already done (the usual cause of the
-	// failure being recorded), a plain ctx would make the upsert fail too
-	// and the failure would be lost or misreported as a DB error.
+	// recordFailure stores a check that produced no item payload and
+	// reports the item as failed. Only health_error and checked_at are
+	// written (see recordPluggyItemHealthFailure): the last good status and
+	// dates stay as stored. Recording uses a context without cancellation:
+	// when ctx is already done (the usual cause of the failure being
+	// recorded), a plain ctx would make the upsert fail too and the failure
+	// would be lost or misreported as a DB error.
 	recordFailure := func(healthError string) (pluggyItemHealth, error) {
 		health := pluggyItemHealth{Healthy: false, HealthError: healthError}
-		if err := s.upsertPluggyItemHealth(context.WithoutCancel(ctx), itemID, pluggyItemPayload{}, healthError, checkedAt); err != nil {
+		if err := s.recordPluggyItemHealthFailure(context.WithoutCancel(ctx), itemID, healthError, checkedAt); err != nil {
 			return pluggyItemHealth{}, err
 		}
 		return health, nil
@@ -146,6 +148,32 @@ func (s *Service) checkPluggyItemHealth(ctx context.Context, client *http.Client
 		return pluggyItemHealth{}, err
 	}
 	return pluggyItemHealth{Healthy: healthy, HealthError: healthError}, nil
+}
+
+// recordPluggyItemHealthFailure stores a failed health check (decision D7).
+// The item payload is unknown, so only health_error and checked_at change
+// on an existing row: status, execution_status, last_updated_at,
+// consent_expires_at, next_auto_sync_at and connector_name keep their last
+// stored values. A fresh row (no earlier good response) is inserted with
+// empty status and dates, so the columns are never NULL. A later 200 with
+// any status overwrites everything (upsertPluggyItemHealth).
+func (s *Service) recordPluggyItemHealthFailure(ctx context.Context, itemID, healthError, checkedAt string) error {
+	_, err := s.DB.ExecContext(ctx, `
+		INSERT INTO pluggy_items(
+			item_id, connector_name, status, execution_status, last_updated_at,
+			consent_expires_at, next_auto_sync_at, health_error, checked_at
+		) VALUES (?, '', '', '', '', '', '', ?, ?)
+		ON CONFLICT(item_id) DO UPDATE SET
+			health_error = excluded.health_error,
+			checked_at = excluded.checked_at`,
+		itemID,
+		healthError,
+		checkedAt,
+	)
+	if err != nil {
+		return fmt.Errorf("%w: pluggy item %s: %v", errPluggyItemHealthUpsert, itemID, err)
+	}
+	return nil
 }
 
 // upsertPluggyItemHealth writes one pluggy_items row per item (updated in
