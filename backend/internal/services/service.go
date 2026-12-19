@@ -35,6 +35,10 @@ type Service struct {
 	Config config.Config
 	Client *http.Client
 
+	// now, when set, supplies the current time to the Pluggy accounts sync
+	// (window dates and run stamps); nil means time.Now. Tests inject it.
+	now func() time.Time
+
 	fxMu        sync.Mutex
 	fxRate      float64
 	fxFetchedAt time.Time
