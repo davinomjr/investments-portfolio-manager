@@ -580,10 +580,9 @@ func TestBillsSyncSecondPageFailureWritesNothing(t *testing.T) {
 
 // This test shows only that separate calls for two accounts share no
 // state: a failed call for acc-a writes nothing and leaves acc-a's
-// earlier rows untouched, and a later call for acc-b still succeeds. The
-// job-level isolation — one account's failure not stopping the others
-// within a single job run, where the caller loops over accounts — is
-// tested in PR 12.
+// earlier rows untouched, and a later call for acc-b still succeeds.
+// Job-level isolation (one failing account must not stop the others) is
+// not tested here.
 func TestBillsSyncFailureIsPerAccount(t *testing.T) {
 	fake := &pluggyBillsSyncFake{}
 	fake.setPageFunc(func(page int, accountID string) (int, string) {

@@ -13,19 +13,14 @@ import (
 	"time"
 )
 
-// maxPluggyBillsPages bounds GET /bills paging for one account: a server
-// that keeps reporting more pages than this is treated as broken instead of
-// being followed forever. Bills per account are few, so 100 pages is far
-// above any real response.
+// maxPluggyBillsPages stops a server that keeps reporting more pages from
+// being followed forever. Bills per account are few, so 100 is far above any
+// real response.
 const maxPluggyBillsPages = 100
 
-// errPluggyBillsUpsert marks a failure to write one account's bills to the
-// database. It is distinct from a /bills API failure: the API errors carry
-// the endpoint plus status code or a fixed cause text, while this sentinel
-// means every page was fetched but the upsert failed, so a caller can tell
-// the two apart with errors.Is. The underlying driver error is never
-// wrapped or returned: it could carry SQL/driver detail (and, in
-// principle, bound values) that must not reach job details.
+// errPluggyBillsUpsert is the database write failure. The driver error is
+// never wrapped: it can carry SQL and bound values, which must not reach job
+// details. An API failure is a different error, so errors.Is tells them apart.
 var errPluggyBillsUpsert = errors.New("bills upsert failed")
 
 // pluggyBillsResult reports the outcome of one account's bills sync.
@@ -36,13 +31,10 @@ type pluggyBillsResult struct {
 	SkippedNoID int
 }
 
-// pluggyBillPayload is the subset of Pluggy's GET /bills item the bills
-// sync stores. ID is a pluggyFlexString so a numeric bill id is normalised
-// exactly like a transaction's bill_id (see pluggy_transactions_mapping.go):
-// surrounding spaces are trimmed and an integral numeric literal becomes
-// its decimal form, so credit_card_bills.id joins transactions.bill_id.
-// Plain strings: a JSON null decodes to "". Numeric fields are pointers so
-// an absent value binds NULL, never 0.
+// pluggyBillPayload is the subset of a GET /bills item that gets stored. ID
+// uses pluggyFlexString so it normalises like transactions.bill_id (see
+// pluggy_transactions_mapping.go), or credit_card_bills.id will not join it.
+// Numeric fields are pointers so an absent value binds NULL, never 0.
 type pluggyBillPayload struct {
 	ID                      pluggyFlexString `json:"id"`
 	DueDate                 string           `json:"dueDate"`
@@ -53,10 +45,9 @@ type pluggyBillPayload struct {
 	UpdatedAt               string           `json:"updatedAt"`
 }
 
-// pluggyBillRow is one mapped Pluggy bill, ready to bind to the
-// credit_card_bills table. DueDate and ClosingDate are BRT calendar days
-// (YYYY-MM-DD) or "" when Pluggy sent none; TotalAmount and
-// MinimumPayment bind NULL when absent.
+// pluggyBillRow is one mapped bill, ready to bind to credit_card_bills.
+// DueDate and ClosingDate are BRT days (YYYY-MM-DD), or "" when Pluggy sent
+// none. TotalAmount and MinimumPayment bind NULL when absent.
 type pluggyBillRow struct {
 	ID             string
 	AccountID      string
@@ -69,13 +60,10 @@ type pluggyBillRow struct {
 	SyncedAt       string
 }
 
-// pluggyBillDateBRT converts one Pluggy bill date to the stored
-// YYYY-MM-DD form. An ISO timestamp is converted to its BRT calendar day
-// (see pluggyTxDateBRT: 02:59Z is still the previous BRT day, 03:00Z is
-// the same day); a bare YYYY-MM-DD is kept as is. An empty value stores
-// "" (text columns are never NULL). The second result is false when a
-// non-empty value is neither form; the caller reports that with the fixed
-// "invalid response" text and never the value.
+// pluggyBillDateBRT converts a Pluggy bill date to its BRT day (see
+// pluggyTxDateBRT: 02:59Z is the previous day). The false result is for a
+// non-empty value that is neither a timestamp nor YYYY-MM-DD; the caller
+// reports it with fixed text and never echoes the value.
 func pluggyBillDateBRT(value string) (string, bool) {
 	trimmed := strings.TrimSpace(value)
 	if trimmed == "" {
@@ -87,33 +75,13 @@ func pluggyBillDateBRT(value string) (string, bool) {
 	return pluggyTxDateBRT(trimmed)
 }
 
-// syncPluggyBillsForAccount fetches every page of GET /bills for one
-// CREDIT account and upserts all of its bills into credit_card_bills in a
-// single transaction. Nothing is wired to a caller yet (the accounts job
-// in a later PR owns that); runAt is the run stamp (UTC RFC3339, whole
-// seconds) written to synced_at and accountID is stored as account_id.
+// syncPluggyBillsForAccount syncs one account's bills from GET /bills. The
+// caller must pass only CREDIT accounts: the type is not checked here.
 //
-// The caller must pass only CREDIT accounts: this function does not
-// check the account's type and syncs bills for whatever accountID it is
-// given. On any error the returned result is the zero value — bills
-// skipped for having no id before the failure are not reported — so the
-// job detail must not count skips for a failed account.
-//
-// Paging follows the response: page 1, 2, ... until page >= totalPages,
-// with a guard of maxPluggyBillsPages pages. Every page is fetched before
-// anything is written, so a failure on any page (HTTP, decode or the
-// page guard) writes nothing for this account. Bills are never deleted:
-// a bill missing from a response keeps its stored row.
-//
-// Failure isolation is per account: any failure returns an error and the
-// caller marks only this account's bills failed and continues with the
-// other accounts (see plan-1a step 6). A stored row from an earlier good
-// run for this account is left untouched by a failed run. An /bills
-// failure carries the endpoint plus the HTTP status code or a fixed cause
-// text only (never a response body, never a URL/host, never an account
-// id, a document or bill content); an upsert failure instead returns
-// errPluggyBillsUpsert (see its comment), so the caller can tell a DB
-// failure from an API failure with errors.Is.
+// Every page is fetched before anything is written, so a failure on any page
+// writes nothing for this account. Bills are never deleted. On error the
+// result is zero, so skips are not counted, and the error carries no body,
+// URL, host or id.
 func (s *Service) syncPluggyBillsForAccount(ctx context.Context, client *http.Client, apiKey, accountID, runAt string) (pluggyBillsResult, error) {
 	bills := make([]pluggyBillPayload, 0)
 	for page := 1; ; page++ {
@@ -164,26 +132,9 @@ func (s *Service) syncPluggyBillsForAccount(ctx context.Context, client *http.Cl
 	return s.upsertPluggyBills(ctx, accountID, bills, runAt)
 }
 
-// upsertPluggyBills writes all of one account's bills in a single
-// transaction. Every bill is mapped before anything is written, so a
-// mapping failure (an unparsable date) writes nothing for the account
-// and returns the fixed "GET /bills: invalid response" text; a database
-// failure returns errPluggyBillsUpsert.
-//
-// Bills without an id are skipped and counted (owner decision D6): they
-// are never stored under the empty id, where they would all collide. The
-// id check runs before any other field is mapped, so a skipped bill's
-// other fields are never validated. Stored ids come from pluggyFlexString
-// (already trimmed and numeric-normalised at decode time), which is the
-// same normalisation transactions apply to bill_id.
-//
-// Text columns bind plain strings ("" for a JSON null or an absent
-// value), never NULL; total_amount and minimum_payment bind NULL when
-// Pluggy sent none; currency defaults to BRL when Pluggy sent none;
-// updated_at binds NULL when Pluggy sent nothing. The upsert is
-// INSERT ... ON CONFLICT(id) DO UPDATE over every mapped column, so
-// re-running it leaves the row count unchanged. Nothing is ever deleted
-// here.
+// upsertPluggyBills maps every bill before writing any, so a bad date writes
+// nothing for the account. Bills without an id are skipped and counted before
+// any other field is read, since an empty id would collide on one row.
 func (s *Service) upsertPluggyBills(ctx context.Context, accountID string, bills []pluggyBillPayload, runAt string) (pluggyBillsResult, error) {
 	rows := make([]pluggyBillRow, 0, len(bills))
 	result := pluggyBillsResult{}
