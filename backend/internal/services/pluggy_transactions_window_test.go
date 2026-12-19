@@ -137,8 +137,8 @@ func TestTxWindowNewAccountFetchesFullHistory(t *testing.T) {
 		if !result.FullHistory || result.DateFrom != "" {
 			t.Errorf("result FullHistory/DateFrom = %v/%q, want true/%q (full history)", result.FullHistory, result.DateFrom, "")
 		}
-		if result.Upserted != 1 {
-			t.Errorf("Upserted=%d, want 1", result.Upserted)
+		if result.Processed != 1 {
+			t.Errorf("Processed=%d, want 1", result.Processed)
 		}
 		reqs := fake.recorded()
 		if len(reqs) != 1 {
@@ -152,6 +152,9 @@ func TestTxWindowNewAccountFetchesFullHistory(t *testing.T) {
 		// NULL-row subtest below covers the dateFrom flip.
 		if _, _, exists := txWindowHistoryCompleteAt(t, svc, "acc-1"); exists {
 			t.Errorf("accounts row acc-1 exists after a no-row full fetch, want none created")
+		}
+		if result.HistoryRecorded {
+			t.Errorf("HistoryRecorded=true, want false (no accounts row was updated)")
 		}
 	})
 
@@ -173,6 +176,9 @@ func TestTxWindowNewAccountFetchesFullHistory(t *testing.T) {
 		if !result.FullHistory || result.DateFrom != "" {
 			t.Errorf("first result FullHistory/DateFrom = %v/%q, want true/%q", result.FullHistory, result.DateFrom, "")
 		}
+		if !result.HistoryRecorded {
+			t.Errorf("first HistoryRecorded=false, want true (the accounts row was updated)")
+		}
 		assertTxWindowHistory(t, svc, "acc-1", txWindowRunAt, true)
 
 		// Second call: history is complete, so the window is today (BRT)
@@ -183,6 +189,9 @@ func TestTxWindowNewAccountFetchesFullHistory(t *testing.T) {
 		}
 		if result.FullHistory || result.DateFrom != "2026-10-19" {
 			t.Errorf("second result FullHistory/DateFrom = %v/%q, want false/%q", result.FullHistory, result.DateFrom, "2026-10-19")
+		}
+		if result.HistoryRecorded {
+			t.Errorf("second HistoryRecorded=true, want false (a windowed fetch never records history)")
 		}
 		reqs := fake.recorded()
 		if len(reqs) != 2 {
@@ -330,8 +339,8 @@ func TestTxWindowDeletesStalePendingOnly(t *testing.T) {
 		t.Errorf("result DateFrom/FullHistory = %q/%v, want 2026-10-19/false", result.DateFrom, result.FullHistory)
 	}
 	assertTxRequests(t, fake.recorded(), "acc-1", "2026-10-19")
-	if result.Upserted != 1 {
-		t.Errorf("Upserted=%d, want 1 (tx-pending-returned)", result.Upserted)
+	if result.Processed != 1 {
+		t.Errorf("Processed=%d, want 1 (tx-pending-returned)", result.Processed)
 	}
 	if result.Deleted != 2 {
 		t.Errorf("Deleted=%d, want 2 (on-boundary and inside-window stale PENDINGs of acc-1)", result.Deleted)
@@ -388,6 +397,9 @@ func TestTxWindowFullHistoryDeletesStalePendingAnyDate(t *testing.T) {
 	assertTxWindowTransactionExists(t, svc, "tx-old-posted", true)
 	assertTxWindowTransactionExists(t, svc, "tx-other-old-pending", true)
 	assertTxWindowTransactionExists(t, svc, "tx-new-posted", true)
+	if !result.HistoryRecorded {
+		t.Errorf("HistoryRecorded=false, want true (the accounts row was updated)")
+	}
 	assertTxWindowHistory(t, svc, "acc-1", txWindowRunAt, true)
 	assertTxWindowHistory(t, svc, "acc-2", "2026-12-01T00:00:00Z", true)
 }
@@ -417,8 +429,8 @@ func TestTxWindowPendingDeleteGuardedByRunAt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("syncPluggyAccountTransactions: %v", err)
 	}
-	if result.Upserted != 2 {
-		t.Errorf("Upserted=%d, want 2", result.Upserted)
+	if result.Processed != 2 {
+		t.Errorf("Processed=%d, want 2", result.Processed)
 	}
 	if result.Deleted != 1 {
 		t.Errorf("Deleted=%d, want 1 (only the not-returned stale PENDING)", result.Deleted)
@@ -483,8 +495,8 @@ func TestTxWindowMidCursorFailureKeepsEverything(t *testing.T) {
 		if !result.FullHistory || result.DateFrom != "" {
 			t.Errorf("result FullHistory/DateFrom = %v/%q, want true/%q", result.FullHistory, result.DateFrom, "")
 		}
-		if result.Upserted != 1 || result.Deleted != 0 {
-			t.Errorf("Upserted/Deleted = %d/%d, want 1/0 (page 1 kept, nothing deleted)", result.Upserted, result.Deleted)
+		if result.Processed != 1 || result.Deleted != 0 {
+			t.Errorf("Processed/Deleted = %d/%d, want 1/0 (page 1 kept, nothing deleted)", result.Processed, result.Deleted)
 		}
 		assertTxWindowTransactionExists(t, svc, "tx-page1", true)
 		assertTxWindowTransactionExists(t, svc, "tx-stale-pending", true)
@@ -525,8 +537,8 @@ func TestTxWindowMidCursorFailureKeepsEverything(t *testing.T) {
 		if result.FullHistory || result.DateFrom != "2026-10-19" {
 			t.Errorf("result FullHistory/DateFrom = %v/%q, want false/2026-10-19", result.FullHistory, result.DateFrom)
 		}
-		if result.Upserted != 1 || result.Deleted != 0 {
-			t.Errorf("Upserted/Deleted = %d/%d, want 1/0", result.Upserted, result.Deleted)
+		if result.Processed != 1 || result.Deleted != 0 {
+			t.Errorf("Processed/Deleted = %d/%d, want 1/0", result.Processed, result.Deleted)
 		}
 		assertTxWindowTransactionExists(t, svc, "tx-page1", true)
 		assertTxWindowTransactionExists(t, svc, "tx-stale-pending", true)
@@ -585,8 +597,8 @@ func TestTxWindowOverridesSurvive(t *testing.T) {
 	if err != nil {
 		t.Fatalf("second sync: %v", err)
 	}
-	if result.Upserted != 1 {
-		t.Errorf("second Upserted=%d, want 1 (re-added)", result.Upserted)
+	if result.Processed != 1 {
+		t.Errorf("second Processed=%d, want 1 (re-added)", result.Processed)
 	}
 	readded := loadStoredTransaction(t, svc, "tx-override-pending")
 	if readded.Amount != -33 || readded.Status != "PENDING" {
@@ -634,8 +646,8 @@ func TestTxWindowOneDBTransactionPerAccount(t *testing.T) {
 			t.Errorf("error %q leaks %q", err.Error(), leaked)
 		}
 	}
-	if result.Upserted != 0 || result.Deleted != 0 {
-		t.Errorf("Upserted/Deleted = %d/%d, want 0/0 (rolled back)", result.Upserted, result.Deleted)
+	if result.Processed != 0 || result.Deleted != 0 {
+		t.Errorf("Processed/Deleted = %d/%d, want 0/0 (rolled back)", result.Processed, result.Deleted)
 	}
 
 	assertTxWindowTransactionExists(t, svc, "tx-new-rollback", false)
@@ -765,8 +777,8 @@ func TestTxWindowSkippedNoIDCounted(t *testing.T) {
 	if result.SkippedNoID != 2 {
 		t.Errorf("SkippedNoID=%d, want 2 id-less records counted", result.SkippedNoID)
 	}
-	if result.Upserted != 1 {
-		t.Errorf("Upserted=%d, want 1", result.Upserted)
+	if result.Processed != 1 {
+		t.Errorf("Processed=%d, want 1", result.Processed)
 	}
 	if got := storedTransactionCount(t, svc); got != 1 {
 		t.Fatalf("transactions rows=%d, want 1 (only the identified record)", got)
@@ -779,4 +791,168 @@ func TestTxWindowSkippedNoIDCounted(t *testing.T) {
 		t.Errorf("rows with empty id=%d, want 0", emptyID)
 	}
 	assertTxWindowTransactionExists(t, svc, "tx-kept", true)
+}
+
+func TestTxWindowContextCancelKeepsPagesAndReturnsFetchError(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	fake := &pluggyTxFake{
+		respond: func(req pluggyTxRequest, n int) (int, string) {
+			if req.Cursor == "" {
+				return http.StatusOK, txWindowPage(pluggyTxNext("?cursor=page2"),
+					txWindowRaw("tx-page1-cancel", "2026-12-05T03:00:00.000Z", "Fake page one tx", "-15", "POSTED"))
+			}
+			return http.StatusOK, txWindowPage(nil,
+				txWindowRaw("tx-page2-cancel", "2026-12-06T03:00:00.000Z", "Fake page two tx", "-16", "POSTED"))
+		},
+	}
+	srv := newPluggyTxFakeServer(t, fake)
+	svc := newPluggyTxService(t, srv)
+	txWindowClock(svc, time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC))
+	seedTxWindowAccount(t, svc, "acc-1", "2026-12-01T00:00:00Z")
+	seedTxWindowTransaction(t, svc, "tx-stale-pending", "acc-1", "2026-12-10", "PENDING", txWindowEarlierRunAt)
+
+	// The context is cancelled when page 1's body is closed (after it was
+	// read to EOF): page 2 then fails with the ctx error before reaching
+	// the server, exactly as in the cursor tests.
+	base := srv.Client().Transport
+	if base == nil {
+		base = http.DefaultTransport
+	}
+	client := &http.Client{Transport: &txCancelOnCloseTransport{base: base, cancel: cancel}}
+
+	result, err := svc.syncPluggyAccountTransactions(ctx, client, "k", "acc-1", nil, txWindowRunAt)
+	if err == nil {
+		t.Fatal("want the fetch error when the context is cancelled mid-cursor")
+	}
+	if want := "GET /v2/transactions: context canceled"; err.Error() != want {
+		t.Errorf("error=%q, want the real fetch (ctx) error %q", err.Error(), want)
+	}
+	if errors.Is(err, errPluggyTransactionsUpsert) {
+		t.Errorf("error %v wraps errPluggyTransactionsUpsert, want the fetch error only", err)
+	}
+	if ctx.Err() == nil {
+		t.Fatal("test setup: context was not cancelled")
+	}
+	// The write transaction runs without cancellation, so the page read
+	// before the cancel is still committed.
+	if result.Processed != 1 || result.Deleted != 0 {
+		t.Errorf("Processed/Deleted = %d/%d, want 1/0 (page 1 kept, nothing deleted)", result.Processed, result.Deleted)
+	}
+	if result.HistoryRecorded {
+		t.Errorf("HistoryRecorded=true, want false (failed fetch records nothing)")
+	}
+	page1 := loadStoredTransaction(t, svc, "tx-page1-cancel")
+	if page1.Amount != -15 || page1.SyncedAt != txWindowRunAt {
+		t.Errorf("page 1 tx amount/synced_at = %v/%q, want -15/%s", page1.Amount, page1.SyncedAt, txWindowRunAt)
+	}
+	assertTxWindowTransactionExists(t, svc, "tx-page2-cancel", false)
+	assertTxWindowTransactionExists(t, svc, "tx-stale-pending", true)
+	assertTxWindowHistory(t, svc, "acc-1", "2026-12-01T00:00:00Z", true)
+	if got := len(fake.recorded()); got != 1 {
+		t.Errorf("requests=%d, want 1 (page 2 never reached the server)", got)
+	}
+}
+
+func TestTxWindowRejectsBadRunStamp(t *testing.T) {
+	tests := []struct {
+		name  string
+		runAt string
+	}{
+		{name: "fractional seconds", runAt: "2026-12-18T12:00:00.123Z"},
+		{name: "non-UTC offset", runAt: "2026-12-18T09:00:00-03:00"},
+		{name: "plus zero offset not Z", runAt: "2026-12-18T12:00:00+00:00"},
+		{name: "empty", runAt: ""},
+		{name: "non-time text", runAt: "not-a-timestamp"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			fake := &pluggyTxFake{
+				respond: func(req pluggyTxRequest, n int) (int, string) {
+					return http.StatusOK, txWindowPage(nil,
+						txWindowRaw("tx-must-not-be-stored", "2026-12-01T03:00:00.000Z", "Fake tx", "-10", "POSTED"))
+				},
+			}
+			srv := newPluggyTxFakeServer(t, fake)
+			svc := newPluggyTxService(t, srv)
+			txWindowClock(svc, time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC))
+			seedTxWindowAccount(t, svc, "acc-1", "2026-12-01T00:00:00Z")
+			seedTxWindowTransaction(t, svc, "tx-existing", "acc-1", "2026-12-10", "PENDING", txWindowEarlierRunAt)
+
+			result, err := svc.syncPluggyAccountTransactions(context.Background(), srv.Client(), "k", "acc-1", nil, tc.runAt)
+			if err == nil {
+				t.Fatalf("runAt=%q: want an error, got result %+v", tc.runAt, result)
+			}
+			if !errors.Is(err, errPluggyTransactionsRunStamp) {
+				t.Errorf("runAt=%q: error %v does not wrap errPluggyTransactionsRunStamp", tc.runAt, err)
+			}
+			if want := "pluggy transactions window: invalid run stamp"; err.Error() != want {
+				t.Errorf("runAt=%q: error=%q, want exactly %q", tc.runAt, err.Error(), want)
+			}
+			if result.Processed != 0 || result.Deleted != 0 || result.HistoryRecorded {
+				t.Errorf("runAt=%q: result=%+v, want nothing processed/deleted/recorded", tc.runAt, result)
+			}
+			if got := len(fake.recorded()); got != 0 {
+				t.Errorf("runAt=%q: requests=%d, want 0 (validation happens before any fetch)", tc.runAt, got)
+			}
+			if got := storedTransactionCount(t, svc); got != 1 {
+				t.Errorf("runAt=%q: transactions rows=%d, want 1 (only the seeded row)", tc.runAt, got)
+			}
+			assertTxWindowTransactionExists(t, svc, "tx-must-not-be-stored", false)
+			existing := loadStoredTransaction(t, svc, "tx-existing")
+			if existing.SyncedAt != txWindowEarlierRunAt {
+				t.Errorf("runAt=%q: seeded tx synced_at=%q, want untouched %s", tc.runAt, existing.SyncedAt, txWindowEarlierRunAt)
+			}
+			assertTxWindowHistory(t, svc, "acc-1", "2026-12-01T00:00:00Z", true)
+		})
+	}
+}
+
+func TestTxWindowLookupFailureReturnsWindowSentinel(t *testing.T) {
+	fake := &pluggyTxFake{
+		respond: func(req pluggyTxRequest, n int) (int, string) {
+			return http.StatusOK, txWindowPage(nil,
+				txWindowRaw("tx-must-not-be-stored", "2026-12-01T03:00:00.000Z", "Fake tx", "-10", "POSTED"))
+		},
+	}
+	srv := newPluggyTxFakeServer(t, fake)
+	svc := newPluggyTxService(t, srv)
+	txWindowClock(svc, time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC))
+	seedTxWindowAccount(t, svc, "acc-1", "2026-12-01T00:00:00Z")
+	seedTxWindowTransaction(t, svc, "tx-existing", "acc-1", "2026-12-10", "PENDING", txWindowEarlierRunAt)
+
+	// The history_complete_at lookup now fails: a pre-fetch window lookup
+	// failure, not a write failure.
+	if _, err := svc.DB.ExecContext(context.Background(), `DROP TABLE accounts`); err != nil {
+		t.Fatalf("drop accounts: %v", err)
+	}
+
+	result, err := svc.syncPluggyAccountTransactions(context.Background(), srv.Client(), "k", "acc-1", nil, txWindowRunAt)
+	if err == nil {
+		t.Fatal("want an error when the window lookup fails")
+	}
+	if !errors.Is(err, errPluggyTransactionsWindow) {
+		t.Errorf("error %v does not wrap errPluggyTransactionsWindow", err)
+	}
+	if errors.Is(err, errPluggyTransactionsUpsert) {
+		t.Errorf("error %v wraps errPluggyTransactionsUpsert, want the window sentinel only", err)
+	}
+	if want := "pluggy transactions window lookup failed"; err.Error() != want {
+		t.Errorf("error=%q, want exactly %q", err.Error(), want)
+	}
+	for _, leaked := range []string{"no such table", "accounts"} {
+		if strings.Contains(err.Error(), leaked) {
+			t.Errorf("error %q leaks driver detail %q", err.Error(), leaked)
+		}
+	}
+	if result.Processed != 0 || result.Deleted != 0 || result.HistoryRecorded {
+		t.Errorf("result=%+v, want nothing processed/deleted/recorded", result)
+	}
+	if got := len(fake.recorded()); got != 0 {
+		t.Errorf("requests=%d, want 0 (the lookup fails before any fetch)", got)
+	}
+	if got := storedTransactionCount(t, svc); got != 1 {
+		t.Errorf("transactions rows=%d, want 1 (only the seeded row)", got)
+	}
+	assertTxWindowTransactionExists(t, svc, "tx-must-not-be-stored", false)
+	assertTxWindowTransactionExists(t, svc, "tx-existing", true)
 }
