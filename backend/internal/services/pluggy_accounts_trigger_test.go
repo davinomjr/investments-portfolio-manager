@@ -9,7 +9,7 @@ import (
 	"investments-portfolio-manager/backend/internal/config"
 )
 
-// Trigger tests for ImportPluggyAccounts (PR 14). Fake data only. The HTTP
+// Trigger tests for ImportPluggyAccounts. Fake data only. The HTTP
 // behaviour (202/400/401/409) is tested in the httpapi package.
 
 func seedPluggyAccountsJob(t *testing.T, svc *Service, status string, updatedAt time.Time) {

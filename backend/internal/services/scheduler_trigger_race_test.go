@@ -14,7 +14,7 @@ import (
 	"investments-portfolio-manager/backend/internal/config"
 )
 
-// Race test for M1: the scheduler (runSource) and POST (ImportPluggyAccounts)
+// Race test: the scheduler (runSource) and POST (ImportPluggyAccounts)
 // both start pluggy_accounts jobs. Each round uses a fresh DB and a fake
 // Pluggy that holds every call until released, so a started job stays
 // "running" for the whole round. Then exactly one row may exist per round.

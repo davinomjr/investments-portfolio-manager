@@ -8,7 +8,7 @@ import (
 	"investments-portfolio-manager/backend/internal/config"
 )
 
-// Scheduler tests for the pluggy_accounts source (PR 14). Fake data only;
+// Scheduler tests for the pluggy_accounts source. Fake data only;
 // the fake Pluggy comes from newAccountsJobEnv and is never the real API.
 
 func TestSchedulerIncludesPluggyAccountsAfterPluggy(t *testing.T) {

@@ -13,7 +13,7 @@ import (
 	"investments-portfolio-manager/backend/internal/services"
 )
 
-// Pluggy accounts trigger tests (PR 14), POST /portfolio/import-pluggy-accounts.
+// Pluggy accounts trigger tests, POST /portfolio/import-pluggy-accounts.
 // Fake data only. PluggyBaseURL is a local server that holds every call until
 // the test releases it, so a started job stays "running" until then, and no
 // test reaches the real Pluggy API. The handler uses the real clock here
