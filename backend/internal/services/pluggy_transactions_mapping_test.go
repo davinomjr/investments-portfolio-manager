@@ -298,6 +298,196 @@ func TestTxMappingUpsertIsIdempotent(t *testing.T) {
 	}
 }
 
+// Re-upserting an existing id must rewrite every updatable column, in
+// both SQL variants. The second version below differs from the first in
+// every stored column; the known-set variant also rewrites own_transfer
+// (1 -> 0, third-party CREDIT payer), while the empty-set variant must
+// leave the stored own_transfer (1) untouched.
+func TestTxMappingUpsertUpdatesEveryColumn(t *testing.T) {
+	const firstRunAt = "2026-12-18T12:00:00Z"
+	const secondRunAt = "2026-12-19T12:00:00Z"
+	own := map[string]struct{}{"11111111111": {}}
+
+	first := json.RawMessage(`{"id":"tx-update-all","date":"2026-12-01T03:00:00.000Z","description":"first description","descriptionRaw":"first raw description","currencyCode":"BRL","amount":-10.5,"amountInAccountCurrency":-10.5,"category":"first-category","categoryId":"cat-first","status":"PENDING","type":"DEBIT","operationType":"PIX","paymentData":{"paymentMethod":"PIX","payer":{"documentNumber":{"type":"CPF","value":"333.333.333-33"}},"receiver":{"documentNumber":{"type":"CPF","value":"111.111.111-11"}}},"creditCardMetadata":{"purchaseDate":"2026-11-20T03:00:00.000Z","billPostDate":"2026-12-10","billForecastDate":"2026-12","installmentNumber":1,"totalInstallments":2,"payeeMCC":"5411","billId":"bill-first"},"updatedAt":"2026-12-01T10:00:00Z"}`)
+	second := json.RawMessage(`{"id":"tx-update-all","date":"2026-12-05T15:00:00.000Z","description":"second description 111.111.111-11","descriptionRaw":"second raw description","currencyCode":"USD","amount":42.25,"category":"second-category","categoryId":"cat-second","status":"POSTED","type":"CREDIT","operationType":"CARD_PURCHASE","paymentData":{"paymentMethod":"CARD","payer":{"documentNumber":{"type":"CPF","value":"333.333.333-33"}},"receiver":{"documentNumber":{"type":"CPF","value":"111.111.111-11"}}},"creditCardMetadata":{"purchaseDate":"2026-12-02T15:00:00.000Z","billPostDate":"2027-01-10","billForecastDate":"2027-01","installmentNumber":3,"totalInstallments":4,"payeeMCC":"5999","billId":"bill-second"},"updatedAt":"2026-12-06T10:00:00Z"}`)
+
+	assertSecondVersion := func(t *testing.T, row storedPluggyTransaction, wantOwnTransfer int) {
+		t.Helper()
+		if row.AccountID != "acc-new" {
+			t.Errorf("account_id=%q, want acc-new", row.AccountID)
+		}
+		if row.Date != "2026-12-05" {
+			t.Errorf("date=%q, want 2026-12-05", row.Date)
+		}
+		if row.PurchaseDate != "2026-12-02" {
+			t.Errorf("purchase_date=%q, want 2026-12-02", row.PurchaseDate)
+		}
+		if row.BillPostDate != "2027-01-10" {
+			t.Errorf("bill_post_date=%q, want 2027-01-10", row.BillPostDate)
+		}
+		if row.BillForecastMonth != "2027-01" {
+			t.Errorf("bill_forecast_month=%q, want 2027-01", row.BillForecastMonth)
+		}
+		if row.Description != "second description ***.***.***-**" {
+			t.Errorf("description=%q, want the masked second description", row.Description)
+		}
+		if row.DescriptionRaw != "second raw description" {
+			t.Errorf("description_raw=%q, want second raw description", row.DescriptionRaw)
+		}
+		if row.Amount != 42.25 {
+			t.Errorf("amount=%v, want 42.25", row.Amount)
+		}
+		if row.AmountAccountCurrency.Valid {
+			t.Errorf("amount_account_currency=%+v, want NULL in the second version", row.AmountAccountCurrency)
+		}
+		if row.Currency != "USD" {
+			t.Errorf("currency=%q, want USD", row.Currency)
+		}
+		if row.Type != "CREDIT" {
+			t.Errorf("type=%q, want CREDIT", row.Type)
+		}
+		if row.Status != "POSTED" {
+			t.Errorf("status=%q, want POSTED", row.Status)
+		}
+		if row.PluggyCategory != "second-category" || row.PluggyCategoryID != "cat-second" {
+			t.Errorf("pluggy_category/pluggy_category_id=%q/%q, want second-category/cat-second", row.PluggyCategory, row.PluggyCategoryID)
+		}
+		if !row.InstallmentNumber.Valid || row.InstallmentNumber.Int64 != 3 ||
+			!row.TotalInstallments.Valid || row.TotalInstallments.Int64 != 4 {
+			t.Errorf("installments=%+v/%+v, want 3/4", row.InstallmentNumber, row.TotalInstallments)
+		}
+		if row.BillID != "bill-second" {
+			t.Errorf("bill_id=%q, want bill-second", row.BillID)
+		}
+		if row.OwnTransfer != wantOwnTransfer {
+			t.Errorf("own_transfer=%d, want %d", row.OwnTransfer, wantOwnTransfer)
+		}
+		if row.PaymentMethod != "CARD" {
+			t.Errorf("payment_method=%q, want CARD", row.PaymentMethod)
+		}
+		if row.PayeeMCC != "5999" {
+			t.Errorf("payee_mcc=%q, want 5999", row.PayeeMCC)
+		}
+		if row.OperationType != "CARD_PURCHASE" {
+			t.Errorf("operation_type=%q, want CARD_PURCHASE", row.OperationType)
+		}
+		if !row.UpdatedAt.Valid || row.UpdatedAt.String != "2026-12-06T10:00:00Z" {
+			t.Errorf("updated_at=%+v, want the second version 2026-12-06T10:00:00Z", row.UpdatedAt)
+		}
+		if row.SyncedAt != secondRunAt {
+			t.Errorf("synced_at=%q, want %q", row.SyncedAt, secondRunAt)
+		}
+	}
+
+	tests := []struct {
+		name            string
+		own             map[string]struct{}
+		wantOwnTransfer int
+	}{
+		{name: "known own set", own: own, wantOwnTransfer: 0},
+		{name: "empty own set", own: map[string]struct{}{}, wantOwnTransfer: 1},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			svc := newTestService(t)
+			ctx := context.Background()
+			if _, err := upsertPluggyTransactions(ctx, svc.DB, "acc-old", []json.RawMessage{first}, own, firstRunAt); err != nil {
+				t.Fatalf("first upsert: %v", err)
+			}
+			initial := loadStoredTransaction(t, svc, "tx-update-all")
+			if initial.OwnTransfer != 1 || initial.Status != "PENDING" || initial.SyncedAt != firstRunAt {
+				t.Fatalf("initial own_transfer/status/synced_at=%d/%q/%q, want 1/PENDING/%s",
+					initial.OwnTransfer, initial.Status, initial.SyncedAt, firstRunAt)
+			}
+			if _, err := upsertPluggyTransactions(ctx, svc.DB, "acc-new", []json.RawMessage{second}, tc.own, secondRunAt); err != nil {
+				t.Fatalf("second upsert: %v", err)
+			}
+			if got := storedTransactionCount(t, svc); got != 1 {
+				t.Fatalf("rows=%d, want 1 (the re-upsert updates in place)", got)
+			}
+			assertSecondVersion(t, loadStoredTransaction(t, svc, "tx-update-all"), tc.wantOwnTransfer)
+		})
+	}
+}
+
+// The same id twice in one batch: records are written in order, so the
+// last version wins and the row count is still one per id.
+func TestTxMappingRepeatedIDInOneBatchLastWins(t *testing.T) {
+	svc := newTestService(t)
+	ctx := context.Background()
+	own := map[string]struct{}{"11111111111": {}}
+
+	first := json.RawMessage(`{"id":"tx-repeat","date":"2026-12-01T03:00:00.000Z","description":"first version","amount":-10,"type":"DEBIT","status":"PENDING","paymentData":{"paymentMethod":"PIX","payer":{"documentNumber":{"type":"CPF","value":"333.333.333-33"}},"receiver":{"documentNumber":{"type":"CPF","value":"111.111.111-11"}}}}`)
+	second := json.RawMessage(`{"id":"tx-repeat","date":"2026-12-01T03:00:00.000Z","description":"second version","amount":-20.5,"type":"DEBIT","status":"POSTED","paymentData":{"paymentMethod":"PIX","payer":{"documentNumber":{"type":"CPF","value":"333.333.333-33"}},"receiver":{"documentNumber":{"type":"CPF","value":"444.444.444-44"}}}}`)
+	other := json.RawMessage(`{"id":"tx-other","date":"2026-12-01T03:00:00.000Z","description":"other row","amount":5,"type":"CREDIT","status":"POSTED"}`)
+
+	skipped, err := upsertPluggyTransactions(ctx, svc.DB, "acc-1",
+		[]json.RawMessage{first, second, other}, own, txMappingRunAt)
+	if err != nil {
+		t.Fatalf("upsertPluggyTransactions: %v", err)
+	}
+	if skipped != 0 {
+		t.Fatalf("skipped=%d, want 0", skipped)
+	}
+	if got := storedTransactionCount(t, svc); got != 2 {
+		t.Fatalf("rows=%d, want 2 (one per distinct id)", got)
+	}
+	row := loadStoredTransaction(t, svc, "tx-repeat")
+	if row.Description != "second version" || row.Amount != -20.5 || row.Status != "POSTED" {
+		t.Errorf("repeated id row description/amount/status=%q/%v/%q, want the last version second version/-20.5/POSTED",
+			row.Description, row.Amount, row.Status)
+	}
+	if row.OwnTransfer != 0 {
+		t.Errorf("repeated id row own_transfer=%d, want 0 from the last version (third-party receiver)", row.OwnTransfer)
+	}
+	_ = loadStoredTransaction(t, svc, "tx-other")
+}
+
+// With a known own set, a re-upsert rewrites own_transfer in both
+// directions: stored 1 with third-party documents becomes 0, and stored
+// 0 with an own counterparty becomes 1.
+func TestTxMappingOwnTransferUpdatesWithKnownSet(t *testing.T) {
+	svc := newTestService(t)
+	ctx := context.Background()
+	own := map[string]struct{}{"11111111111": {}}
+
+	party := func(value string) string {
+		return fmt.Sprintf(`{"documentNumber":{"type":"CPF","value":%q}}`, value)
+	}
+	raw := func(id, txType, payerDoc, receiverDoc string) json.RawMessage {
+		return json.RawMessage(fmt.Sprintf(
+			`{"id":%q,"date":"2026-12-01T03:00:00.000Z","description":"Fake transfer","amount":-10,"type":%q,"status":"POSTED","paymentData":{"paymentMethod":"PIX","payer":%s,"receiver":%s}}`,
+			id, txType, party(payerDoc), party(receiverDoc)))
+	}
+	assertOwn := func(id string, want int) {
+		t.Helper()
+		if got := loadStoredTransaction(t, svc, id).OwnTransfer; got != want {
+			t.Errorf("%s own_transfer=%d, want %d", id, got, want)
+		}
+	}
+
+	if _, err := upsertPluggyTransactions(ctx, svc.DB, "acc-1", []json.RawMessage{
+		raw("tx-own-down", "DEBIT", "333.333.333-33", "111.111.111-11"),
+		raw("tx-own-up", "DEBIT", "333.333.333-33", "444.444.444-44"),
+	}, own, txMappingRunAt); err != nil {
+		t.Fatalf("first upsert: %v", err)
+	}
+	assertOwn("tx-own-down", 1)
+	assertOwn("tx-own-up", 0)
+
+	if _, err := upsertPluggyTransactions(ctx, svc.DB, "acc-1", []json.RawMessage{
+		raw("tx-own-down", "CREDIT", "333.333.333-33", "111.111.111-11"),
+		raw("tx-own-up", "DEBIT", "333.333.333-33", "111.111.111-11"),
+	}, own, txMappingRunAt); err != nil {
+		t.Fatalf("second upsert: %v", err)
+	}
+	assertOwn("tx-own-down", 0)
+	assertOwn("tx-own-up", 1)
+	if got := storedTransactionCount(t, svc); got != 2 {
+		t.Errorf("rows=%d, want 2", got)
+	}
+}
+
 func TestTxMappingSkipsTransactionsWithoutID(t *testing.T) {
 	svc := newTestService(t)
 	ctx := context.Background()
@@ -556,6 +746,115 @@ func TestTxMappingErrorsHaveNoRawData(t *testing.T) {
 	})
 }
 
+// pluggyFlexInt accepts only 0..9999, however the integer is spelled.
+// Negatives, a leading plus in a string, out-of-range values and
+// saturated magnitudes are the fixed-text decode error.
+func TestTxMappingFlexIntRangeAndSpellings(t *testing.T) {
+	tests := []struct {
+		name    string
+		token   string
+		want    int
+		wantErr bool
+	}{
+		{name: "zero", token: `0`, want: 0},
+		{name: "plain integer", token: `3`, want: 3},
+		{name: "maximum", token: `9999`, want: 9999},
+		{name: "integral float spelling", token: `3.0`, want: 3},
+		{name: "exponent spelling", token: `1e2`, want: 100},
+		{name: "string digits", token: `"3"`, want: 3},
+		{name: "string digits with spaces", token: `" 3 "`, want: 3},
+		{name: "negative", token: `-1`, wantErr: true},
+		{name: "negative string", token: `"-1"`, wantErr: true},
+		{name: "plus string", token: `"+3"`, wantErr: true},
+		{name: "above maximum", token: `10000`, wantErr: true},
+		{name: "above maximum string", token: `"10000"`, wantErr: true},
+		{name: "above maximum float spelling", token: `10000.0`, wantErr: true},
+		{name: "saturated integer", token: `999999999999999999999`, wantErr: true},
+		{name: "saturated float spelling", token: `1e30`, wantErr: true},
+		{name: "non-integral", token: `3.5`, wantErr: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			raw := json.RawMessage(fmt.Sprintf(
+				`{"id":"tx-flex-int","date":"2026-12-01T03:00:00.000Z","description":"Fake flex","amount":-10,"type":"DEBIT","status":"POSTED","creditCardMetadata":{"installmentNumber":%s}}`,
+				tc.token))
+			row, ok, err := mapPluggyTransaction(raw, "acc-1", nil, txMappingRunAt)
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("installmentNumber=%s: want a decode error, got row %+v", tc.token, row)
+				}
+				if ok {
+					t.Errorf("installmentNumber=%s: ok=true on a decode error, want false", tc.token)
+				}
+				if !errors.Is(err, errPluggyTransactionInvalid) {
+					t.Errorf("installmentNumber=%s: error=%v, want errPluggyTransactionInvalid", tc.token, err)
+				}
+				if want := "pluggy transaction invalid"; err.Error() != want {
+					t.Errorf("installmentNumber=%s: error=%q, want fixed text %q", tc.token, err.Error(), want)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("installmentNumber=%s: %v", tc.token, err)
+			}
+			if !ok || row.InstallmentNumber == nil || *row.InstallmentNumber != tc.want {
+				t.Errorf("installmentNumber=%s: row=%+v ok=%v, want installment %d", tc.token, row, ok, tc.want)
+			}
+		})
+	}
+
+	// The range applies to totalInstallments too (same type).
+	raw := json.RawMessage(`{"id":"tx-flex-int-total","date":"2026-12-01T03:00:00.000Z","description":"Fake flex","amount":-10,"type":"DEBIT","status":"POSTED","creditCardMetadata":{"totalInstallments":10000}}`)
+	if _, ok, err := mapPluggyTransaction(raw, "acc-1", nil, txMappingRunAt); err == nil || ok {
+		t.Errorf("totalInstallments=10000: ok=%v err=%v, want the fixed-text decode error", ok, err)
+	} else if !errors.Is(err, errPluggyTransactionInvalid) {
+		t.Errorf("totalInstallments=10000: error=%v, want errPluggyTransactionInvalid", err)
+	}
+}
+
+// pluggyFlexString trims surrounding spaces of string values and
+// normalises integer numeric literals ("5411.0" -> "5411"), while
+// non-integer numeric literals stay exactly as written.
+func TestTxMappingFlexStringTrimAndNormalise(t *testing.T) {
+	tests := []struct {
+		name     string
+		category string // raw JSON token for categoryId
+		payeeMCC string // raw JSON token for payeeMCC
+		billID   string // raw JSON token for billId
+		wantCat  string
+		wantMCC  string
+		wantBill string
+	}{
+		{name: "string values trimmed", category: `" cat-9 "`, payeeMCC: `" 5411 "`, billID: `" bill-9 "`, wantCat: "cat-9", wantMCC: "5411", wantBill: "bill-9"},
+		{name: "integer numeric literal", category: `123`, payeeMCC: `5411`, billID: `77`, wantCat: "123", wantMCC: "5411", wantBill: "77"},
+		{name: "integral float literal normalised", category: `123.0`, payeeMCC: `5411.0`, billID: `77.0`, wantCat: "123", wantMCC: "5411", wantBill: "77"},
+		{name: "non-integer literal as written", category: `123.50`, payeeMCC: `5411.50`, billID: `77.5`, wantCat: "123.50", wantMCC: "5411.50", wantBill: "77.5"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			raw := json.RawMessage(fmt.Sprintf(
+				`{"id":"tx-flex-string","date":"2026-12-01T03:00:00.000Z","description":"Fake flex","amount":-10,"categoryId":%s,"type":"DEBIT","status":"POSTED","creditCardMetadata":{"payeeMCC":%s,"billId":%s}}`,
+				tc.category, tc.payeeMCC, tc.billID))
+			row, ok, err := mapPluggyTransaction(raw, "acc-1", nil, txMappingRunAt)
+			if err != nil {
+				t.Fatalf("mapPluggyTransaction: %v", err)
+			}
+			if !ok {
+				t.Fatal("mapPluggyTransaction ok=false, want a mapped row")
+			}
+			if row.PluggyCategoryID != tc.wantCat {
+				t.Errorf("pluggy_category_id=%q, want %q", row.PluggyCategoryID, tc.wantCat)
+			}
+			if row.PayeeMCC != tc.wantMCC {
+				t.Errorf("payee_mcc=%q, want %q", row.PayeeMCC, tc.wantMCC)
+			}
+			if row.BillID != tc.wantBill {
+				t.Errorf("bill_id=%q, want %q", row.BillID, tc.wantBill)
+			}
+		})
+	}
+}
+
 func TestTxMaskCPFLikeDescriptions(t *testing.T) {
 	tests := []struct {
 		name string
@@ -590,6 +889,10 @@ func TestTxMaskCPFLikeDescriptions(t *testing.T) {
 		{name: "digit after formatted unchanged", in: "111.111.111-119", want: "111.111.111-119"},
 		{name: "double separator unchanged", in: "111..111.111-11", want: "111..111.111-11"},
 		{name: "double space separator unchanged", in: "111  111.111-11", want: "111  111.111-11"},
+		{name: "non-breaking space separator unchanged", in: "111 111.111-11", want: "111 111.111-11"},
+		{name: "tab separator unchanged", in: "111\t111.111-11", want: "111\t111.111-11"},
+		{name: "full-width digits unchanged", in: strings.Repeat("１", 11), want: strings.Repeat("１", 11)},
+		{name: "embedded after digit and dot", in: "9.111.111.111-11", want: "9.***.***.***-**"},
 		{name: "boleto line unchanged", in: "00190000090123456789012345678901012340000012345", want: "00190000090123456789012345678901012340000012345"},
 		{name: "unicode preserved", in: "Pagamento café ☕ 111.111.111-11 fim 🎉", want: "Pagamento café ☕ ***.***.***-** fim 🎉"},
 		{name: "surrounding text preserved", in: "PIX 123.456.789-01 received!", want: "PIX ***.***.***-** received!"},
@@ -627,13 +930,21 @@ func TestTxMaskCPFLikeDescriptions(t *testing.T) {
 
 // maskCPFLikeDigits must be idempotent for every input: masking its own
 // output never changes anything, which is also the statement that no
-// CPF-like sequence survives in the output.
+// CPF-like sequence survives in the output. Beyond the idempotence-only
+// oracle, every fuzz input also deterministically derives a generated
+// CPF-like sequence (11 digits in 3-3-3-2 groups with a random separator
+// choice from {"", ".", "-", " "} per gap) wrapped in random non-digit
+// prefix/suffix text, checked against an independent reference built
+// here in the test: the output must equal prefix+expected-mask+suffix,
+// contain neither the generated sequence nor its bare digits, and keep
+// the prefix and suffix unchanged.
 func FuzzMaskCPFLikeDigits(f *testing.F) {
 	for _, seed := range []string{
 		"111.111.111-11",
 		"11111111111",
 		"123 456 789 01",
 		"9111.111.111-11",
+		"9.111.111.111-11",
 		"***.123.456-**",
 		"111.111.111-11 222.222.222-22",
 		"",
@@ -645,6 +956,61 @@ func FuzzMaskCPFLikeDigits(f *testing.F) {
 		once := maskCPFLikeDigits(s)
 		if twice := maskCPFLikeDigits(once); twice != once {
 			t.Errorf("maskCPFLikeDigits is not idempotent for %q: once %q, twice %q", s, once, twice)
+		}
+
+		// Derive the generated case deterministically from s: seed a
+		// small xorshift generator with an FNV-style hash of the input
+		// bytes (the empty input just uses the hash offset basis).
+		state := uint32(2166136261)
+		for i := 0; i < len(s); i++ {
+			state ^= uint32(s[i])
+			state *= 16777619
+		}
+		next := func() uint32 {
+			state ^= state << 13
+			state ^= state >> 7
+			state ^= state << 17
+			return state
+		}
+
+		digits := make([]byte, 11)
+		for i := range digits {
+			digits[i] = byte('0' + next()%10)
+		}
+		gaps := [...]string{"", ".", "-", " "}
+		gap := [3]string{gaps[next()%uint32(len(gaps))], gaps[next()%uint32(len(gaps))], gaps[next()%uint32(len(gaps))]}
+		generated := string(digits[0:3]) + gap[0] + string(digits[3:6]) + gap[1] +
+			string(digits[6:9]) + gap[2] + string(digits[9:11])
+		hasSeparator := gap[0] != "" || gap[1] != "" || gap[2] != ""
+		expectedMask := "***********"
+		if hasSeparator {
+			expectedMask = "***.***.***-**"
+		}
+
+		// Random non-digit wrapping text: no pool entry ends or starts
+		// with a digit, so the generated sequence sits at a non-digit
+		// boundary on both sides (or a string boundary).
+		prefixes := []string{"", "PIX ", "a", "ref:", "café "}
+		suffixes := []string{"", " end", "b", ",ok", " 🎉"}
+		prefix := prefixes[next()%uint32(len(prefixes))]
+		suffix := suffixes[next()%uint32(len(suffixes))]
+
+		input := prefix + generated + suffix
+		got := maskCPFLikeDigits(input)
+		if strings.Contains(got, generated) {
+			t.Errorf("generated sequence %q survives in output %q (input %q, derived from %q)", generated, got, input, s)
+		}
+		if strings.Contains(got, string(digits)) {
+			t.Errorf("generated digits %q survive in output %q (input %q, derived from %q)", digits, got, input, s)
+		}
+		if !strings.HasPrefix(got, prefix) || !strings.HasSuffix(got, suffix) {
+			t.Errorf("prefix/suffix changed: output %q, want prefix %q and suffix %q (input %q)", got, prefix, suffix, input)
+		}
+		if want := prefix + expectedMask + suffix; got != want {
+			t.Errorf("maskCPFLikeDigits(%q) = %q, want %q (generated %q from %q)", input, got, want, generated, s)
+		}
+		if twice := maskCPFLikeDigits(got); twice != got {
+			t.Errorf("masking the generated output is not idempotent: once %q, twice %q (input %q)", got, twice, input)
 		}
 	})
 }
