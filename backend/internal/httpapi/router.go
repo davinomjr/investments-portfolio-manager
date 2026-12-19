@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -299,18 +300,22 @@ func (s *Server) handleImportPluggy(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleImportPluggyAccounts starts the Pluggy accounts sync: 202 with the
-// job, 409 while a fresh accounts job is running, 400 when not configured.
+// job, 409 while a fresh accounts job is running, 400 when not configured,
+// and 500 with a fixed text for any other failure. The response never carries
+// the underlying error text (it can name SQLite tables); the error is logged.
 func (s *Server) handleImportPluggyAccounts(w http.ResponseWriter, r *http.Request) {
 	resp, err := s.Service.ImportPluggyAccounts(r.Context())
-	if errors.Is(err, services.ErrPluggyAccountsRunning) {
+	switch {
+	case errors.Is(err, services.ErrPluggyAccountsRunning):
 		writeErr(w, services.ErrPluggyAccountsRunning.Error(), http.StatusConflict)
-		return
+	case errors.Is(err, services.ErrPluggyNotConfigured):
+		writeErr(w, services.ErrPluggyNotConfigured.Error(), http.StatusBadRequest)
+	case err != nil:
+		log.Printf("pluggy accounts trigger: start failed: %v", err)
+		writeErr(w, "could not start Pluggy accounts sync", http.StatusInternalServerError)
+	default:
+		writeJSON(w, resp, nil, http.StatusAccepted)
 	}
-	if err != nil {
-		writeErr(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-	writeJSON(w, resp, nil, http.StatusAccepted)
 }
 
 // handlePluggyPreview returns mapped (and optionally raw) Pluggy positions

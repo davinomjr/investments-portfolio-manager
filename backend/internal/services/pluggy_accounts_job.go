@@ -90,6 +90,8 @@ func pluggyAccountUnit(acc pluggyAccountRef) string {
 // runPluggyAccountsJob syncs every configured item and records the outcome on jobID.
 // Any failed unit fails the job, but healthy units are still written; the returned error lets the scheduler retry.
 // The outcome uses context.WithoutCancel, so a cancel never leaves the job "running".
+// It is the body of the pluggy_accounts scheduler source and of the POST trigger, which creates the job row.
+// The trigger's 409 window is 5 minutes since that row was created, not a liveness check: the context timeout cuts a run off at the same 5 minutes.
 func (s *Service) runPluggyAccountsJob(ctx context.Context, jobID int64) error {
 	writeCtx := context.WithoutCancel(ctx)
 	finish := func(status, detail string) error {
@@ -245,10 +247,10 @@ func (s *Service) ImportPluggyAccounts(ctx context.Context) (models.ImportJobRes
 }
 
 // startPluggyAccountsJob checks for a fresh running job and creates the new
-// row under accountsJobMu, so two triggers cannot both create one.
+// row under jobStartMu, so the trigger and the scheduler cannot both create one.
 func (s *Service) startPluggyAccountsJob(ctx context.Context) (int64, models.ImportJobResponse, error) {
-	s.accountsJobMu.Lock()
-	defer s.accountsJobMu.Unlock()
+	s.jobStartMu.Lock()
+	defer s.jobStartMu.Unlock()
 	running, err := s.pluggyAccountsRunning(ctx)
 	if err != nil {
 		return 0, models.ImportJobResponse{}, err

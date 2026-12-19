@@ -143,20 +143,34 @@ func (sch *syncScheduler) runSource(ctx context.Context, src syncSource, reason 
 	if src.configured() != nil {
 		return false, nil // not set up on this deployment
 	}
-	// Skip when a manual/trigger sync of the same source is still running.
-	if job, err := sch.svc.GetLatestImportJob(ctx, []string{src.name}); err == nil && job.Status == "running" {
-		if started, perr := time.Parse(time.RFC3339, job.UpdatedAt); perr == nil && sch.now().Sub(started) < src.timeout {
-			log.Printf("sync scheduler: %s already running (job %d), skipping", src.name, job.ID)
-			return false, nil
-		}
-	}
-	jobID, _, err := sch.svc.createJob(ctx, src.name, "running", fmt.Sprintf("Scheduled %s sync started (%s)", src.name, reason))
-	if err != nil {
+	jobID, started, err := sch.startSourceJob(ctx, src, reason)
+	if err != nil || !started {
 		return false, err
 	}
 	runCtx, cancel := context.WithTimeout(ctx, src.timeout)
 	defer cancel()
 	return true, src.run(runCtx, jobID)
+}
+
+// startSourceJob checks for a fresh running job of the source and, if there is
+// none, creates the new row. The check and the insert run under jobStartMu,
+// the same lock ImportPluggyAccounts takes, so a scheduled run and a POST
+// cannot both start a job. The lock is released before the run starts.
+func (sch *syncScheduler) startSourceJob(ctx context.Context, src syncSource, reason string) (jobID int64, started bool, err error) {
+	sch.svc.jobStartMu.Lock()
+	defer sch.svc.jobStartMu.Unlock()
+	// Skip when a manual/trigger sync of the same source is still running.
+	if job, err := sch.svc.GetLatestImportJob(ctx, []string{src.name}); err == nil && job.Status == "running" {
+		if startedAt, perr := time.Parse(time.RFC3339, job.UpdatedAt); perr == nil && sch.now().Sub(startedAt) < src.timeout {
+			log.Printf("sync scheduler: %s already running (job %d), skipping", src.name, job.ID)
+			return 0, false, nil
+		}
+	}
+	jobID, _, err = sch.svc.createJob(ctx, src.name, "running", fmt.Sprintf("Scheduled %s sync started (%s)", src.name, reason))
+	if err != nil {
+		return 0, false, err
+	}
+	return jobID, true, nil
 }
 
 // parseSyncTimes parses "08:00,20:00" into sorted minutes after midnight.

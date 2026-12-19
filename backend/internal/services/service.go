@@ -57,9 +57,10 @@ type Service struct {
 
 	snapshotMu sync.Mutex
 
-	// accountsJobMu makes the check for a running pluggy_accounts job and
-	// its creation one step (ImportPluggyAccounts).
-	accountsJobMu sync.Mutex
+	// jobStartMu makes "is a job of this source running?" and the creation of
+	// the new job one step. It is held by the scheduler (runSource) and by
+	// ImportPluggyAccounts for every job start, and never during a run.
+	jobStartMu sync.Mutex
 }
 
 func New(db *sql.DB, cfg config.Config) *Service {
