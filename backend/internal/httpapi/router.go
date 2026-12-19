@@ -46,6 +46,7 @@ func New(svc *services.Service, cfg config.Config) http.Handler {
 	authed.HandleFunc("GET /portfolio/import-jobs/latest", server.handleGetLatestImportJob)
 	authed.HandleFunc("POST /portfolio/import-ibkr", server.handleImportIBKR)
 	authed.HandleFunc("POST /portfolio/import-pluggy", server.handleImportPluggy)
+	authed.HandleFunc("POST /portfolio/import-pluggy-accounts", server.handleImportPluggyAccounts)
 	authed.HandleFunc("GET /portfolio/pluggy/preview", server.handlePluggyPreview)
 
 	// Mount authed routes under main mux with auth middleware
@@ -290,6 +291,21 @@ func (s *Server) handleRemovePosition(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleImportPluggy(w http.ResponseWriter, r *http.Request) {
 	resp, err := s.Service.ImportPluggy(r.Context())
+	if err != nil {
+		writeErr(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	writeJSON(w, resp, nil, http.StatusAccepted)
+}
+
+// handleImportPluggyAccounts starts the Pluggy accounts sync: 202 with the
+// job, 409 while a fresh accounts job is running, 400 when not configured.
+func (s *Server) handleImportPluggyAccounts(w http.ResponseWriter, r *http.Request) {
+	resp, err := s.Service.ImportPluggyAccounts(r.Context())
+	if errors.Is(err, services.ErrPluggyAccountsRunning) {
+		writeErr(w, services.ErrPluggyAccountsRunning.Error(), http.StatusConflict)
+		return
+	}
 	if err != nil {
 		writeErr(w, err.Error(), http.StatusBadRequest)
 		return
