@@ -13,6 +13,9 @@ func TestClassifyOwnTransferCounterpartyRule(t *testing.T) {
 		"11111111111": {},
 		"22222222222": {},
 	}
+	// Amounts are not an input: the classifier takes no amount, so a
+	// zero-amount transaction is decided by its type alone, exactly like
+	// any other transaction of that type.
 	tests := []struct {
 		name        string
 		txType      string
@@ -22,11 +25,10 @@ func TestClassifyOwnTransferCounterpartyRule(t *testing.T) {
 	}{
 		{name: "debit own receiver", txType: "DEBIT", payerDoc: "33333333333", receiverDoc: "11111111111", want: ownTransferOwn},
 		{name: "debit own receiver formatted", txType: "DEBIT", payerDoc: "333.333.333-33", receiverDoc: "111.111.111-11", want: ownTransferOwn},
+		{name: "debit own receiver surrounding spaces", txType: "DEBIT", payerDoc: "33333333333", receiverDoc: " 111.111.111-11 ", want: ownTransferOwn},
 		{name: "credit own payer", txType: "CREDIT", payerDoc: "11111111111", receiverDoc: "33333333333", want: ownTransferOwn},
 		{name: "credit own payer formatted", txType: "CREDIT", payerDoc: "222.222.222-22", receiverDoc: "444.444.444-44", want: ownTransferOwn},
-		// The classifier takes no amount, so a zero-amount DEBIT is
-		// decided by its type alone, exactly like any other DEBIT.
-		{name: "debit own receiver zero amount style", txType: "DEBIT", payerDoc: "33333333333", receiverDoc: "11111111111", want: ownTransferOwn},
+		{name: "credit own payer surrounding spaces", txType: "CREDIT", payerDoc: " 22222222222 ", receiverDoc: "44444444444", want: ownTransferOwn},
 		{name: "debit only payer own", txType: "DEBIT", payerDoc: "11111111111", receiverDoc: "33333333333", want: ownTransferNotOwn},
 		{name: "credit only receiver own", txType: "CREDIT", payerDoc: "33333333333", receiverDoc: "11111111111", want: ownTransferNotOwn},
 		{name: "debit third party receiver", txType: "DEBIT", payerDoc: "33333333333", receiverDoc: "44444444444", want: ownTransferNotOwn},
@@ -61,6 +63,8 @@ func TestClassifyOwnTransferMaskedAndCNPJ(t *testing.T) {
 		{name: "debit masked receiver uppercase X", txType: "DEBIT", payerDoc: "33333333333", receiverDoc: "XXX.111.111-XX", want: ownTransferNotOwn},
 		{name: "debit masked receiver bullet", txType: "DEBIT", payerDoc: "33333333333", receiverDoc: "•••.111.111-••", want: ownTransferNotOwn},
 		{name: "debit masked receiver with eleven digits", txType: "DEBIT", payerDoc: "33333333333", receiverDoc: "xxx11111111111", want: ownTransferNotOwn},
+		{name: "debit masked receiver hashes with eleven digits", txType: "DEBIT", payerDoc: "33333333333", receiverDoc: "###11111111111", want: ownTransferNotOwn},
+		{name: "debit masked receiver question mark with eleven digits", txType: "DEBIT", payerDoc: "33333333333", receiverDoc: "?11111111111", want: ownTransferNotOwn},
 		{name: "credit masked payer stars", txType: "CREDIT", payerDoc: "***11111111111", receiverDoc: "33333333333", want: ownTransferNotOwn},
 		{name: "credit masked payer x", txType: "CREDIT", payerDoc: "xxx.111.111-xx", receiverDoc: "33333333333", want: ownTransferNotOwn},
 		{name: "debit own payer masked receiver", txType: "DEBIT", payerDoc: "11111111111", receiverDoc: "***.111.111-**", want: ownTransferNotOwn},
@@ -158,6 +162,9 @@ func TestClassifyOwnTransferUnknownType(t *testing.T) {
 		{name: "pending type own payer", txType: "PENDING", payerDoc: "22222222222", receiverDoc: "44444444444", want: ownTransferNotOwn},
 		{name: "empty type third parties", txType: "", payerDoc: "33333333333", receiverDoc: "44444444444", want: ownTransferNotOwn},
 		{name: "pending type absent documents", txType: "PENDING", payerDoc: "", receiverDoc: "", want: ownTransferNotOwn},
+		{name: "pending type both sides own", txType: "PENDING", payerDoc: "11111111111", receiverDoc: "22222222222", want: ownTransferOwn},
+		{name: "empty type both sides own", txType: "", payerDoc: "222.222.222-22", receiverDoc: "111.111.111-11", want: ownTransferOwn},
+		{name: "lowercase debit own receiver", txType: "debit", payerDoc: "33333333333", receiverDoc: "11111111111", want: ownTransferNotOwn},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -168,19 +175,23 @@ func TestClassifyOwnTransferUnknownType(t *testing.T) {
 	}
 }
 
-// classifyOwnTransfer must hold for every input: with an empty own set it
-// is always unknown, and with a non-empty set it is own only when the
-// counterparty (or both sides) is an unmasked 11-digit document in the
-// set — masked values and other digit counts never produce own.
+// classifyOwnTransfer must hold for every input, checked two ways against
+// an oracle written independently of the implementation below: with an
+// empty own set the result is always unknown, and with a non-empty set the
+// result must equal the oracle's answer for every input, not merely avoid
+// producing own where the oracle would not.
 func FuzzClassifyOwnTransfer(f *testing.F) {
 	for _, seed := range []struct{ txType, payerDoc, receiverDoc string }{
 		{"DEBIT", "33333333333", "11111111111"},
 		{"DEBIT", "33333333333", "111.111.111-11"},
+		{"DEBIT", "33333333333", " 11111111111 "},
 		{"CREDIT", "22222222222", "44444444444"},
 		{"DEBIT", "11111111111", "22222222222"},
 		{"CREDIT", "11111111111", "22222222222"},
 		{"DEBIT", "***.111.111-**", "xxx11111111111"},
+		{"DEBIT", "33333333333", "###11111111111"},
 		{"PENDING", "11111111111", "22222222222"},
+		{"debit", "33333333333", "11111111111"},
 		{"", "", ""},
 	} {
 		f.Add(seed.txType, seed.payerDoc, seed.receiverDoc)
@@ -189,21 +200,43 @@ func FuzzClassifyOwnTransfer(f *testing.F) {
 		"11111111111": {},
 		"22222222222": {},
 	}
-	isOwn := func(value string) bool {
-		if value == "" || strings.ContainsAny(value, "*xX•") {
-			return false
-		}
-		var digits strings.Builder
-		for _, r := range value {
-			if r >= '0' && r <= '9' {
-				digits.WriteRune(r)
+	// Oracle, written from the allowlist rule rather than by calling (or
+	// mirroring the structure of) the implementation: after trimming, a
+	// document counts as own only when every byte is an ASCII digit or one
+	// of '.', '-', '/' or ' ', the digit count is exactly 11, and those
+	// digits are in the own set.
+	oracleIsOwn := func(value string) bool {
+		trimmed := strings.TrimSpace(value)
+		digits := make([]byte, 0, len(trimmed))
+		for i := 0; i < len(trimmed); i++ {
+			c := trimmed[i]
+			switch {
+			case c >= '0' && c <= '9':
+				digits = append(digits, c)
+			case c == '.' || c == '-' || c == '/' || c == ' ':
+				// Allowed separator: not a digit.
+			default:
+				return false
 			}
 		}
-		if len(digits.String()) != 11 {
+		if len(digits) != 11 {
 			return false
 		}
-		_, ok := own[digits.String()]
+		_, ok := own[string(digits)]
 		return ok
+	}
+	want := func(txType, payerDoc, receiverDoc string) ownTransferResult {
+		payerOwn, receiverOwn := oracleIsOwn(payerDoc), oracleIsOwn(receiverDoc)
+		switch {
+		case payerOwn && receiverOwn:
+			return ownTransferOwn
+		case txType == "DEBIT" && receiverOwn:
+			return ownTransferOwn
+		case txType == "CREDIT" && payerOwn:
+			return ownTransferOwn
+		default:
+			return ownTransferNotOwn
+		}
 	}
 	f.Fuzz(func(t *testing.T, txType, payerDoc, receiverDoc string) {
 		if got := classifyOwnTransfer(txType, payerDoc, receiverDoc, nil); got != ownTransferUnknown {
@@ -212,28 +245,8 @@ func FuzzClassifyOwnTransfer(f *testing.F) {
 		if got := classifyOwnTransfer(txType, payerDoc, receiverDoc, map[string]struct{}{}); got != ownTransferUnknown {
 			t.Errorf("classifyOwnTransfer(%q, %q, %q, empty) = %d, want unknown %d", txType, payerDoc, receiverDoc, got, ownTransferUnknown)
 		}
-		got := classifyOwnTransfer(txType, payerDoc, receiverDoc, own)
-		if got == ownTransferUnknown {
-			t.Errorf("classifyOwnTransfer(%q, %q, %q, own) = unknown, want own or notOwn with a non-empty own set", txType, payerDoc, receiverDoc)
-			return
-		}
-		if got != ownTransferOwn {
-			return
-		}
-		bothOwn := isOwn(payerDoc) && isOwn(receiverDoc)
-		switch txType {
-		case "DEBIT":
-			if !isOwn(receiverDoc) && !bothOwn {
-				t.Errorf("classifyOwnTransfer(%q, %q, %q, own) = own, but receiver is not an unmasked own document and both sides are not own", txType, payerDoc, receiverDoc)
-			}
-		case "CREDIT":
-			if !isOwn(payerDoc) && !bothOwn {
-				t.Errorf("classifyOwnTransfer(%q, %q, %q, own) = own, but payer is not an unmasked own document and both sides are not own", txType, payerDoc, receiverDoc)
-			}
-		default:
-			if !bothOwn {
-				t.Errorf("classifyOwnTransfer(%q, %q, %q, own) = own, but type is neither DEBIT nor CREDIT and both sides are not own", txType, payerDoc, receiverDoc)
-			}
+		if got, want := classifyOwnTransfer(txType, payerDoc, receiverDoc, own), want(txType, payerDoc, receiverDoc); got != want {
+			t.Errorf("classifyOwnTransfer(%q, %q, %q, own) = %d, want %d (oracle)", txType, payerDoc, receiverDoc, got, want)
 		}
 	})
 }

@@ -61,21 +61,27 @@ type pluggyAccountCreditData struct {
 }
 
 // digitsOnlyCPF reduces a document value to its digits and reports whether
-// what remains is exactly an 11-digit CPF. Formatted CPFs
-// ("111.111.111-11") are accepted; CNPJs (14 digits), masked values (which
-// contain '*', so they are rejected outright even when 11 digits survive
-// the masking) and every other length are discarded. The result is the
-// only form in which a document may exist outside the HTTP response: digits
-// only, in memory, never stored or logged.
+// what remains is exactly an 11-digit CPF. The value is trimmed first and
+// then accepted only if it consists solely of digits plus '.', '-', '/'
+// and spaces: anything else ('*', 'x', '•', '#', '?', '_', letters, ...)
+// rejects it outright, even when 11 digits survive stripping, so a masked
+// value can never be mistaken for a real document. Formatted CPFs
+// ("111.111.111-11") are accepted; CNPJs (14 digits) and every other digit
+// count are discarded. The result is the only form in which a document may
+// exist outside the HTTP response: digits only, in memory, never stored or
+// logged.
 func digitsOnlyCPF(value string) (string, bool) {
-	if strings.Contains(value, "*") {
-		return "", false
-	}
+	trimmed := strings.TrimSpace(value)
 	var b strings.Builder
-	b.Grow(len(value))
-	for _, r := range value {
-		if r >= '0' && r <= '9' {
+	b.Grow(len(trimmed))
+	for _, r := range trimmed {
+		switch {
+		case r >= '0' && r <= '9':
 			b.WriteRune(r)
+		case r == '.' || r == '-' || r == '/' || r == ' ':
+			// Accepted separator: contributes no digit.
+		default:
+			return "", false
 		}
 	}
 	digits := b.String()
