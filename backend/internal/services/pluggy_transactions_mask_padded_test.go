@@ -9,29 +9,22 @@ import (
 	"testing"
 )
 
-// Tests for maskPaddedCPFRuns and maskDescriptionPII (PR 14b, owner
-// decision option A). Fake data only: the own CPF is 111.111.111-11, the
-// third party is 333.333.333-33, and the padded forms are "000" + the
-// 11 digits. Stars: 14 for a padded run, 11 for a bare CPF, 14 formatted.
+// Tests for maskPaddedCPFRuns and maskDescriptionPII. Fake data only: the own
+// CPF is 111.111.111-11 and the third party is 333.333.333-33.
 
 const (
 	padStars14 = "**************"
 	padStars11 = "***********"
 	padFormatS = "***.***.***-**"
-	// fake padded own CPF: "000" + 11 digits.
-	padOwn = "00011111111111"
-	// fake bare own CPF.
+	padOwn     = "00011111111111"
 	padOwnBare = "11111111111"
-	// fake padded third-party CPF.
-	padThird = "00033333333333"
+	padThird   = "00033333333333"
 )
 
 func TestTxMaskPaddedCPFRuns(t *testing.T) {
 	cases := []struct {
-		name string
-		in   string
-		// wantPadded is maskPaddedCPFRuns(in); wantDesc is
-		// maskDescriptionPII(in), the value the mapper stores.
+		name       string
+		in         string
 		wantPadded string
 		wantDesc   string
 	}{
@@ -124,7 +117,6 @@ func TestTxMaskPaddedCPFEndToEnd(t *testing.T) {
 		txPaddedRaw(t, "tx-padded-cnpj", cnpjDesc, cnpjRaw),
 	}
 
-	// The mapper alone: both columns of the row come back masked.
 	row, ok, err := mapPluggyTransaction(raws[0], "acc-1", nil, txMappingRunAt)
 	if err != nil || !ok {
 		t.Fatalf("mapPluggyTransaction ok=%v err=%v, want a mapped row", ok, err)
@@ -138,8 +130,7 @@ func TestTxMaskPaddedCPFEndToEnd(t *testing.T) {
 		t.Errorf("mapped description_raw=%q, want %q", row.DescriptionRaw, wantLiveRaw)
 	}
 
-	// Through the upsert: both columns are stored masked, and the CNPJ-like
-	// run is stored unchanged.
+	// The CNPJ-like run (not starting with "000") stays unchanged.
 	svc := newTestService(t)
 	skipped, err := upsertPluggyTransactions(context.Background(), svc.DB, "acc-1", raws, nil, txMappingRunAt)
 	if err != nil {
@@ -166,8 +157,7 @@ func TestTxMaskPaddedCPFEndToEnd(t *testing.T) {
 	}
 }
 
-// paddedRunRE finds maximal runs of ASCII digits. It is the oracle's view
-// of "a run": independent of the byte scanner in maskPaddedCPFRuns.
+// paddedRunRE is an oracle for maximal digit runs, independent of maskPaddedCPFRuns.
 var paddedRunRE = regexp.MustCompile(`[0-9]+`)
 
 // oraclePaddedCPFRuns: every maximal digit run of exactly 14 digits starting

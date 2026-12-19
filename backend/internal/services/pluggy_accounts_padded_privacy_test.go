@@ -6,12 +6,11 @@ import (
 	"testing"
 )
 
-// Privacy test for zero-padded CPFs in transaction descriptions (PR 14b,
-// option A). Fake data only: the own CPF is 111.111.111-11 and the third
-// party is 333.333.333-33. Their padded forms are "000" + the 11 digits,
-// which is 14 digits, so they are NOT caught by the 11-digit CPF pass
-// (decision D5). This test reuses the PR 13 accounts job environment and
-// the shared scan: it only overrides the fake's /v2/transactions pages.
+// Privacy test for zero-padded CPFs in transaction descriptions. Fake data
+// only: the own CPF is 111.111.111-11 and the third party is 333.333.333-33.
+// Their padded forms are 14 digits, so the 11-digit CPF pass does not mask them.
+// The test reuses the accounts job environment and the shared scan; it only
+// overrides the fake's /v2/transactions pages.
 
 // padPrivTx is one fake transaction. desc and raw are the description and
 // descriptionRaw Pluggy sends; expDesc and expRaw are the stored values.
@@ -89,8 +88,7 @@ func TestPrivacyPaddedCPFInDescriptionsIsMasked(t *testing.T) {
 		}
 	})
 
-	// Coverage: the scan requires rows in every PR 13 table, so seed the
-	// lot and override rows the same way the PR 13 scenarios do.
+	// The scan requires rows in every table it checks, so seed lots and overrides.
 	writePrivacyLotsAndOverride(t, &privacyEnv{accountsJobEnv: env})
 
 	logs := captureStandardLog(t)
