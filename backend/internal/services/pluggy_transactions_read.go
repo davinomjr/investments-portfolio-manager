@@ -30,8 +30,10 @@ type TransactionFilter struct {
 // The scope is the configured items (PLUGGY_ITEM_IDS) unless IncludeAll is
 // set. The account filter never widens that scope. Transactions are joined
 // to accounts with a LEFT JOIN, so with IncludeAll a transaction whose
-// account row is missing is still returned. The category matches
-// COALESCE(override, pluggy_category). Rows are sorted by date DESC, id DESC.
+// account row is missing is still returned. The effective category is
+// COALESCE(NULLIF(override, ”), pluggy_category): an override stored as ”
+// counts as absent, and the same rule decides the returned override field
+// (null when absent or ”). Rows are sorted by date DESC, id DESC.
 // The items slice is never nil.
 //
 // Amounts come back as stored; no summing happens here.
@@ -60,7 +62,7 @@ func (s *Service) ListPluggyTransactions(ctx context.Context, f TransactionFilte
 		args = append(args, f.AccountID)
 	}
 	if f.Category != "" {
-		conds = append(conds, "COALESCE(o.category, t.pluggy_category) = ?")
+		conds = append(conds, "COALESCE(NULLIF(o.category, ''), t.pluggy_category) = ?")
 		args = append(args, f.Category)
 	}
 	if f.Status != "" {
@@ -97,7 +99,7 @@ func (s *Service) ListPluggyTransactions(ctx context.Context, f TransactionFilte
 	rows, err := tx.QueryContext(ctx, `SELECT t.id, t.account_id, t.date, t.purchase_date,
 		t.bill_post_date, t.bill_forecast_month, t.description, t.description_raw,
 		t.amount, t.amount_account_currency, t.currency, t.type, t.status,
-		COALESCE(o.category, t.pluggy_category), t.pluggy_category, o.category,
+		COALESCE(NULLIF(o.category, ''), t.pluggy_category), t.pluggy_category, NULLIF(o.category, ''),
 		t.pluggy_category_id, t.installment_number, t.total_installments, t.bill_id,
 		t.own_transfer, t.payment_method, t.payee_mcc, t.operation_type,
 		t.updated_at, t.synced_at`+from+where+
