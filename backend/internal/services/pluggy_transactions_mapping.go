@@ -349,8 +349,8 @@ func mapPluggyTransaction(raw json.RawMessage, accountID string, own map[string]
 		PurchaseDate:          purchaseDate,
 		BillPostDate:          billPostDate,
 		BillForecastMonth:     billForecastMonth,
-		Description:           maskCPFLikeDigits(payload.Description),
-		DescriptionRaw:        maskCPFLikeDigits(payload.DescriptionRaw),
+		Description:           maskDescriptionPII(payload.Description),
+		DescriptionRaw:        maskDescriptionPII(payload.DescriptionRaw),
 		Amount:                *payload.Amount,
 		AmountAccountCurrency: payload.AmountInAccountCurrency,
 		Currency:              defaultString(payload.CurrencyCode, "BRL"),
@@ -554,4 +554,38 @@ func matchCPFLikeAt(s string, start int) (end int, hasSeparator bool, ok bool) {
 		return 0, false, false
 	}
 	return pos, hasSeparator, true
+}
+
+// maskPaddedCPFRuns masks a maximal run of exactly 14 digits starting with "000"
+// (a CPF padded to CNPJ length) as 14 asterisks. Other lengths, separators and
+// right padding are left alone. A bare CNPJ starting with "000" is masked too.
+func maskPaddedCPFRuns(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	for i := 0; i < len(s); {
+		if !isASCIIDigit(s[i]) {
+			b.WriteByte(s[i])
+			i++
+			continue
+		}
+		end := i
+		for end < len(s) && isASCIIDigit(s[end]) {
+			end++
+		}
+		if end-i == paddedCPFRunLen && s[i:i+3] == "000" {
+			b.WriteString("**************")
+		} else {
+			b.WriteString(s[i:end])
+		}
+		i = end
+	}
+	return b.String()
+}
+
+const paddedCPFRunLen = 14
+
+// maskDescriptionPII applies both masks. The passes never touch the same digit
+// run, so their order does not matter, and running it twice changes nothing.
+func maskDescriptionPII(s string) string {
+	return maskCPFLikeDigits(maskPaddedCPFRuns(s))
 }
