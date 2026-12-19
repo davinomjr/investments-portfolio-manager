@@ -93,6 +93,12 @@ func pluggyBillDateBRT(value string) (string, bool) {
 // in a later PR owns that); runAt is the run stamp (UTC RFC3339, whole
 // seconds) written to synced_at and accountID is stored as account_id.
 //
+// The caller must pass only CREDIT accounts: this function does not
+// check the account's type and syncs bills for whatever accountID it is
+// given. On any error the returned result is the zero value — bills
+// skipped for having no id before the failure are not reported — so the
+// job detail must not count skips for a failed account.
+//
 // Paging follows the response: page 1, 2, ... until page >= totalPages,
 // with a guard of maxPluggyBillsPages pages. Every page is fetched before
 // anything is written, so a failure on any page (HTTP, decode or the

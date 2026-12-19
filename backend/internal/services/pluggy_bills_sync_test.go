@@ -333,6 +333,71 @@ func TestBillsSyncUpsertsAndPages(t *testing.T) {
 	}
 }
 
+// The bill id is the primary key, so re-syncing the same bill id under a
+// second account must move the row: the ON CONFLICT clause updates
+// account_id (and every other mapped column) instead of keeping the
+// first account's.
+func TestBillsSyncUpdatesAccountID(t *testing.T) {
+	fake := &pluggyBillsSyncFake{
+		pages: map[int]string{
+			1: `{"page":1,"total":1,"totalPages":1,"results":[` +
+				`{"id":"bill-shared","dueDate":"2026-12-10","billClosingDate":"2026-12-01","totalAmount":100,"totalAmountCurrencyCode":"BRL","minimumPaymentAmount":10,"updatedAt":"2026-12-01T10:00:00Z"}` +
+				`]}`,
+		},
+	}
+	srv := newPluggyBillsSyncFakeServer(t, fake)
+	svc := newBillsSyncService(t, srv)
+	ctx := context.Background()
+	const runAt1 = "2026-12-18T12:00:00Z"
+	const runAt2 = "2026-12-19T12:00:00Z"
+
+	result, err := svc.syncPluggyBillsForAccount(ctx, srv.Client(), "k", "acc-credit-1", runAt1)
+	if err != nil {
+		t.Fatalf("sync for acc-credit-1: %v", err)
+	}
+	if result != (pluggyBillsResult{Stored: 1, SkippedNoID: 0}) {
+		t.Errorf("result=%+v, want {Stored:1 SkippedNoID:0}", result)
+	}
+	stored := loadSyncedBill(t, svc, "bill-shared")
+	if stored.AccountID != "acc-credit-1" || !stored.TotalAmount.Valid || stored.TotalAmount.Float64 != 100 || stored.SyncedAt != runAt1 {
+		t.Fatalf("bill-shared=%+v, want account acc-credit-1, total 100, synced_at %q", stored, runAt1)
+	}
+
+	// The same bill id arrives under a second account, with a new total.
+	fake.setPages(map[int]string{
+		1: `{"page":1,"total":1,"totalPages":1,"results":[` +
+			`{"id":"bill-shared","dueDate":"2026-12-10","billClosingDate":"2026-12-01","totalAmount":200,"totalAmountCurrencyCode":"BRL","minimumPaymentAmount":20,"updatedAt":"2026-12-02T10:00:00Z"}` +
+			`]}`,
+	})
+	result, err = svc.syncPluggyBillsForAccount(ctx, srv.Client(), "k", "acc-credit-2", runAt2)
+	if err != nil {
+		t.Fatalf("sync for acc-credit-2: %v", err)
+	}
+	if result != (pluggyBillsResult{Stored: 1, SkippedNoID: 0}) {
+		t.Errorf("second result=%+v, want {Stored:1 SkippedNoID:0}", result)
+	}
+	if got := syncedBillsCount(t, svc); got != 1 {
+		t.Fatalf("bills rows=%d, want 1 (the same bill id moved accounts)", got)
+	}
+	updated := loadSyncedBill(t, svc, "bill-shared")
+	if updated.AccountID != "acc-credit-2" {
+		t.Errorf("bill-shared account_id=%q, want acc-credit-2 after resync under the second account", updated.AccountID)
+	}
+	if !updated.TotalAmount.Valid || updated.TotalAmount.Float64 != 200 || updated.SyncedAt != runAt2 {
+		t.Errorf("bill-shared after resync=%+v, want total 200 and synced_at %q", updated, runAt2)
+	}
+	if got := syncedBillsCountForAccount(t, svc, "acc-credit-1"); got != 0 {
+		t.Errorf("acc-credit-1 bills=%d, want 0 after the move", got)
+	}
+	if got := syncedBillsCountForAccount(t, svc, "acc-credit-2"); got != 1 {
+		t.Errorf("acc-credit-2 bills=%d, want 1 after the move", got)
+	}
+	requests := assertBillsRequestShapes(t, fake)
+	if len(requests) != 2 || requests[0].accountIDs[0] != "acc-credit-1" || requests[1].accountIDs[0] != "acc-credit-2" {
+		t.Errorf("requested accountIds=%v, want [acc-credit-1 acc-credit-2]", requests)
+	}
+}
+
 func TestBillsSyncSkipsBillsWithoutID(t *testing.T) {
 	fake := &pluggyBillsSyncFake{
 		pages: map[int]string{
@@ -513,6 +578,12 @@ func TestBillsSyncSecondPageFailureWritesNothing(t *testing.T) {
 	}
 }
 
+// This test shows only that separate calls for two accounts share no
+// state: a failed call for acc-a writes nothing and leaves acc-a's
+// earlier rows untouched, and a later call for acc-b still succeeds. The
+// job-level isolation — one account's failure not stopping the others
+// within a single job run, where the caller loops over accounts — is
+// tested in PR 12.
 func TestBillsSyncFailureIsPerAccount(t *testing.T) {
 	fake := &pluggyBillsSyncFake{}
 	fake.setPageFunc(func(page int, accountID string) (int, string) {
@@ -567,7 +638,8 @@ func TestBillsSyncFailureIsPerAccount(t *testing.T) {
 		t.Errorf("account A bills=%d, want 1 (the earlier good run)", got)
 	}
 
-	// The failure is per account: B still syncs and stores its rows.
+	// Separate calls share no state: B's own call still syncs and stores
+	// its rows after A's failed call.
 	result, err = svc.syncPluggyBillsForAccount(ctx, srv.Client(), "k", "acc-b", runAt2)
 	if err != nil {
 		t.Fatalf("sync for account B after A's failure: %v", err)
@@ -763,6 +835,86 @@ func TestBillsSyncUpsertFailureIsSentinel(t *testing.T) {
 	if result != (pluggyBillsResult{}) {
 		t.Errorf("result=%+v, want zero on upsert failure", result)
 	}
+}
+
+// TestBillsSyncPartialUpsertRollsBack proves the upsert runs in a single
+// transaction: when the second bill's insert aborts partway through the
+// write phase, the first bill's insert is rolled back too, the error is
+// the upsert sentinel, and a bill stored by an earlier good run is left
+// untouched.
+func TestBillsSyncPartialUpsertRollsBack(t *testing.T) {
+	fake := &pluggyBillsSyncFake{
+		pages: map[int]string{
+			1: `{"page":1,"total":1,"totalPages":1,"results":[` +
+				`{"id":"bill-0","dueDate":"2026-11-10","billClosingDate":"2026-11-01","totalAmount":50,"totalAmountCurrencyCode":"BRL","minimumPaymentAmount":5,"updatedAt":"2026-11-01T10:00:00Z"}` +
+				`]}`,
+		},
+	}
+	srv := newPluggyBillsSyncFakeServer(t, fake)
+	svc := newBillsSyncService(t, srv)
+	ctx := context.Background()
+	const runAt1 = "2026-12-18T12:00:00Z"
+	const runAt2 = "2026-12-19T12:00:00Z"
+
+	// A previous good run stores bill-0.
+	result, err := svc.syncPluggyBillsForAccount(ctx, srv.Client(), "k", "acc-credit-1", runAt1)
+	if err != nil {
+		t.Fatalf("good sync storing bill-0: %v", err)
+	}
+	if result != (pluggyBillsResult{Stored: 1, SkippedNoID: 0}) {
+		t.Errorf("good result=%+v, want {Stored:1 SkippedNoID:0}", result)
+	}
+
+	// Fail the write phase on the second bill: bill-1's insert succeeds
+	// first, then bill-2's insert aborts (same trigger approach as
+	// TestTxWindowOneDBTransactionPerAccount).
+	if _, err := svc.DB.ExecContext(ctx, `
+		CREATE TRIGGER bills_sync_fail_bill_2 BEFORE INSERT ON credit_card_bills
+		WHEN NEW.id='bill-2'
+		BEGIN SELECT RAISE(ABORT, 'x'); END`); err != nil {
+		t.Fatalf("create failing trigger: %v", err)
+	}
+	fake.setPages(map[int]string{
+		1: `{"page":1,"total":2,"totalPages":1,"results":[` +
+			`{"id":"bill-1","dueDate":"2026-12-10","billClosingDate":"2026-12-01","totalAmount":10,"totalAmountCurrencyCode":"BRL","minimumPaymentAmount":1,"updatedAt":"2026-12-01T10:00:00Z"},` +
+			`{"id":"bill-2","dueDate":"2026-12-10","billClosingDate":"2026-12-01","totalAmount":20,"totalAmountCurrencyCode":"BRL","minimumPaymentAmount":2,"updatedAt":"2026-12-01T10:00:00Z"}` +
+			`]}`,
+	})
+
+	result, err = svc.syncPluggyBillsForAccount(ctx, srv.Client(), "k", "acc-credit-1", runAt2)
+	if err == nil {
+		t.Fatal("want an error when bill-2's insert aborts")
+	}
+	if !errors.Is(err, errPluggyBillsUpsert) {
+		t.Errorf("error %v does not wrap errPluggyBillsUpsert", err)
+	}
+	if want := "bills upsert failed"; err.Error() != want {
+		t.Errorf("error=%q, want exactly the sentinel text %q", err.Error(), want)
+	}
+	if result != (pluggyBillsResult{}) {
+		t.Errorf("result=%+v, want zero on upsert failure", result)
+	}
+
+	// The whole write phase rolled back: no new rows, and bill-0 (from
+	// the earlier good run) is unchanged.
+	if got := syncedBillsCount(t, svc); got != 1 {
+		t.Errorf("bills rows=%d, want 1 (only the previously stored bill-0; bill-1 must roll back with bill-2)", got)
+	}
+	var partial int
+	if err := svc.DB.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM credit_card_bills WHERE id IN ('bill-1', 'bill-2')`).Scan(&partial); err != nil {
+		t.Fatalf("count partial bills: %v", err)
+	}
+	if partial != 0 {
+		t.Errorf("partially written bills=%d, want 0", partial)
+	}
+	untouched := loadSyncedBill(t, svc, "bill-0")
+	if untouched.AccountID != "acc-credit-1" || untouched.DueDate != "2026-11-10" ||
+		!untouched.TotalAmount.Valid || untouched.TotalAmount.Float64 != 50 ||
+		untouched.SyncedAt != runAt1 {
+		t.Errorf("bill-0=%+v, want unchanged account acc-credit-1, due_date 2026-11-10, total 50, synced_at %q", untouched, runAt1)
+	}
+	assertBillsPages(t, fake, "1", "1")
 }
 
 // FuzzPluggyBillDateBRT pins pluggyBillDateBRT for every input: an empty
