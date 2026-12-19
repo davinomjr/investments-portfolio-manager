@@ -561,9 +561,13 @@ func TestAccountsJobDetailFormatAndPrivacy(t *testing.T) {
 		// Item B: a card. Its statement has one id-less transaction and its
 		// bills have one id-less bill.
 		f.accountsBody[accJobItemB] = accountsJobPage(accountsJobCardJSON(accJobCardB))
-		f.txPages[accJobBankA] = map[string]string{"": accountsJobTxPage("",
-			accountsJobTx("tx-"+accJobBankA+"-1", "2026-12-05T15:00:00.000Z", "POSTED"),
-			accountsJobTx("tx-"+accJobBankA+"-2", "2026-12-16T15:00:00.000Z", "PENDING"))}
+		// Item A's bank account fails on its second transactions page, so
+		// its unit is named in the failed list (names must not leak there).
+		f.txPages[accJobBankA] = map[string]string{
+			"":   accountsJobTxPage("?cursor=p2", accountsJobTx("tx-"+accJobBankA+"-1", "2026-12-05T15:00:00.000Z", "POSTED")),
+			"p2": `{"detail":"fake 111.111.111-11 page body"}`,
+		}
+		f.txStatus[accJobBankA] = map[string]int{"p2": http.StatusInternalServerError}
 		f.txPages[accJobCardB] = map[string]string{"": accountsJobTxPage("",
 			accountsJobTx("tx-"+accJobCardB+"-1", "2026-12-05T15:00:00.000Z", "POSTED"),
 			`{"date":"2026-12-06T15:00:00.000Z","description":"PIX ENVIADO sem id","amount":-5,"currencyCode":"BRL","type":"DEBIT","status":"POSTED"}`)}
@@ -572,9 +576,11 @@ func TestAccountsJobDetailFormatAndPrivacy(t *testing.T) {
 	})
 
 	out := env.runJob()
-	const wantDetail = "Synced 2 accounts, 3 transactions (0 pending removed), 1 bills; skipped without id: accounts 1, transactions 1, bills 1"
-	if out.status != "completed" || out.err != nil {
-		t.Fatalf("status=%q err=%v detail=%q, want completed", out.status, out.err, out.detail)
+	// The failed account contributes no transaction count; its id-less and
+	// stored counts are excluded the same way.
+	const wantDetail = "Synced 2 accounts, 1 transactions (0 pending removed), 1 bills; skipped without id: accounts 1, transactions 1, bills 1; failed: BANK/CHECKING_ACCOUNT ...ba01 transactions"
+	if out.status != "failed" || out.err == nil {
+		t.Fatalf("status=%q err=%v detail=%q, want failed", out.status, out.err, out.detail)
 	}
 	if out.detail != wantDetail {
 		t.Errorf("detail=%q, want %q", out.detail, wantDetail)
