@@ -11,8 +11,8 @@ import (
 	"time"
 )
 
-// Daily sync scheduler: runs every configured import source (Pluggy, then
-// IBKR) at fixed BRT times from SYNC_TIMES, e.g. "08:00,20:00". On startup it
+// Daily sync scheduler: runs every configured import source (Pluggy, Pluggy
+// accounts, then IBKR) at fixed BRT times from SYNC_TIMES, e.g. "08:00,20:00". On startup it
 // catches up any source whose last completed sync is older than catchUpAfter,
 // so deploys/restarts never cost a day. A failed source is retried once after
 // retryDelay; the dashboard badge shows the failure if the retry fails too.
@@ -66,6 +66,9 @@ func (s *Service) newSyncScheduler(times []int) *syncScheduler {
 		times: times,
 		sources: []syncSource{
 			{name: "pluggy", configured: s.pluggyConfigured, run: s.runPluggyJob, timeout: 5 * time.Minute},
+			// Own import_jobs rows (source "pluggy_accounts"): a failing
+			// accounts job never changes the positions job, and vice versa.
+			{name: "pluggy_accounts", configured: s.pluggyConfigured, run: s.runPluggyAccountsJob, timeout: 5 * time.Minute},
 			{name: "ibkr", configured: s.ibkrConfigured, run: s.runIBKRJob, timeout: 10 * time.Minute},
 		},
 		now:          time.Now,
