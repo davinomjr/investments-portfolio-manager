@@ -88,11 +88,18 @@ type pluggyTransactionRow struct {
 // reported by the caller as errPluggyTransactionInvalid. A JSON null
 // decodes to "". Surrounding spaces are trimmed from decoded string
 // values. A numeric literal whose value is an integer is normalised to
-// that integer's decimal form ("5411.0" becomes "5411"); a numeric
+// that integer's decimal form ("5411.0" becomes "5411"), but only when
+// the literal has no exponent and at most 18 digits in total; a numeric
 // literal with a fractional part is kept exactly as written ("5411.50"
-// stays "5411.50"). big.Rat is used for the numeric check so the
-// normalisation is exact at any magnitude, never through a float64.
+// stays "5411.50"), and so is any literal with an exponent or with more
+// than 18 digits — exponents are never expanded, so "1e999999" stays
+// "1e999999". Within that bound big.Rat is used for the numeric check
+// so the normalisation is exact, never through a float64.
 type pluggyFlexString string
+
+// pluggyFlexStringMaxDigits bounds numeric normalisation (see above):
+// only literals with at most this many digits in total are normalised.
+const pluggyFlexStringMaxDigits = 18
 
 func (s *pluggyFlexString) UnmarshalJSON(data []byte) error {
 	if string(data) == "null" {
@@ -109,6 +116,27 @@ func (s *pluggyFlexString) UnmarshalJSON(data []byte) error {
 		return errPluggyTransactionInvalid
 	}
 	if c := trimmed[0]; (c >= '0' && c <= '9') || c == '-' {
+		// Validate the literal syntax without evaluating its magnitude:
+		// json.Number keeps the literal text, so a huge exponent is
+		// never expanded into a giant integer.
+		var number json.Number
+		if err := json.Unmarshal(data, &number); err != nil {
+			return errPluggyTransactionInvalid
+		}
+		if strings.ContainsAny(trimmed, "eE") {
+			*s = pluggyFlexString(trimmed)
+			return nil
+		}
+		digitCount := 0
+		for i := 0; i < len(trimmed); i++ {
+			if trimmed[i] >= '0' && trimmed[i] <= '9' {
+				digitCount++
+			}
+		}
+		if digitCount > pluggyFlexStringMaxDigits {
+			*s = pluggyFlexString(trimmed)
+			return nil
+		}
 		value, ok := new(big.Rat).SetString(trimmed)
 		if !ok {
 			return errPluggyTransactionInvalid

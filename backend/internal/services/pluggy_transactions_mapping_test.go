@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Fake data only: the documents below are 111.111.111-11, 222.222.222-22
@@ -829,6 +830,9 @@ func TestTxMappingFlexStringTrimAndNormalise(t *testing.T) {
 		{name: "integer numeric literal", category: `123`, payeeMCC: `5411`, billID: `77`, wantCat: "123", wantMCC: "5411", wantBill: "77"},
 		{name: "integral float literal normalised", category: `123.0`, payeeMCC: `5411.0`, billID: `77.0`, wantCat: "123", wantMCC: "5411", wantBill: "77"},
 		{name: "non-integer literal as written", category: `123.50`, payeeMCC: `5411.50`, billID: `77.5`, wantCat: "123.50", wantMCC: "5411.50", wantBill: "77.5"},
+		{name: "exponent literal kept as written", category: `123e2`, payeeMCC: `5411e0`, billID: `77E1`, wantCat: "123e2", wantMCC: "5411e0", wantBill: "77E1"},
+		{name: "exactly 18 digits normalised", category: `12345678901234567.0`, payeeMCC: `54110000000000000.0`, billID: `77.0`, wantCat: "12345678901234567", wantMCC: "54110000000000000", wantBill: "77"},
+		{name: "more than 18 digits kept as written", category: `123456789012345678.0`, payeeMCC: `5411000000000000000.0`, billID: `77.0`, wantCat: "123456789012345678.0", wantMCC: "5411000000000000000.0", wantBill: "77"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -852,6 +856,28 @@ func TestTxMappingFlexStringTrimAndNormalise(t *testing.T) {
 				t.Errorf("bill_id=%q, want %q", row.BillID, tc.wantBill)
 			}
 		})
+	}
+}
+
+// A huge exponent must be kept exactly as written and handled fast:
+// expanding 1e999999 into an integer would take orders of magnitude
+// longer (and megabytes more) than the 50ms bound asserted here.
+func TestTxMappingFlexStringHugeExponentKeptFast(t *testing.T) {
+	raw := json.RawMessage(`{"id":"tx-flex-huge","date":"2026-12-01T03:00:00.000Z","description":"Fake flex","amount":-10,"type":"DEBIT","status":"POSTED","creditCardMetadata":{"payeeMCC":1e999999}}`)
+	started := time.Now()
+	row, ok, err := mapPluggyTransaction(raw, "acc-1", nil, txMappingRunAt)
+	elapsed := time.Since(started)
+	if err != nil {
+		t.Fatalf("mapPluggyTransaction: %v", err)
+	}
+	if !ok {
+		t.Fatal("mapPluggyTransaction ok=false, want a mapped row")
+	}
+	if row.PayeeMCC != "1e999999" {
+		t.Errorf("payee_mcc=%q, want exactly %q as written", row.PayeeMCC, "1e999999")
+	}
+	if elapsed >= 50*time.Millisecond {
+		t.Errorf("mapping 1e999999 took %s, want <50ms (the exponent must not be expanded)", elapsed)
 	}
 }
 
@@ -928,6 +954,76 @@ func TestTxMaskCPFLikeDescriptions(t *testing.T) {
 	}
 }
 
+// TestTxMaskCPFLikeAllGapCombinations deterministically covers every
+// gap combination the mask grammar allows: all 64 choices of gap
+// separator ("", ".", "-" or " ") at the 3 group positions, x fixed
+// 11-digit sets, x wrapping texts (none, a prefix, a suffix, and
+// digits-free unicode on both sides). A sequence with any separator
+// must become "***.***.***-**"; one with none must become 11 stars;
+// the wrapping text must be preserved exactly; and masking must be
+// idempotent. Unlike the fuzz test below, this coverage does not depend
+// on any generator.
+func TestTxMaskCPFLikeAllGapCombinations(t *testing.T) {
+	gapChoices := []string{"", ".", "-", " "}
+	gapNames := map[string]string{"": "empty", ".": "dot", "-": "dash", " ": "space"}
+	digitSets := []string{"11111111111", "12345678901", "11987654321"}
+	wraps := []struct {
+		name   string
+		prefix string
+		suffix string
+	}{
+		{name: "none"},
+		{name: "prefix", prefix: "pix para "},
+		{name: "suffix", suffix: " obrigado"},
+		{name: "unicode", prefix: "café ☕ ", suffix: " 🎉"},
+	}
+
+	for combo := 0; combo < 64; combo++ {
+		gap := []string{
+			gapChoices[combo%4],
+			gapChoices[(combo/4)%4],
+			gapChoices[(combo/16)%4],
+		}
+		wantMask := "***********"
+		if gap[0] != "" || gap[1] != "" || gap[2] != "" {
+			wantMask = "***.***.***-**"
+		}
+		for _, digits := range digitSets {
+			if len(digits) != 11 {
+				t.Fatalf("digit set %q has %d digits, want 11", digits, len(digits))
+			}
+			parts := []string{
+				digits[0:3], gap[0],
+				digits[3:6], gap[1],
+				digits[6:9], gap[2],
+				digits[9:11],
+			}
+			generated := strings.Join(parts, "")
+			for _, wrap := range wraps {
+				name := fmt.Sprintf("combo-%02d-%s-%s-%s-digitset-%s-wrap-%s",
+					combo, gapNames[gap[0]], gapNames[gap[1]], gapNames[gap[2]], digits, wrap.name)
+				t.Run(name, func(t *testing.T) {
+					input := wrap.prefix + generated + wrap.suffix
+					got := maskCPFLikeDigits(input)
+					want := wrap.prefix + wantMask + wrap.suffix
+					if got != want {
+						t.Errorf("maskCPFLikeDigits(%q) = %q, want %q", input, got, want)
+					}
+					if strings.Contains(got, generated) {
+						t.Errorf("generated sequence %q survives in output %q", generated, got)
+					}
+					if strings.Contains(got, digits) {
+						t.Errorf("generated digits %q survive in output %q", digits, got)
+					}
+					if twice := maskCPFLikeDigits(got); twice != got {
+						t.Errorf("masking is not idempotent: once %q, twice %q (input %q)", got, twice, input)
+					}
+				})
+			}
+		}
+	}
+}
+
 // maskCPFLikeDigits must be idempotent for every input: masking its own
 // output never changes anything, which is also the statement that no
 // CPF-like sequence survives in the output. Beyond the idempotence-only
@@ -977,10 +1073,18 @@ func FuzzMaskCPFLikeDigits(f *testing.F) {
 		for i := range digits {
 			digits[i] = byte('0' + next()%10)
 		}
-		gaps := [...]string{"", ".", "-", " "}
-		gap := [3]string{gaps[next()%uint32(len(gaps))], gaps[next()%uint32(len(gaps))], gaps[next()%uint32(len(gaps))]}
-		generated := string(digits[0:3]) + gap[0] + string(digits[3:6]) + gap[1] +
-			string(digits[6:9]) + gap[2] + string(digits[9:11])
+		gaps := []string{"", ".", "-", " "}
+		gap := []string{gaps[next()%uint32(len(gaps))], gaps[next()%uint32(len(gaps))], gaps[next()%uint32(len(gaps))]}
+		// Build the sequence with strings.Join over a slice rather than
+		// array concatenation (see TestTxMaskCPFLikeAllGapCombinations
+		// for the deterministic coverage of every gap choice).
+		parts := []string{
+			string(digits[0:3]), gap[0],
+			string(digits[3:6]), gap[1],
+			string(digits[6:9]), gap[2],
+			string(digits[9:11]),
+		}
+		generated := strings.Join(parts, "")
 		hasSeparator := gap[0] != "" || gap[1] != "" || gap[2] != ""
 		expectedMask := "***********"
 		if hasSeparator {
