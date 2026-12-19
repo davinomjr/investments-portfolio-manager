@@ -192,6 +192,7 @@ Reference DDL for the original PostgreSQL design is in `database/init.sql` (not 
 | `GET` | `/portfolio/sentiment` | Sentiment analysis snapshot |
 | `GET` | `/portfolio/results` | Quarterly earnings results |
 | `POST` | `/portfolio/import-pluggy` | Open Finance sync via Meu Pluggy (202); also removes leftover `source='b3'` positions |
+| `POST` | `/portfolio/import-pluggy-accounts` | Pluggy accounts, transactions and bills sync (202 + job; 400 not configured; 409 while a `pluggy_accounts` job is running and younger than 5 min) |
 | `GET` | `/portfolio/pluggy/preview` | Mapped Pluggy holdings without writing (`?raw=1` adds the raw API payload) |
 | `PATCH` | `/positions/{ticker}/avg-price` | Set a manual average price that syncs keep (`{"avg_price": null}` clears it) |
 | `GET` | `/positions/removed` | Positions held in a daily snapshot within the last 14 days that are no longer held |
@@ -280,7 +281,9 @@ The only source for Brazilian holdings (the B3 browser sync was removed). The us
 
 ### Sync scheduler
 
-`services/scheduler.go` runs every configured source (Pluggy, then IBKR) at the `SYNC_TIMES` BRT times. One minute after startup it catches up any source whose last completed `import_jobs` row is older than 12h (so deploys never skip a day), skips a source that already has a recent `running` job, and retries a failed source once after 30 minutes. Sources without credentials are ignored.
+`services/scheduler.go` runs every configured source (Pluggy, then Pluggy accounts, then IBKR) at the `SYNC_TIMES` BRT times. The Pluggy accounts source (`pluggy_accounts`, 5 min timeout) writes its own `import_jobs` rows with source `pluggy_accounts`, separate from the `pluggy` rows, so a failure in one never changes the other. One minute after startup it catches up any source whose last completed `import_jobs` row is older than 12h (so deploys never skip a day), skips a source that already has a recent `running` job, and retries a failed source once after 30 minutes. Sources without credentials are ignored.
+
+Scheduler consequence of the Pluggy accounts source: while one item stays unhealthy, every scheduled run of `pluggy_accounts` ends `failed`, so each run is followed by one retry 30 minutes later and a catch-up after each restart. This is bounded (about double the API calls for that source, no loop).
 
 The backend binds to Railway's injected `PORT` env var via `railwayAddr()` in `backend/internal/config/config.go`. Never hardcode `ADDR` — it breaks the healthcheck.
 

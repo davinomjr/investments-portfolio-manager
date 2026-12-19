@@ -79,9 +79,14 @@ func (s *Service) pluggyBaseURL() string {
 	return defaultPluggyBaseURL
 }
 
+// ErrPluggyNotConfigured is returned when the Pluggy settings are missing. Its
+// text is the one ImportPluggy has always returned; callers test it with
+// errors.Is, so the handler can answer 400 for it and 500 for other errors.
+var ErrPluggyNotConfigured = errors.New("PLUGGY_CLIENT_ID, PLUGGY_CLIENT_SECRET and PLUGGY_ITEM_IDS must be configured")
+
 func (s *Service) pluggyConfigured() error {
 	if s.Config.PluggyClientID == "" || s.Config.PluggyClientSecret == "" || len(s.Config.PluggyItemIDs) == 0 {
-		return fmt.Errorf("PLUGGY_CLIENT_ID, PLUGGY_CLIENT_SECRET and PLUGGY_ITEM_IDS must be configured")
+		return ErrPluggyNotConfigured
 	}
 	return nil
 }

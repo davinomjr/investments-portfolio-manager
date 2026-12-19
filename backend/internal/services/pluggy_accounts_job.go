@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"log"
@@ -9,7 +10,19 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"investments-portfolio-manager/backend/internal/models"
 )
+
+// ErrPluggyAccountsRunning is returned by ImportPluggyAccounts while the
+// latest pluggy_accounts job is running and younger than
+// pluggyAccountsJobTimeout. The handler answers 409 with this text.
+var ErrPluggyAccountsRunning = errors.New("Pluggy accounts sync is already running")
+
+// pluggyAccountsJobTimeout bounds one accounts job run and is the age after
+// which a "running" row is stale (its process is gone) and no longer blocks
+// a new run. It matches the scheduler source's timeout.
+const pluggyAccountsJobTimeout = 5 * time.Minute
 
 // Fixed texts for the accounts job detail. The detail is shown in the
 // dashboard badge, so it never carries a response body, a document, an
@@ -77,6 +90,8 @@ func pluggyAccountUnit(acc pluggyAccountRef) string {
 // runPluggyAccountsJob syncs every configured item and records the outcome on jobID.
 // Any failed unit fails the job, but healthy units are still written; the returned error lets the scheduler retry.
 // The outcome uses context.WithoutCancel, so a cancel never leaves the job "running".
+// It is the body of the pluggy_accounts scheduler source and of the POST trigger, which creates the job row.
+// The trigger's 409 window is 5 minutes since that row was created, not a liveness check: the context timeout cuts a run off at the same 5 minutes.
 func (s *Service) runPluggyAccountsJob(ctx context.Context, jobID int64) error {
 	writeCtx := context.WithoutCancel(ctx)
 	finish := func(status, detail string) error {
@@ -207,4 +222,63 @@ func (s *Service) runPluggyAccountsJob(ctx context.Context, jobID int64) error {
 		return finish("failed", strings.Join(parts, "; "))
 	}
 	return finish("completed", strings.Join(parts, "; "))
+}
+
+// ImportPluggyAccounts starts a Pluggy accounts sync in the background and
+// returns its new job row (the handler answers 202). It returns a
+// not-configured error when Pluggy is not set up, and
+// ErrPluggyAccountsRunning while the latest pluggy_accounts job is running
+// and fresh. A stale running row (older than pluggyAccountsJobTimeout) does
+// not block: it starts a new run.
+func (s *Service) ImportPluggyAccounts(ctx context.Context) (models.ImportJobResponse, error) {
+	if err := s.pluggyConfigured(); err != nil {
+		return models.ImportJobResponse{}, err
+	}
+	jobID, job, err := s.startPluggyAccountsJob(ctx)
+	if err != nil {
+		return models.ImportJobResponse{}, err
+	}
+	go func() {
+		bgCtx, cancel := context.WithTimeout(context.Background(), pluggyAccountsJobTimeout)
+		defer cancel()
+		_ = s.runPluggyAccountsJob(bgCtx, jobID)
+	}()
+	return job, nil
+}
+
+// startPluggyAccountsJob checks for a fresh running job and creates the new
+// row under jobStartMu, so the trigger and the scheduler cannot both create one.
+func (s *Service) startPluggyAccountsJob(ctx context.Context) (int64, models.ImportJobResponse, error) {
+	s.jobStartMu.Lock()
+	defer s.jobStartMu.Unlock()
+	running, err := s.pluggyAccountsRunning(ctx)
+	if err != nil {
+		return 0, models.ImportJobResponse{}, err
+	}
+	if running {
+		return 0, models.ImportJobResponse{}, ErrPluggyAccountsRunning
+	}
+	return s.createJob(ctx, "pluggy_accounts", "running", "Pluggy accounts sync started")
+}
+
+// pluggyAccountsRunning reports whether the latest pluggy_accounts job is
+// "running" and was updated less than pluggyAccountsJobTimeout ago, by the
+// injectable clock. An unparseable timestamp counts as not running, as in
+// the scheduler.
+func (s *Service) pluggyAccountsRunning(ctx context.Context) (bool, error) {
+	job, err := s.GetLatestImportJob(ctx, []string{"pluggy_accounts"})
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if job.Status != "running" {
+		return false, nil
+	}
+	updated, err := time.Parse(time.RFC3339, job.UpdatedAt)
+	if err != nil {
+		return false, nil
+	}
+	return s.pluggyNow().Sub(updated) < pluggyAccountsJobTimeout, nil
 }
