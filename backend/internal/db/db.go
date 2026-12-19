@@ -189,6 +189,60 @@ func Migrate(database *sql.DB) error {
 			history_complete_at TEXT
 		);`,
 		`CREATE INDEX IF NOT EXISTS idx_accounts_item ON accounts(item_id);`,
+		// Transactions synced from Pluggy. No foreign key on account_id so
+		// sync order doesn't matter; date is BRT YYYY-MM-DD, updated_at is
+		// Pluggy's time and synced_at is our run stamp: UTC RFC3339 with whole
+		// seconds, because the PENDING cleanup compares it as text.
+		`CREATE TABLE IF NOT EXISTS transactions (
+			id TEXT PRIMARY KEY,
+			account_id TEXT NOT NULL,
+			date TEXT NOT NULL,
+			purchase_date TEXT NOT NULL DEFAULT '',
+			bill_post_date TEXT NOT NULL DEFAULT '',
+			bill_forecast_month TEXT NOT NULL DEFAULT '',
+			description TEXT NOT NULL DEFAULT '',
+			description_raw TEXT NOT NULL DEFAULT '',
+			amount REAL NOT NULL,
+			amount_account_currency REAL,
+			currency TEXT NOT NULL DEFAULT 'BRL',
+			type TEXT NOT NULL,
+			status TEXT NOT NULL,
+			pluggy_category TEXT NOT NULL DEFAULT '',
+			pluggy_category_id TEXT NOT NULL DEFAULT '',
+			installment_number INTEGER,
+			total_installments INTEGER,
+			bill_id TEXT NOT NULL DEFAULT '',
+			own_transfer INTEGER NOT NULL DEFAULT 0 CHECK (own_transfer IN (0,1)),
+			payment_method TEXT NOT NULL DEFAULT '',
+			payee_mcc TEXT NOT NULL DEFAULT '',
+			operation_type TEXT NOT NULL DEFAULT '',
+			updated_at TEXT,
+			synced_at TEXT NOT NULL
+		);`,
+		`CREATE INDEX IF NOT EXISTS idx_transactions_account_date ON transactions(account_id, date);`,
+		`CREATE INDEX IF NOT EXISTS idx_transactions_date ON transactions(date);`,
+		// User category overrides. No foreign key (and no cascade) to
+		// transactions: deleting a stale PENDING transaction must never
+		// delete its override.
+		`CREATE TABLE IF NOT EXISTS transaction_overrides (
+			transaction_id TEXT PRIMARY KEY,
+			category TEXT NOT NULL,
+			updated_at TEXT NOT NULL
+		);`,
+		// Card bills. due_date and closing_date are BRT YYYY-MM-DD, like
+		// transactions.date; synced_at has the same format as there.
+		`CREATE TABLE IF NOT EXISTS credit_card_bills (
+			id TEXT PRIMARY KEY,
+			account_id TEXT NOT NULL,
+			due_date TEXT NOT NULL DEFAULT '',
+			closing_date TEXT NOT NULL DEFAULT '',
+			total_amount REAL,
+			minimum_payment REAL,
+			currency TEXT NOT NULL DEFAULT 'BRL',
+			updated_at TEXT,
+			synced_at TEXT NOT NULL
+		);`,
+		`CREATE INDEX IF NOT EXISTS idx_credit_card_bills_account ON credit_card_bills(account_id);`,
 	}
 	for _, stmt := range stmts {
 		if _, err := database.Exec(stmt); err != nil {
