@@ -1,0 +1,246 @@
+package services
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+)
+
+// maxPluggyAccountsPages stops a server that keeps reporting more pages from
+// being followed forever. Accounts per item are few, so 100 is far above any real response.
+const maxPluggyAccountsPages = 100
+
+// errPluggyAccountsUpsert marks a failed accounts write, so callers can tell it from an API error with errors.Is.
+// Never wrap the driver error: it can carry SQL detail and bound values.
+var errPluggyAccountsUpsert = errors.New("accounts upsert failed")
+
+// pluggyAccountPayload is the subset of a GET /accounts item that is stored.
+// Numeric fields are pointers so an absent value binds NULL, not 0.
+// Number and Owner are never decoded: they are personal data. TaxNumber is only used in memory.
+type pluggyAccountPayload struct {
+	ID            string                   `json:"id"`
+	Type          string                   `json:"type"`
+	Subtype       string                   `json:"subtype"`
+	Name          string                   `json:"name"`
+	MarketingName string                   `json:"marketingName"`
+	CurrencyCode  string                   `json:"currencyCode"`
+	Balance       *float64                 `json:"balance"`
+	TaxNumber     string                   `json:"taxNumber"`
+	CreditData    *pluggyAccountCreditData `json:"creditData"`
+	UpdatedAt     string                   `json:"updatedAt"`
+}
+
+// pluggyAccountCreditData is the subset of a credit account's creditData the
+// accounts sync stores. It is null for bank accounts; dates are stored as
+// the strings Pluggy sends them.
+type pluggyAccountCreditData struct {
+	CreditLimit          *float64 `json:"creditLimit"`
+	AvailableCreditLimit *float64 `json:"availableCreditLimit"`
+	BalanceDueDate       string   `json:"balanceDueDate"`
+	BalanceCloseDate     string   `json:"balanceCloseDate"`
+	MinimumPayment       *float64 `json:"minimumPayment"`
+}
+
+// digitsOnlyCPF returns the digits of value when exactly 11 remain.
+// A masked value ('*') is rejected even when 11 digits survive; CNPJs and other lengths are dropped.
+func digitsOnlyCPF(value string) (string, bool) {
+	if strings.Contains(value, "*") {
+		return "", false
+	}
+	var b strings.Builder
+	b.Grow(len(value))
+	for _, r := range value {
+		if r >= '0' && r <= '9' {
+			b.WriteRune(r)
+		}
+	}
+	digits := b.String()
+	if len(digits) != 11 {
+		return "", false
+	}
+	return digits, true
+}
+
+// syncPluggyAccountsForItem fetches every GET /accounts page for one healthy item and upserts them in one transaction.
+// It returns the item's own CPFs from bank taxNumbers, the only place a document exists. Any failure returns nil and writes nothing.
+// Errors carry only the endpoint, status or a fixed cause: never a body, URL or document.
+func (s *Service) syncPluggyAccountsForItem(ctx context.Context, client *http.Client, apiKey, itemID, runAt string) (map[string]struct{}, error) {
+	accounts := make([]pluggyAccountPayload, 0)
+	for page := 1; ; page++ {
+		if page > maxPluggyAccountsPages {
+			return nil, fmt.Errorf("GET /accounts: too many pages")
+		}
+		q := url.Values{}
+		q.Set("itemId", itemID)
+		q.Set("page", strconv.Itoa(page))
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.pluggyBaseURL()+"/accounts?"+q.Encode(), nil)
+		if err != nil {
+			// Never return the raw error: it contains the base URL (host).
+			return nil, fmt.Errorf("GET /accounts: build request failed")
+		}
+		req.Header.Set("X-API-KEY", apiKey)
+		req.Header.Set("Accept", "application/json")
+		resp, err := client.Do(req)
+		if err != nil {
+			// Never format the *url.Error: it carries the full URL. The
+			// cause is either our own fixed text or the ctx error text.
+			cause := "request failed"
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				cause = ctxErr.Error()
+			}
+			return nil, fmt.Errorf("GET /accounts: %s", cause)
+		}
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 20<<20))
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			// Endpoint + status code only: a body can carry personal data.
+			return nil, fmt.Errorf("GET /accounts: status %d", resp.StatusCode)
+		}
+		var out struct {
+			Page       int                    `json:"page"`
+			Total      int                    `json:"total"`
+			TotalPages int                    `json:"totalPages"`
+			Results    []pluggyAccountPayload `json:"results"`
+		}
+		if err := json.Unmarshal(raw, &out); err != nil {
+			return nil, fmt.Errorf("GET /accounts: invalid response")
+		}
+		accounts = append(accounts, out.Results...)
+		if page >= out.TotalPages {
+			break
+		}
+	}
+
+	ownDocuments := make(map[string]struct{})
+	for _, account := range accounts {
+		if !strings.EqualFold(account.Type, "BANK") {
+			continue
+		}
+		if digits, ok := digitsOnlyCPF(account.TaxNumber); ok {
+			ownDocuments[digits] = struct{}{}
+		}
+	}
+	// Clear raw tax numbers so a later debug print of these structs cannot show a CPF.
+	for i := range accounts {
+		accounts[i].TaxNumber = ""
+	}
+
+	if err := s.upsertPluggyAccounts(ctx, itemID, accounts, runAt); err != nil {
+		return nil, err
+	}
+	return ownDocuments, nil
+}
+
+// upsertPluggyAccounts writes one item's accounts in a single transaction.
+// The conflict update must never touch history_complete_at: a full-history fetch sets it, and new rows start NULL.
+// Accounts without an id are skipped, as upsertPluggyLots does: they would all collide on the empty id.
+func (s *Service) upsertPluggyAccounts(ctx context.Context, itemID string, accounts []pluggyAccountPayload, runAt string) error {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return errPluggyAccountsUpsert
+	}
+	defer tx.Rollback()
+	for _, account := range accounts {
+		if strings.TrimSpace(account.ID) == "" {
+			continue
+		}
+		var creditLimit, availableCreditLimit, minimumPayment *float64
+		balanceDueDate, balanceCloseDate := "", ""
+		if account.CreditData != nil {
+			creditLimit = account.CreditData.CreditLimit
+			availableCreditLimit = account.CreditData.AvailableCreditLimit
+			balanceDueDate = account.CreditData.BalanceDueDate
+			balanceCloseDate = account.CreditData.BalanceCloseDate
+			minimumPayment = account.CreditData.MinimumPayment
+		}
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO accounts(
+				id, item_id, type, subtype, name, marketing_name, currency,
+				balance, credit_limit, available_credit_limit,
+				balance_due_date, balance_close_date, minimum_payment,
+				updated_at, synced_at
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			ON CONFLICT(id) DO UPDATE SET
+				item_id = excluded.item_id,
+				type = excluded.type,
+				subtype = excluded.subtype,
+				name = excluded.name,
+				marketing_name = excluded.marketing_name,
+				currency = excluded.currency,
+				balance = excluded.balance,
+				credit_limit = excluded.credit_limit,
+				available_credit_limit = excluded.available_credit_limit,
+				balance_due_date = excluded.balance_due_date,
+				balance_close_date = excluded.balance_close_date,
+				minimum_payment = excluded.minimum_payment,
+				updated_at = excluded.updated_at,
+				synced_at = excluded.synced_at`,
+			account.ID,
+			itemID,
+			account.Type,
+			account.Subtype,
+			account.Name,
+			account.MarketingName,
+			defaultString(account.CurrencyCode, "BRL"),
+			nullableFloat(account.Balance),
+			nullableFloat(creditLimit),
+			nullableFloat(availableCreditLimit),
+			balanceDueDate,
+			balanceCloseDate,
+			nullableFloat(minimumPayment),
+			account.UpdatedAt,
+			runAt,
+		); err != nil {
+			// The sentinel only: never wrap the underlying driver error
+			// or any bound value.
+			return errPluggyAccountsUpsert
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return errPluggyAccountsUpsert
+	}
+	return nil
+}
+
+// pluggyIdentityOwnDocuments is the /identity fallback for an item's own CPF, used when no healthy bank account yielded one.
+// A failure here is not a job failure: the caller ignores the error and keeps its own set. The error never carries a body, URL or document.
+func (s *Service) pluggyIdentityOwnDocuments(ctx context.Context, client *http.Client, apiKey, itemID string) (map[string]struct{}, error) {
+	q := url.Values{}
+	q.Set("itemId", itemID)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.pluggyBaseURL()+"/identity?"+q.Encode(), nil)
+	if err != nil {
+		return nil, fmt.Errorf("GET /identity: build request failed")
+	}
+	req.Header.Set("X-API-KEY", apiKey)
+	req.Header.Set("Accept", "application/json")
+	resp, err := client.Do(req)
+	if err != nil {
+		cause := "request failed"
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			cause = ctxErr.Error()
+		}
+		return nil, fmt.Errorf("GET /identity: %s", cause)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("GET /identity: status %d", resp.StatusCode)
+	}
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	var out struct {
+		Document string `json:"document"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, fmt.Errorf("GET /identity: invalid response")
+	}
+	documents := make(map[string]struct{})
+	if digits, ok := digitsOnlyCPF(out.Document); ok {
+		documents[digits] = struct{}{}
+	}
+	return documents, nil
+}
