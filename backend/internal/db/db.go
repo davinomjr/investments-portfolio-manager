@@ -240,6 +240,11 @@ func Migrate(database *sql.DB) error {
 		);`,
 		`CREATE INDEX IF NOT EXISTS idx_transactions_account_date ON transactions(account_id, date);`,
 		`CREATE INDEX IF NOT EXISTS idx_transactions_date ON transactions(date);`,
+		// Serves GET /transactions' ORDER BY date DESC, id DESC when no item
+		// scope is applied (all=1): the planner then scans this index in order
+		// and drops the temp B-tree sort. The default configured-items scope
+		// still uses idx_transactions_account_date and sorts.
+		`CREATE INDEX IF NOT EXISTS idx_transactions_date_id ON transactions(date, id);`,
 		// User category overrides. No foreign key (and no cascade) to
 		// transactions: deleting a stale PENDING transaction must never
 		// delete its override.
