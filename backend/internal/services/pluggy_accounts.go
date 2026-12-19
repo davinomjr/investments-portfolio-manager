@@ -65,10 +65,10 @@ func (s *Service) checkPluggyItemHealth(ctx context.Context, client *http.Client
 	endpoint := "/items/" + url.PathEscape(itemID)
 
 	// recordFailure stores a row for a check with no payload. It uses an uncancelled context: a done ctx
-	// would fail the upsert too and misreport it as a DB error.
+	// would fail the upsert too and misreport it as a DB error. Only health_error and checked_at change.
 	recordFailure := func(healthError string) (pluggyItemHealth, error) {
 		health := pluggyItemHealth{Healthy: false, HealthError: healthError}
-		if err := s.upsertPluggyItemHealth(context.WithoutCancel(ctx), itemID, pluggyItemPayload{}, healthError, checkedAt); err != nil {
+		if err := s.recordPluggyItemHealthFailure(context.WithoutCancel(ctx), itemID, healthError, checkedAt); err != nil {
 			return pluggyItemHealth{}, err
 		}
 		return health, nil
@@ -113,6 +113,27 @@ func (s *Service) checkPluggyItemHealth(ctx context.Context, client *http.Client
 		return pluggyItemHealth{}, err
 	}
 	return pluggyItemHealth{Healthy: healthy, HealthError: healthError}, nil
+}
+
+// recordPluggyItemHealthFailure stores a failed health check. Only health_error and checked_at
+// change on an existing row. A fresh row is inserted with empty status and dates (never NULL).
+func (s *Service) recordPluggyItemHealthFailure(ctx context.Context, itemID, healthError, checkedAt string) error {
+	_, err := s.DB.ExecContext(ctx, `
+		INSERT INTO pluggy_items(
+			item_id, connector_name, status, execution_status, last_updated_at,
+			consent_expires_at, next_auto_sync_at, health_error, checked_at
+		) VALUES (?, '', '', '', '', '', '', ?, ?)
+		ON CONFLICT(item_id) DO UPDATE SET
+			health_error = excluded.health_error,
+			checked_at = excluded.checked_at`,
+		itemID,
+		healthError,
+		checkedAt,
+	)
+	if err != nil {
+		return fmt.Errorf("%w: pluggy item %s: %v", errPluggyItemHealthUpsert, itemID, err)
+	}
+	return nil
 }
 
 // upsertPluggyItemHealth writes one row per item, updated in place on recheck. Text columns bind as "" (never NULL),
