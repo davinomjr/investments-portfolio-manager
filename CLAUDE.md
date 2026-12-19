@@ -194,6 +194,7 @@ Reference DDL for the original PostgreSQL design is in `database/init.sql` (not 
 | `POST` | `/portfolio/import-pluggy` | Open Finance sync via Meu Pluggy (202); also removes leftover `source='b3'` positions |
 | `POST` | `/portfolio/import-pluggy-accounts` | Pluggy accounts, transactions and bills sync (202 + job; 400 not configured; 409 while a `pluggy_accounts` job is running and younger than 5 min) |
 | `GET` | `/portfolio/pluggy/preview` | Mapped Pluggy holdings without writing (`?raw=1` adds the raw API payload) |
+| `GET` | `/accounts` | Synced Pluggy accounts of configured items (`?all=1` also includes items no longer configured) |
 | `PATCH` | `/positions/{ticker}/avg-price` | Set a manual average price that syncs keep (`{"avg_price": null}` clears it) |
 | `GET` | `/positions/removed` | Positions held in a daily snapshot within the last 14 days that are no longer held |
 | `POST` | `/positions/{ticker}/restore` | Re-create a removed position from its latest snapshot (204; 404 no snapshot; 409 still held) |
