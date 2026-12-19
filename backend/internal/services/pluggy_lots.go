@@ -2,6 +2,8 @@ package services
 
 import (
 	"context"
+	"log"
+	"strings"
 	"time"
 )
 
@@ -10,13 +12,27 @@ import (
 // (ACTIVE, TOTAL_WITHDRAWAL, …). Lots are never deleted: a lot missing from a
 // later response keeps its stored row, and a lot that goes ACTIVE ->
 // TOTAL_WITHDRAWAL gets its status (and every other column) updated in place.
+// A missing balance is stored as 0 (the model uses a plain float64), never
+// NULL. position_ticker can be ” or point to a merged ticker with no stored
+// position (withdrawn lots, tickerless rows), so readers must join leniently.
 func (s *Service) upsertPluggyLots(ctx context.Context, investments []PluggyInvestment) error {
 	lots := make([]PluggyInvestment, 0, len(investments))
+	noID := 0
 	for _, inv := range investments {
 		assetType := pluggyAssetType(inv.Type, inv.Subtype)
-		if assetType == "fixed_income" || assetType == "government_bond" {
-			lots = append(lots, inv)
+		if assetType != "fixed_income" && assetType != "government_bond" {
+			continue
 		}
+		// Lots are never deleted, so an id-less one would sit under key ''
+		// forever and be shared by every id-less investment.
+		if strings.TrimSpace(inv.ID) == "" {
+			noID++
+			continue
+		}
+		lots = append(lots, inv)
+	}
+	if noID > 0 {
+		log.Printf("pluggy lots: skipped %d without id", noID)
 	}
 	if len(lots) == 0 {
 		return nil

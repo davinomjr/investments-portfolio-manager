@@ -8,7 +8,6 @@ import (
 	"log"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"regexp"
 	"strings"
 	"sync"
@@ -436,11 +435,13 @@ func TestPluggyLotsUpdatedAtNullWhenMissing(t *testing.T) {
 }
 
 func TestPluggyLotsWriteFailureKeepsPositions(t *testing.T) {
+	// The marker sits in item_id: a value that is bound by the failing INSERT
+	// but takes no part in the ticker, so it would show up if the error text
+	// ever echoed bound values.
 	const marker = "RESPONSE-BODY-SECRET-MARKER"
 	cdb := cdbLot("cdb-lot-1")
-	cdb["bodyMarker"] = marker
+	cdb["itemId"] = marker
 	stock := stockInvestment("stock-1")
-	stock["bodyMarker"] = marker
 
 	_, srv := newLotsFakePluggy(t, []map[string]any{cdb, stock})
 	svc := newLotsTestService(t, srv)
@@ -451,8 +452,9 @@ func TestPluggyLotsWriteFailureKeepsPositions(t *testing.T) {
 	}
 
 	var logBuf bytes.Buffer
+	prevLog := log.Writer()
 	log.SetOutput(&logBuf)
-	defer log.SetOutput(os.Stderr)
+	defer log.SetOutput(prevLog)
 
 	jobID, _, err := svc.createJob(ctx, "pluggy", "running", "")
 	if err != nil {
@@ -469,8 +471,8 @@ func TestPluggyLotsWriteFailureKeepsPositions(t *testing.T) {
 	if job.Status != "completed" {
 		t.Errorf("job status = %q (detail %q), want completed", job.Status, job.Detail)
 	}
-	if !strings.Contains(job.Detail, "lots not saved") {
-		t.Errorf("job detail %q does not mention the lots failure", job.Detail)
+	if !strings.HasPrefix(job.Detail, "Imported 2 positions from Pluggy (0 skipped), lots not saved (") {
+		t.Errorf("job detail %q does not start with the positions summary followed by the lots failure", job.Detail)
 	}
 	if strings.Contains(job.Detail, marker) {
 		t.Errorf("job detail leaks response body text: %q", job.Detail)
@@ -488,6 +490,38 @@ func TestPluggyLotsWriteFailureKeepsPositions(t *testing.T) {
 	}
 	if got, want := strings.Join(tickers, ","), "BBAS3,CDBNUFINANCEIRA"; got != want {
 		t.Errorf("positions = %s, want %s (positions sync must survive a lots failure)", got, want)
+	}
+}
+
+// Lots are never deleted, so a lot without an id must be skipped: it would
+// otherwise be stored under key ” and shared by every id-less investment.
+func TestPluggyLotsSkipWithoutID(t *testing.T) {
+	_, srv := newLotsFakePluggy(t, []map[string]any{
+		cdbLot("cdb-with-id"),
+		cdbLot(""),
+		treasuryLot("  "),
+	})
+	svc := newLotsTestService(t, srv)
+
+	var logBuf bytes.Buffer
+	prevLog := log.Writer()
+	log.SetOutput(&logBuf)
+	defer log.SetOutput(prevLog)
+
+	runPluggySync(t, svc)
+
+	if got := lotCount(t, svc); got != 1 {
+		t.Errorf("lots stored = %d, want 1 (only the lot with an id)", got)
+	}
+	var blank int
+	if err := svc.DB.QueryRow(`SELECT count(*) FROM fixed_income_lots WHERE trim(id) = ''`).Scan(&blank); err != nil {
+		t.Fatal(err)
+	}
+	if blank != 0 {
+		t.Errorf("%d lots stored under a blank id", blank)
+	}
+	if !strings.Contains(logBuf.String(), "skipped 2 without id") {
+		t.Errorf("log %q does not report the skipped lots", logBuf.String())
 	}
 }
 
