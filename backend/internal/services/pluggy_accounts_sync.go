@@ -210,12 +210,20 @@ func (s *Service) syncPluggyAccountsForItemDetailed(ctx context.Context, client 
 
 	// The written accounts are the ones upsertPluggyAccounts keys: the same
 	// blank-id rule decides what is skipped, so the counts match the rows.
+	// An account id repeated across pages (or within one) is listed once,
+	// at its first occurrence, so phase 2 syncs and counts it once. The
+	// upsert above already keeps one row per id.
 	result := pluggyItemAccountsResult{OwnDocs: ownDocuments, Accounts: make([]pluggyAccountRef, 0, len(accounts))}
+	seenAccounts := make(map[string]struct{}, len(accounts))
 	for _, account := range accounts {
 		if strings.TrimSpace(account.ID) == "" {
 			result.SkippedNoID++
 			continue
 		}
+		if _, dup := seenAccounts[account.ID]; dup {
+			continue
+		}
+		seenAccounts[account.ID] = struct{}{}
 		result.Accounts = append(result.Accounts, pluggyAccountRef{ID: account.ID, Type: account.Type, Subtype: account.Subtype})
 	}
 	return result, nil
