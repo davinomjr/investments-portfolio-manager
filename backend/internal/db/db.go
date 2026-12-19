@@ -250,7 +250,10 @@ func Migrate(database *sql.DB) error {
 		// stored as the string Pluggy sends; updated_at is Pluggy's time and
 		// synced_at is our run stamp: UTC RFC3339 with whole seconds. Text
 		// columns are NOT NULL DEFAULT '': the sync models use plain strings
-		// (a JSON null decodes to ""), so never bind an explicit NULL.
+		// (a JSON null decodes to ""), so never bind an explicit NULL there.
+		// The exception is updated_at: it is nullable and is written as NULL
+		// when Pluggy sends nothing, never as ''. balance is 0, not NULL, when
+		// Pluggy omits it (the model uses a plain float64).
 		`CREATE TABLE IF NOT EXISTS fixed_income_lots (
 			id TEXT PRIMARY KEY,
 			item_id TEXT NOT NULL DEFAULT '',

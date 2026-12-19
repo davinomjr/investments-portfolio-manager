@@ -50,6 +50,7 @@ type PluggyInvestment struct {
 	Taxes2          *float64 `json:"taxes2"`
 	Rate            *float64 `json:"rate"`
 	FixedAnnualRate *float64 `json:"fixedAnnualRate"`
+	UpdatedAt       string   `json:"updatedAt"`
 	Institution     *struct {
 		Name   string `json:"name"`
 		Number string `json:"number"`

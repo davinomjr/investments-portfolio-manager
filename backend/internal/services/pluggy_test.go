@@ -667,9 +667,12 @@ func TestRemovePosition(t *testing.T) {
 
 func TestPluggyInvestmentDecodesLotFields(t *testing.T) {
 	var inv PluggyInvestment
-	raw := `{"id":"lot-1","issueDate":"2026-01-02T03:00:00.000Z","gracePeriodDate":"2026-07-02T03:00:00.000Z","taxes":0,"taxes2":12.5,"rate":1.25,"fixedAnnualRate":10.75}`
+	raw := `{"id":"lot-1","issueDate":"2026-01-02T03:00:00.000Z","gracePeriodDate":"2026-07-02T03:00:00.000Z","taxes":0,"taxes2":12.5,"rate":1.25,"fixedAnnualRate":10.75,"updatedAt":"2026-03-04T05:06:07.000Z"}`
 	if err := json.Unmarshal([]byte(raw), &inv); err != nil {
 		t.Fatalf("unmarshal: %v", err)
+	}
+	if inv.UpdatedAt != "2026-03-04T05:06:07.000Z" {
+		t.Errorf("UpdatedAt = %q, want %q", inv.UpdatedAt, "2026-03-04T05:06:07.000Z")
 	}
 	if inv.IssueDate != "2026-01-02T03:00:00.000Z" {
 		t.Errorf("IssueDate = %q, want %q", inv.IssueDate, "2026-01-02T03:00:00.000Z")
@@ -697,13 +700,16 @@ func TestPluggyInvestmentLotFieldsNull(t *testing.T) {
 		name string
 		raw  string
 	}{
-		{"null", `{"id":"lot-1","issueDate":null,"gracePeriodDate":null,"taxes":null,"taxes2":null,"rate":null,"fixedAnnualRate":null}`},
+		{"null", `{"id":"lot-1","issueDate":null,"gracePeriodDate":null,"taxes":null,"taxes2":null,"rate":null,"fixedAnnualRate":null,"updatedAt":null}`},
 		{"absent", `{"id":"lot-1"}`},
 	}
 	for _, c := range cases {
 		var inv PluggyInvestment
 		if err := json.Unmarshal([]byte(c.raw), &inv); err != nil {
 			t.Fatalf("%s: unmarshal: %v", c.name, err)
+		}
+		if inv.UpdatedAt != "" {
+			t.Errorf("%s: UpdatedAt = %q, want empty", c.name, inv.UpdatedAt)
 		}
 		if inv.IssueDate != "" {
 			t.Errorf("%s: IssueDate = %q, want empty", c.name, inv.IssueDate)
@@ -736,15 +742,26 @@ func TestPluggyPreviewRawIncludesLotFields(t *testing.T) {
 			Taxes2:          fp(12.5),
 			Rate:            fp(1.25),
 			FixedAnnualRate: fp(10.75),
+			UpdatedAt:       "2026-03-04T05:06:07.000Z",
 		}},
 	}
 	out, err := json.Marshal(preview)
 	if err != nil {
 		t.Fatalf("marshal preview: %v", err)
 	}
-	for _, key := range []string{`"issueDate"`, `"gracePeriodDate"`, `"taxes"`, `"taxes2"`, `"rate"`, `"fixedAnnualRate"`} {
-		if !strings.Contains(string(out), key) {
-			t.Errorf("marshaled PluggyPreview missing %s: %s", key, out)
+	// Check keys with their values: a zero must be kept (not dropped), and the
+	// values must come through, not just the keys.
+	for _, want := range []string{
+		`"issueDate":"2026-01-02T03:00:00.000Z"`,
+		`"gracePeriodDate":"2026-07-02T03:00:00.000Z"`,
+		`"taxes":0`,
+		`"taxes2":12.5`,
+		`"rate":1.25`,
+		`"fixedAnnualRate":10.75`,
+		`"updatedAt":"2026-03-04T05:06:07.000Z"`,
+	} {
+		if !strings.Contains(string(out), want) {
+			t.Errorf("marshaled PluggyPreview missing %s: %s", want, out)
 		}
 	}
 }
