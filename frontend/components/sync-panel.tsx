@@ -62,9 +62,11 @@ function ImportStatusBadge({ label, job }: { label: string; job: ImportJobRespon
 export function SyncPanel({
   latestIbkrJob,
   latestPluggyJob,
+  latestAccountsJob,
 }: {
   latestIbkrJob?: ImportJobResponse | null;
   latestPluggyJob?: ImportJobResponse | null;
+  latestAccountsJob?: ImportJobResponse | null;
 }) {
   const router = useRouter();
   const [activeMethod, setActiveMethod] = useState<ImportMethod>("pluggy");
@@ -118,6 +120,7 @@ export function SyncPanel({
         </div>
         <div className="flex flex-col items-start gap-2 sm:items-end">
           <ImportStatusBadge label="Open Finance" job={latestPluggyJob ?? null} />
+          <ImportStatusBadge label="Accounts" job={latestAccountsJob ?? null} />
           <ImportStatusBadge label="IBKR" job={latestIbkrJob ?? null} />
         </div>
       </div>
