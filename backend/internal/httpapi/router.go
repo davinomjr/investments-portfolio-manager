@@ -11,6 +11,7 @@ import (
 
 	"investments-portfolio-manager/backend/internal/auth"
 	"investments-portfolio-manager/backend/internal/config"
+	"investments-portfolio-manager/backend/internal/models"
 	"investments-portfolio-manager/backend/internal/services"
 	"golang.org/x/crypto/bcrypt"
 )
@@ -49,6 +50,7 @@ func New(svc *services.Service, cfg config.Config) http.Handler {
 	authed.HandleFunc("POST /portfolio/import-pluggy", server.handleImportPluggy)
 	authed.HandleFunc("POST /portfolio/import-pluggy-accounts", server.handleImportPluggyAccounts)
 	authed.HandleFunc("GET /portfolio/pluggy/preview", server.handlePluggyPreview)
+	authed.HandleFunc("GET /accounts", server.handleAccounts)
 
 	// Mount authed routes under main mux with auth middleware
 	mux.Handle("/", server.withAuth(authed))
@@ -316,6 +318,21 @@ func (s *Server) handleImportPluggyAccounts(w http.ResponseWriter, r *http.Reque
 	default:
 		writeJSON(w, resp, nil, http.StatusAccepted)
 	}
+}
+
+// handleAccounts returns the synced Pluggy accounts. Only ?all=1 includes
+// accounts of items no longer configured; any other value means the default.
+// A database error answers 500 with a fixed text and is logged, so the
+// response never carries SQLite text.
+func (s *Server) handleAccounts(w http.ResponseWriter, r *http.Request) {
+	includeAll := r.URL.Query().Get("all") == "1"
+	items, err := s.Service.ListPluggyAccounts(r.Context(), includeAll)
+	if err != nil {
+		log.Printf("accounts: list failed: %v", err)
+		writeErr(w, "could not load accounts", http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, models.AccountsResponse{Items: items}, nil, http.StatusOK)
 }
 
 // handlePluggyPreview returns mapped (and optionally raw) Pluggy positions
