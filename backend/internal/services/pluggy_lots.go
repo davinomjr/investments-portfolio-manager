@@ -7,14 +7,9 @@ import (
 	"time"
 )
 
-// upsertPluggyLots writes one fixed_income_lots row per raw Pluggy investment
-// whose asset type is fixed_income or government_bond, whatever its status
-// (ACTIVE, TOTAL_WITHDRAWAL, …). Lots are never deleted: a lot missing from a
-// later response keeps its stored row, and a lot that goes ACTIVE ->
-// TOTAL_WITHDRAWAL gets its status (and every other column) updated in place.
-// A missing balance is stored as 0 (the model uses a plain float64), never
-// NULL. position_ticker can be ” or point to a merged ticker with no stored
-// position (withdrawn lots, tickerless rows), so readers must join leniently.
+// upsertPluggyLots upserts fixed-income and government-bond lots, any status,
+// never deleting one missing from a response. A missing balance is stored as 0,
+// not NULL. position_ticker may be empty or match no position: join leniently.
 func (s *Service) upsertPluggyLots(ctx context.Context, investments []PluggyInvestment) error {
 	lots := make([]PluggyInvestment, 0, len(investments))
 	noID := 0
@@ -100,8 +95,7 @@ func (s *Service) upsertPluggyLots(ctx context.Context, investments []PluggyInve
 	return tx.Commit()
 }
 
-// nullableFloat binds NULL for an absent Pluggy number and the value itself
-// (including a real 0) when Pluggy sent one.
+// nullableFloat maps an absent Pluggy number to NULL; a real 0 stays 0.
 func nullableFloat(value *float64) any {
 	if value == nil {
 		return nil

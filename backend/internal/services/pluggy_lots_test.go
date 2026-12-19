@@ -16,8 +16,7 @@ import (
 	"investments-portfolio-manager/backend/internal/config"
 )
 
-// lotsFakePluggy serves a mutable /investments response so a test can resync
-// with different investments.
+// lotsFakePluggy serves /investments from a mutable list so a test can resync.
 type lotsFakePluggy struct {
 	mu      sync.Mutex
 	results []map[string]any
@@ -435,9 +434,8 @@ func TestPluggyLotsUpdatedAtNullWhenMissing(t *testing.T) {
 }
 
 func TestPluggyLotsWriteFailureKeepsPositions(t *testing.T) {
-	// The marker sits in item_id: a value that is bound by the failing INSERT
-	// but takes no part in the ticker, so it would show up if the error text
-	// ever echoed bound values.
+	// The marker is bound by the failing INSERT (item_id) but not used in the
+	// ticker, so it shows up only if the error text echoes bound values.
 	const marker = "RESPONSE-BODY-SECRET-MARKER"
 	cdb := cdbLot("cdb-lot-1")
 	cdb["itemId"] = marker
@@ -493,8 +491,8 @@ func TestPluggyLotsWriteFailureKeepsPositions(t *testing.T) {
 	}
 }
 
-// Lots are never deleted, so a lot without an id must be skipped: it would
-// otherwise be stored under key ” and shared by every id-less investment.
+// Lots are never deleted, so an id-less lot must be skipped: it would be stored
+// under the empty key and shared by every id-less investment.
 func TestPluggyLotsSkipWithoutID(t *testing.T) {
 	_, srv := newLotsFakePluggy(t, []map[string]any{
 		cdbLot("cdb-with-id"),
