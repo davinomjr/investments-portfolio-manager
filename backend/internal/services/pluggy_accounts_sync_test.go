@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -661,4 +662,163 @@ func FuzzDigitsOnlyCPF(f *testing.F) {
 			t.Errorf("digitsOnlyCPF(%q) = %q, want the input's digits %q", value, digits, want.String())
 		}
 	})
+}
+
+func TestAccountsSyncSkipsAccountWithoutID(t *testing.T) {
+	fake := &pluggyAccountsSyncFake{
+		accountsPages: map[int]string{
+			1: `{"page":1,"total":2,"totalPages":1,"results":[` +
+				`{"id":"","type":"BANK","subtype":"CHECKING_ACCOUNT","name":"Idless Fake","marketingName":"Fake Bank","currencyCode":"BRL","balance":999,"taxNumber":null,"creditData":null,"updatedAt":"2026-12-01T10:00:00Z"},` +
+				`{"id":"acc-bank-1","type":"BANK","subtype":"CHECKING_ACCOUNT","name":"Fake Checking","marketingName":"Fake Bank","currencyCode":"BRL","balance":100,"taxNumber":null,"creditData":null,"updatedAt":"2026-12-01T10:00:00Z"}` +
+				`]}`,
+		},
+	}
+	srv := newPluggyAccountsSyncFakeServer(t, fake)
+	svc := newAccountsSyncService(t, srv)
+	ctx := context.Background()
+
+	if _, err := svc.syncPluggyAccountsForItem(ctx, srv.Client(), "k", "item-1", "2026-12-18T12:00:00Z"); err != nil {
+		t.Fatalf("syncPluggyAccountsForItem with an id-less account: %v", err)
+	}
+	if got := syncedAccountsCount(t, svc); got != 1 {
+		t.Fatalf("accounts rows=%d, want 1 (the id-less account is skipped)", got)
+	}
+	row := loadSyncedAccount(t, svc, "acc-bank-1")
+	if row.Name != "Fake Checking" {
+		t.Errorf("stored account name=%q, want Fake Checking (the identified account was synced)", row.Name)
+	}
+	var idless int
+	if err := svc.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM accounts WHERE id=''`).Scan(&idless); err != nil {
+		t.Fatalf("count id-less accounts: %v", err)
+	}
+	if idless != 0 {
+		t.Errorf("accounts with empty id=%d, want 0", idless)
+	}
+}
+
+func TestAccountsSyncSecondPageFailureWritesNothing(t *testing.T) {
+	const page1 = `{"page":1,"total":2,"totalPages":2,"results":[` +
+		`{"id":"acc-bank-1","type":"BANK","subtype":"CHECKING_ACCOUNT","name":"Fake Checking","marketingName":"Fake Bank","currencyCode":"BRL","balance":100,"taxNumber":"111.111.111-11","creditData":null,"updatedAt":"2026-12-01T10:00:00Z"}` +
+		`]}`
+	fake := &pluggyAccountsSyncFake{
+		accountsPageFunc: func(page int) (int, string) {
+			if page == 1 {
+				return http.StatusOK, page1
+			}
+			return http.StatusInternalServerError, `{"cpf":"111.111.111-11","detail":"fake secret body"}`
+		},
+	}
+	srv := newPluggyAccountsSyncFakeServer(t, fake)
+	svc := newAccountsSyncService(t, srv)
+	host := strings.TrimPrefix(srv.URL, "http://")
+
+	docs, err := svc.syncPluggyAccountsForItem(context.Background(), srv.Client(), "k", "item-1", "2026-12-18T12:00:00Z")
+	if err == nil {
+		t.Fatal("want an error when page 2 of /accounts returns 500")
+	}
+	if want := "GET /accounts: status 500"; err.Error() != want {
+		t.Errorf("error=%q, want endpoint+status only %q", err.Error(), want)
+	}
+	for _, leaked := range []string{"111.111.111-11", "11111111111", "fake secret body", host} {
+		if strings.Contains(err.Error(), leaked) {
+			t.Errorf("error %q leaks %q from the response", err.Error(), leaked)
+		}
+	}
+	if len(docs) != 0 {
+		t.Errorf("own documents=%v, want empty on failure", docs)
+	}
+	if got := fake.requestedPages(); len(got) != 2 || got[0] != "1" || got[1] != "2" {
+		t.Errorf("requested pages=%v, want [1 2]", got)
+	}
+	if got := syncedAccountsCount(t, svc); got != 0 {
+		t.Errorf("accounts rows=%d, want 0 (page 1 must not be written when page 2 fails)", got)
+	}
+}
+
+func TestAccountsSyncInvalidJSONHasNoBody(t *testing.T) {
+	t.Run("accounts", func(t *testing.T) {
+		fake := &pluggyAccountsSyncFake{
+			accountsPages: map[int]string{1: "not json"},
+		}
+		srv := newPluggyAccountsSyncFakeServer(t, fake)
+		svc := newAccountsSyncService(t, srv)
+		host := strings.TrimPrefix(srv.URL, "http://")
+
+		docs, err := svc.syncPluggyAccountsForItem(context.Background(), srv.Client(), "k", "item-1", "2026-12-18T12:00:00Z")
+		if err == nil {
+			t.Fatal("want an error when /accounts returns invalid JSON")
+		}
+		if want := "GET /accounts: invalid response"; err.Error() != want {
+			t.Errorf("error=%q, want fixed text %q", err.Error(), want)
+		}
+		if strings.Contains(err.Error(), "not json") || strings.Contains(err.Error(), host) {
+			t.Errorf("error %q leaks the response body or the URL host", err.Error())
+		}
+		if len(docs) != 0 {
+			t.Errorf("own documents=%v, want empty on failure", docs)
+		}
+		if got := syncedAccountsCount(t, svc); got != 0 {
+			t.Errorf("accounts rows=%d, want 0", got)
+		}
+	})
+
+	t.Run("identity", func(t *testing.T) {
+		fake := &pluggyAccountsSyncFake{
+			identityStatus: http.StatusOK,
+			identityBody:   "not json",
+		}
+		srv := newPluggyAccountsSyncFakeServer(t, fake)
+		svc := newAccountsSyncService(t, srv)
+		host := strings.TrimPrefix(srv.URL, "http://")
+
+		docs, err := svc.pluggyIdentityOwnDocuments(context.Background(), srv.Client(), "k", "item-1")
+		if err == nil {
+			t.Fatal("want an error when /identity returns invalid JSON")
+		}
+		if want := "GET /identity: invalid response"; err.Error() != want {
+			t.Errorf("error=%q, want fixed text %q", err.Error(), want)
+		}
+		if strings.Contains(err.Error(), "not json") || strings.Contains(err.Error(), host) {
+			t.Errorf("error %q leaks the response body or the URL host", err.Error())
+		}
+		if len(docs) != 0 {
+			t.Errorf("own documents=%v, want empty on failure", docs)
+		}
+	})
+}
+
+func TestAccountsSyncUpsertFailureIsSentinel(t *testing.T) {
+	fake := &pluggyAccountsSyncFake{
+		accountsPages: map[int]string{
+			1: `{"page":1,"total":1,"totalPages":1,"results":[` +
+				`{"id":"acc-bank-1","type":"BANK","subtype":"CHECKING_ACCOUNT","name":"Fake Checking","marketingName":"Fake Bank","currencyCode":"BRL","balance":100,"taxNumber":"111.111.111-11","creditData":null,"updatedAt":"2026-12-01T10:00:00Z"}` +
+				`]}`,
+		},
+	}
+	srv := newPluggyAccountsSyncFakeServer(t, fake)
+	svc := newAccountsSyncService(t, srv)
+	ctx := context.Background()
+	host := strings.TrimPrefix(srv.URL, "http://")
+
+	if _, err := svc.DB.ExecContext(ctx, `DROP TABLE accounts`); err != nil {
+		t.Fatalf("drop accounts: %v", err)
+	}
+	docs, err := svc.syncPluggyAccountsForItem(ctx, srv.Client(), "k", "item-1", "2026-12-18T12:00:00Z")
+	if err == nil {
+		t.Fatal("want an error when the accounts upsert fails")
+	}
+	if !errors.Is(err, errPluggyAccountsUpsert) {
+		t.Errorf("error %v does not wrap errPluggyAccountsUpsert (want distinct from an API failure)", err)
+	}
+	if want := "accounts upsert failed"; err.Error() != want {
+		t.Errorf("error=%q, want the sentinel text %q only", err.Error(), want)
+	}
+	for _, leaked := range []string{"no such table", "sqlite", "DROP", host, "111.111.111-11", "11111111111"} {
+		if strings.Contains(err.Error(), leaked) {
+			t.Errorf("error %q leaks driver/body text %q", err.Error(), leaked)
+		}
+	}
+	if len(docs) != 0 {
+		t.Errorf("own documents=%v, want empty on upsert failure", docs)
+	}
 }
