@@ -243,6 +243,39 @@ func Migrate(database *sql.DB) error {
 			synced_at TEXT NOT NULL
 		);`,
 		`CREATE INDEX IF NOT EXISTS idx_credit_card_bills_account ON credit_card_bills(account_id);`,
+		// Fixed-income lots as last synced from Pluggy: one row per Pluggy
+		// investment id (per-deposit lots of CDB/Tesouro, including withdrawn
+		// ones; rows are never deleted for being missing from a response).
+		// No foreign key on item_id so sync order doesn't matter. Dates are
+		// stored as the string Pluggy sends; updated_at is Pluggy's time and
+		// synced_at is our run stamp: UTC RFC3339 with whole seconds. Text
+		// columns are NOT NULL DEFAULT '': the sync models use plain strings
+		// (a JSON null decodes to ""), so never bind an explicit NULL there.
+		// The exception is updated_at: it is nullable and is written as NULL
+		// when Pluggy sends nothing, never as ''. balance is 0, not NULL, when
+		// Pluggy omits it (the model uses a plain float64).
+		`CREATE TABLE IF NOT EXISTS fixed_income_lots (
+			id TEXT PRIMARY KEY,
+			item_id TEXT NOT NULL DEFAULT '',
+			position_ticker TEXT NOT NULL DEFAULT '',
+			name TEXT NOT NULL DEFAULT '',
+			subtype TEXT NOT NULL DEFAULT '',
+			issuer TEXT NOT NULL DEFAULT '',
+			issue_date TEXT NOT NULL DEFAULT '',
+			due_date TEXT NOT NULL DEFAULT '',
+			grace_period_date TEXT NOT NULL DEFAULT '',
+			amount_original REAL,
+			amount REAL,
+			balance REAL,
+			taxes REAL,
+			taxes2 REAL,
+			rate REAL,
+			rate_type TEXT NOT NULL DEFAULT '',
+			fixed_annual_rate REAL,
+			status TEXT NOT NULL DEFAULT '',
+			updated_at TEXT,
+			synced_at TEXT NOT NULL
+		);`,
 	}
 	for _, stmt := range stmts {
 		if _, err := database.Exec(stmt); err != nil {
