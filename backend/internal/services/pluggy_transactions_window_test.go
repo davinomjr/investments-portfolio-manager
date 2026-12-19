@@ -13,36 +13,27 @@ import (
 	"time"
 )
 
-// Fake data only (documents like 111.111.111-11). These tests exercise the
-// per-account transactions window and write phase against the pluggyTxFake
-// server from the cursor tests, which records the dateFrom of every request.
-// The clock is injected through Service.now and the run stamp is a parameter,
-// exactly as the job wiring in a later PR will use them.
+// Fake data only (documents like 111.111.111-11). The pluggyTxFake server records the dateFrom of every request.
 
 const (
 	txWindowRunAt  = "2026-12-18T12:00:00Z"
 	txWindowRunAt2 = "2026-12-18T12:01:00Z"
-	// An earlier run's stamp: strictly before both run stamps above, so
-	// text comparison against runAt ranks it as stale.
+	// Sorts before both run stamps, so text comparison treats it as stale.
 	txWindowEarlierRunAt = "2026-12-17T12:00:00Z"
 )
 
-// txWindowClock pins Service.now to tm.
 func txWindowClock(svc *Service, tm time.Time) {
 	svc.now = func() time.Time { return tm }
 }
 
-// txWindowRaw builds one otherwise-valid bank transaction JSON for the fake
-// /v2/transactions pages. date is the ISO UTC timestamp Pluggy sends; the
-// mapping layer converts it to a BRT date.
+// date is the UTC timestamp Pluggy sends; the mapping converts it to a BRT date.
 func txWindowRaw(id, date, description, amount, status string) string {
 	return fmt.Sprintf(
 		`{"id":%q,"date":%q,"description":%q,"descriptionRaw":%q,"amount":%s,"currencyCode":"BRL","type":"DEBIT","status":%q}`,
 		id, date, description, description, amount, status)
 }
 
-// txWindowPage renders one fake /v2/transactions page from raw transaction
-// JSON strings and a next cursor (nil ends the cursor).
+// A nil next ends the cursor.
 func txWindowPage(next *string, raws ...string) string {
 	nextJSON := "null"
 	if next != nil {
@@ -62,8 +53,7 @@ func seedTxWindowAccount(t *testing.T, svc *Service, id string, historyCompleteA
 	}
 }
 
-// seedTxWindowTransaction inserts a stored transaction with full control over
-// the columns the window/delete logic reads (account, date, status, synced_at).
+// Sets the date, status and synced_at columns that the window and delete logic read.
 func seedTxWindowTransaction(t *testing.T, svc *Service, id, accountID, date, status, syncedAt string) {
 	t.Helper()
 	_, err := svc.DB.ExecContext(context.Background(), `
@@ -90,8 +80,7 @@ func assertTxWindowTransactionExists(t *testing.T, svc *Service, id string, want
 	}
 }
 
-// txWindowHistoryCompleteAt returns the stored history_complete_at, whether
-// it is non-NULL, and whether the accounts row exists at all.
+// A missing accounts row and a NULL history_complete_at are reported differently.
 func txWindowHistoryCompleteAt(t *testing.T, svc *Service, id string) (value string, valid, exists bool) {
 	t.Helper()
 	var history sql.NullString
@@ -146,10 +135,7 @@ func TestTxWindowNewAccountFetchesFullHistory(t *testing.T) {
 		}
 		assertTxRequests(t, reqs, "acc-1", "")
 		assertTxWindowTransactionExists(t, svc, "tx-new-1", true)
-		// No accounts row exists to hold history_complete_at: the UPDATE
-		// is a no-op. In a real sync the accounts phase upserts the row
-		// before transactions run, so the next run can set it; the
-		// NULL-row subtest below covers the dateFrom flip.
+		// Without an accounts row the UPDATE is a no-op; a real sync's accounts phase creates the row first.
 		if _, _, exists := txWindowHistoryCompleteAt(t, svc, "acc-1"); exists {
 			t.Errorf("accounts row acc-1 exists after a no-row full fetch, want none created")
 		}
@@ -299,18 +285,8 @@ func TestTxWindowOldestPendingLowersDateFrom(t *testing.T) {
 }
 
 func TestTxWindowDeletesStalePendingOnly(t *testing.T) {
-	// Clock 2026-12-18T12:00:00Z ⇒ today_BRT − 60d = 2026-10-19, and the
-	// oldest PENDING of acc-1 sits exactly on it, so dateFrom = 2026-10-19.
-	//
-	// Boundary note: a same-account PENDING dated dateFrom−1 cannot be the
-	// "kept because it is before the window" case — by the oldest-PENDING
-	// rule it would itself become the oldest PENDING and pull dateFrom down
-	// to its own date (see TestTxWindowOldestPendingLowersDateFrom), landing
-	// exactly on the boundary and being deleted like tx-pending-on-boundary.
-	// The before-the-window kept cases below are therefore a POSTED row of
-	// acc-1 and PENDING rows of another account, where the status/account
-	// guards are what keep them; the inclusive date bound itself is proven
-	// by the PENDING row exactly on dateFrom being deleted.
+	// The oldest acc-1 PENDING sits exactly on dateFrom, so the inclusive bound is what deletes it.
+	// An older acc-1 PENDING would move dateFrom back to its own date, so rows kept outside the window are POSTED or other-account.
 	fake := &pluggyTxFake{
 		respond: func(req pluggyTxRequest, n int) (int, string) {
 			return http.StatusOK, txWindowPage(nil,
