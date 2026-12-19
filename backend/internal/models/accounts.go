@@ -2,8 +2,7 @@ package models
 
 // AccountResponse is one synced Pluggy account as GET /accounts returns it.
 // It carries no document, number or owner fields: those are never stored.
-// Nullable amounts are pointers so a NULL column is null and a stored 0
-// stays 0. Date-like fields are null when the stored text is empty.
+// Nullable amounts are pointers so NULL stays null and a stored 0 stays 0.
 type AccountResponse struct {
 	ID                   string   `json:"id"`
 	ItemID               string   `json:"item_id"`

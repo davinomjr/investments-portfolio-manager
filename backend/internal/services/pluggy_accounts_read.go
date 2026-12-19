@@ -9,12 +9,9 @@ import (
 	"investments-portfolio-manager/backend/internal/models"
 )
 
-// ListPluggyAccounts returns the synced Pluggy accounts for GET /accounts.
-// By default only accounts of configured items (PLUGGY_ITEM_IDS) are
-// returned, so accounts of an item that was reconnected (new ids) are not
-// counted twice. includeAll also returns accounts of items that are no
-// longer configured; their Configured flag is false. The result is never
-// nil and is sorted by type, subtype, id.
+// ListPluggyAccounts returns synced accounts for GET /accounts, sorted by type,
+// subtype, id and never nil. By default only configured items count, so a
+// reconnected item (new ids) is not counted twice; includeAll adds the rest.
 func (s *Service) ListPluggyAccounts(ctx context.Context, includeAll bool) ([]models.AccountResponse, error) {
 	configured := make(map[string]bool, len(s.Config.PluggyItemIDs))
 	for _, id := range s.Config.PluggyItemIDs {
@@ -83,8 +80,8 @@ func readNullFloat(v sql.NullFloat64) *float64 {
 	return &v.Float64
 }
 
-// readNullText maps a NULL or empty text column to nil. Date columns store
-// ” for "unknown", which the API reports as null.
+// readNullText maps a NULL or empty text column to nil. Date columns use ""
+// for unknown, which the API reports as null.
 func readNullText(v sql.NullString) *string {
 	if !v.Valid || v.String == "" {
 		return nil

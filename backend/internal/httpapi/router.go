@@ -320,10 +320,9 @@ func (s *Server) handleImportPluggyAccounts(w http.ResponseWriter, r *http.Reque
 	}
 }
 
-// handleAccounts returns the synced Pluggy accounts. Only ?all=1 includes
-// accounts of items no longer configured; any other value means the default.
-// A database error answers 500 with a fixed text and is logged, so the
-// response never carries SQLite text.
+// handleAccounts returns synced Pluggy accounts. Only ?all=1 includes
+// unconfigured items; any other value means the default. A database error
+// answers 500 with fixed text and is logged, so no SQLite text reaches the client.
 func (s *Server) handleAccounts(w http.ResponseWriter, r *http.Request) {
 	includeAll := r.URL.Query().Get("all") == "1"
 	items, err := s.Service.ListPluggyAccounts(r.Context(), includeAll)

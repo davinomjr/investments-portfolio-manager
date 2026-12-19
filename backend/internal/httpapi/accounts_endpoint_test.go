@@ -13,10 +13,10 @@ import (
 	"investments-portfolio-manager/backend/internal/services"
 )
 
-// GET /accounts (PR 15). Fake data only; ids and item ids are invented.
+// GET /accounts. Fake data only; ids and item ids are invented.
 
 // accountSeed is one row of the accounts table. Balance is nil (NULL) or a
-// float64; the date text columns store ” when empty, as the sync does.
+// float64; the date text columns store "" when empty, as the sync does.
 type accountSeed struct {
 	ID, ItemID, Type, Subtype string
 	Balance                   any
