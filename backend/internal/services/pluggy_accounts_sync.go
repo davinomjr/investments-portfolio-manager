@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -16,6 +17,15 @@ import (
 // being followed forever. Accounts per item are few, so 100 pages is far
 // above any real response.
 const maxPluggyAccountsPages = 100
+
+// errPluggyAccountsUpsert marks a failure to write an item's accounts to
+// the database. It is distinct from an /accounts API failure: the API
+// errors carry the endpoint plus status code or a fixed cause text, while
+// this sentinel means every page was fetched but the upsert failed, so a
+// caller can tell the two apart with errors.Is. The underlying driver
+// error is never wrapped or returned: it could carry SQL/driver detail
+// (and, in principle, bound values) that must not reach job details.
+var errPluggyAccountsUpsert = errors.New("accounts upsert failed")
 
 // pluggyAccountPayload is the subset of Pluggy's GET /accounts item the
 // accounts sync stores. Plain strings: a JSON null decodes to "". Numeric
@@ -86,12 +96,14 @@ func digitsOnlyCPF(value string) (string, bool) {
 // the caller owns the clock.
 //
 // Paging follows the response: page 1, 2, ... until page >= totalPages,
-// with a guard of maxPluggyAccountsPages pages. Any failure — request,
-// status, decode, the page guard, or the upsert — returns a nil set and an
-// error carrying the endpoint plus the HTTP status code or a fixed cause
-// text only (never a response body, never a URL/host, never a document):
-// the caller marks this item failed and continues with the others. Nothing
-// is written unless every page was fetched successfully.
+// with a guard of maxPluggyAccountsPages pages. Any failure returns a nil
+// set: the caller marks this item failed and continues with the others,
+// and nothing is written unless every page was fetched successfully. An
+// /accounts failure carries the endpoint plus the HTTP status code or a
+// fixed cause text only (never a response body, never a URL/host, never a
+// document); an upsert failure instead returns errPluggyAccountsUpsert
+// (see its comment), so the caller can tell a DB failure from an API
+// failure with errors.Is.
 func (s *Service) syncPluggyAccountsForItem(ctx context.Context, client *http.Client, apiKey, itemID, runAt string) (map[string]struct{}, error) {
 	accounts := make([]pluggyAccountPayload, 0)
 	for page := 1; ; page++ {
@@ -148,6 +160,11 @@ func (s *Service) syncPluggyAccountsForItem(ctx context.Context, client *http.Cl
 			ownDocuments[digits] = struct{}{}
 		}
 	}
+	// The documents are collected; clear the raw tax numbers now so no
+	// later debug print of these structs can show a CPF.
+	for i := range accounts {
+		accounts[i].TaxNumber = ""
+	}
 
 	if err := s.upsertPluggyAccounts(ctx, itemID, accounts, runAt); err != nil {
 		return nil, err
@@ -165,11 +182,13 @@ func (s *Service) syncPluggyAccountsForItem(ctx context.Context, client *http.Cl
 // defaults to BRL when Pluggy sends none, and numeric columns bind NULL
 // when absent (a bank account's credit fields, a missing balance). Accounts
 // without an id are skipped: they cannot be keyed and would all collide on
-// the empty id.
+// the empty id. This mirrors the id-less lots skip from PR 4
+// (upsertPluggyLots) and is an open owner decision in plan-1a — revisit if
+// the owner decides id-less rows should be handled differently.
 func (s *Service) upsertPluggyAccounts(ctx context.Context, itemID string, accounts []pluggyAccountPayload, runAt string) error {
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("GET /accounts: upsert failed")
+		return errPluggyAccountsUpsert
 	}
 	defer tx.Rollback()
 	for _, account := range accounts {
@@ -223,13 +242,13 @@ func (s *Service) upsertPluggyAccounts(ctx context.Context, itemID string, accou
 			account.UpdatedAt,
 			runAt,
 		); err != nil {
-			// Fixed text only: never the underlying driver error or any
-			// bound value.
-			return fmt.Errorf("GET /accounts: upsert failed")
+			// The sentinel only: never wrap the underlying driver error
+			// or any bound value.
+			return errPluggyAccountsUpsert
 		}
 	}
 	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("GET /accounts: upsert failed")
+		return errPluggyAccountsUpsert
 	}
 	return nil
 }
