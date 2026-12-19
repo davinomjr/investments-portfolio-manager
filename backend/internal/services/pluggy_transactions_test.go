@@ -15,10 +15,8 @@ import (
 	"investments-portfolio-manager/backend/internal/config"
 )
 
-// pluggyTxRequest is what the fake Pluggy transactions server saw on one
-// request: the decoded query parameters the contract cares about, plus
-// whether each optional parameter was present at all (a present-but-empty
-// dateFrom must not be confused with an absent one).
+// pluggyTxRequest is one request the fake server saw. Presence is recorded
+// apart from value, so a present-but-empty dateFrom is not mistaken for none.
 type pluggyTxRequest struct {
 	Path         string
 	APIKey       string
@@ -31,11 +29,8 @@ type pluggyTxRequest struct {
 	Cursor       string
 }
 
-// pluggyTxFake serves GET /v2/transactions for the cursor tests. Every
-// request is recorded before any check, so assertions see exactly what the
-// client sent (path, key, parameters); a wrong path or key then answers
-// with an error status that fails the calling test on its own. respond
-// produces (status, body) per recorded request (n is 1-based).
+// pluggyTxFake records every request before any check, so assertions see what the
+// client sent. respond gives (status, body) per request; n is 1-based.
 type pluggyTxFake struct {
 	mu      sync.Mutex
 	reqs    []pluggyTxRequest
@@ -76,11 +71,8 @@ func (f *pluggyTxFake) serve(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write([]byte(body))
 }
 
-// txCancelOnCloseBody cancels the caller's context when the response body
-// is closed. The reader reads a page to EOF and closes it before following
-// the cursor, so wrapping the body makes a mid-cursor cancellation
-// deterministic: page 1 is fully read, then the context dies before the
-// page-2 request is attempted.
+// txCancelOnCloseBody cancels the caller's context on Close. The cursor reader
+// closes page 1 before requesting page 2, so the cancel lands between pages.
 type txCancelOnCloseBody struct {
 	io.ReadCloser
 	cancel context.CancelFunc
@@ -92,8 +84,6 @@ func (b *txCancelOnCloseBody) Close() error {
 	return err
 }
 
-// txCancelOnCloseTransport wraps every response from base in a
-// txCancelOnCloseBody.
 type txCancelOnCloseTransport struct {
 	base   http.RoundTripper
 	cancel context.CancelFunc
@@ -132,15 +122,12 @@ func newPluggyTxService(t *testing.T, srv *httptest.Server) *Service {
 	})
 }
 
-// pluggyTxNext builds the *string decode target for a page's `next`: a nil
-// argument to pluggyTxPageBody is JSON null, a non-nil one is the string.
 func pluggyTxNext(value string) *string {
 	return &value
 }
 
-// pluggyTxPageBody renders one fake /v2/transactions page: raw results
-// carrying only an id (the cursor reader must not decode them further) and
-// the given next cursor.
+// pluggyTxPageBody renders one page. Results carry only an id, which the cursor
+// reader must not decode further. A nil next renders as JSON null.
 func pluggyTxPageBody(next *string, ids ...string) string {
 	results := make([]string, len(ids))
 	for i, id := range ids {
@@ -156,7 +143,6 @@ func pluggyTxPageBody(next *string, ids ...string) string {
 	return fmt.Sprintf(`{"results":[%s],"next":%s}`, strings.Join(results, ","), nextJSON)
 }
 
-// assertTxIDs decodes each raw result's id and compares the whole sequence.
 func assertTxIDs(t *testing.T, results []json.RawMessage, want ...string) {
 	t.Helper()
 	got := make([]string, len(results))
@@ -179,8 +165,6 @@ func assertTxIDs(t *testing.T, results []json.RawMessage, want ...string) {
 	}
 }
 
-// assertTxRequests checks every recorded request carried the exact path,
-// the API key, the account id and the expected dateFrom presence/value.
 func assertTxRequests(t *testing.T, reqs []pluggyTxRequest, accountID, dateFrom string) {
 	t.Helper()
 	for i, req := range reqs {
@@ -295,7 +279,6 @@ func TestTxCursorReAddsMissingParams(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			fake := &pluggyTxFake{
 				respond: func(req pluggyTxRequest, n int) (int, string) {
-					// Page 2 ends the cursor.
 					if n > 1 {
 						return http.StatusOK, pluggyTxPageBody(nil, "tx-2")
 					}
@@ -549,9 +532,8 @@ func TestTxCursorContextCancelKeepsPages(t *testing.T) {
 	svc := newPluggyTxService(t, srv)
 	host := strings.TrimPrefix(srv.URL, "http://")
 
-	// The context is cancelled when page 1's body is closed (after it was
-	// read to EOF): the page-2 request must fail with the ctx error before
-	// it ever reaches the server.
+	// Cancel fires when page 1's body closes: page 2 must fail with the ctx
+	// error before it reaches the server.
 	base := srv.Client().Transport
 	if base == nil {
 		base = http.DefaultTransport
@@ -731,9 +713,8 @@ func TestTxCursorRepeatDetectionIsNormalised(t *testing.T) {
 				case "":
 					return http.StatusOK, pluggyTxPageBody(pluggyTxNext("?cursor=a"), "tx-1")
 				case "a":
-					// The same cursor, now spelled with the params the
-					// client re-added: after normalisation it is the
-					// suffix already followed for page 2.
+					// Same cursor, spelled with the re-added params: after normalisation it is
+					// the suffix already followed for page 2.
 					return http.StatusOK, pluggyTxPageBody(
 						pluggyTxNext("?cursor=a&accountId=acc-1&dateFrom=2026-11-01"), "tx-2")
 				default:
