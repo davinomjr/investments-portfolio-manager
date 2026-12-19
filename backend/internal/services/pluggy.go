@@ -652,6 +652,12 @@ func (s *Service) runPluggyJob(ctx context.Context, jobID int64) error {
 		return fail(err)
 	}
 	detail := fmt.Sprintf("Imported %d positions from Pluggy (%d skipped)", len(holdings), len(skipped))
+	// A lots write failure must not fail the positions sync: log the error
+	// text only (never response bodies) and note it in the job detail.
+	if err := s.upsertPluggyLots(ctx, investments); err != nil {
+		log.Printf("pluggy lots: %v", err)
+		detail += fmt.Sprintf(", lots not saved (%v)", err)
+	}
 
 	reported := make(map[string]bool, len(holdings))
 	for _, h := range holdings {
