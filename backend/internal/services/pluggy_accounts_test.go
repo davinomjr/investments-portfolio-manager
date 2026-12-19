@@ -15,12 +15,8 @@ import (
 	"investments-portfolio-manager/backend/internal/config"
 )
 
-// accountsItemFake serves a mutable GET /items/{id} response so a test can
-// resync the same item with different payloads or failures. It asserts the
-// exact request path for its item id: the decoded path must be
-// "/items/"+itemID and the escaped path must be
-// "/items/"+url.PathEscape(itemID), so a request that forgot to escape an
-// id like "item/with space" (extra path segments) is rejected.
+// accountsItemFake serves a mutable GET /items/{id} response so a test can resync with new payloads or failures.
+// It rejects any path other than "/items/"+url.PathEscape(itemID), so an unescaped id like "item/with space" fails.
 type accountsItemFake struct {
 	mu     sync.Mutex
 	itemID string
@@ -207,7 +203,6 @@ func TestAccountsItemHealthUpsertsRow(t *testing.T) {
 		t.Errorf("stored row=%+v, want %+v", row, want)
 	}
 
-	// A second check of the same item updates the row in place.
 	fake.set(http.StatusOK, `{"id":"item-1","status":"UPDATING","executionStatus":"RUNNING","lastUpdatedAt":"2026-12-03T11:00:00Z","consentExpiresAt":"2027-06-01T00:00:00Z","nextAutoSyncAt":null,"connector":{"name":"Other Fake Connector"}}`)
 	health, err = svc.checkPluggyItemHealth(ctx, client, "k", "item-1")
 	if err != nil {
@@ -333,7 +328,6 @@ func TestAccountsItemHealthRequestFailureRecorded(t *testing.T) {
 		t.Errorf("HealthError %q leaks the response body", health.HealthError)
 	}
 
-	// The failure is recorded even though the request produced no payload.
 	row := loadStoredPluggyItem(t, svc, "item-1")
 	if row.Status != "" {
 		t.Errorf("stored status=%q, want empty for a failed request", row.Status)
@@ -350,10 +344,8 @@ func TestAccountsItemHealthRequestFailureRecorded(t *testing.T) {
 	checkCheckedAt(t, row.CheckedAt)
 }
 
-// A cancelled context makes the request fail, but the failure must still be
-// recorded: the save uses a context without cancellation, and the cause
-// reported is the real request cause (the ctx.Err() text), not a DB upsert
-// error.
+// A cancelled context fails the request, but the failure is still recorded: the save uses an uncancelled context.
+// The reported cause is the ctx.Err() text, not a DB upsert error.
 func TestAccountsItemHealthContextCancelStillRecorded(t *testing.T) {
 	fake, srv := newAccountsItemFake(t, "item-1")
 	fake.set(http.StatusOK, accountsItemJSON("UPDATED", "SUCCESS"))
@@ -390,7 +382,6 @@ func TestAccountsItemHealthTransportFailureRecorded(t *testing.T) {
 	ctx := context.Background()
 	host := strings.TrimPrefix(srv.URL, "http://")
 
-	// Closed server: every request is a transport failure.
 	srv.Close()
 	health, err := svc.checkPluggyItemHealth(ctx, srv.Client(), "k", "item-1")
 	if err != nil {
@@ -461,8 +452,6 @@ func TestAccountsItemHealthInvalidJSONRecorded(t *testing.T) {
 	checkCheckedAt(t, row.CheckedAt)
 }
 
-// Status codes are capped at 64 characters with only [A-Za-z0-9_] kept
-// (all else becomes '_') before they reach health_error or the columns.
 func TestAccountsItemHealthCapsLongOddStatus(t *testing.T) {
 	fake, srv := newAccountsItemFake(t, "item-1")
 	rawStatus := "BAD-STATUS! " + strings.Repeat("y", 100)
@@ -508,9 +497,7 @@ func TestAccountsItemHealthCapsLongOddStatus(t *testing.T) {
 	checkCheckedAt(t, row.CheckedAt)
 }
 
-// An item id that needs URL escaping must reach the server escaped (the
-// fake rejects any other path), be stored under the raw id, and appear
-// escaped in the endpoint carried by HealthError.
+// An id needing escaping must reach the server escaped, be stored raw, and appear escaped in HealthError.
 func TestAccountsItemHealthEscapedItemID(t *testing.T) {
 	const itemID = "item/with space"
 	fake, srv := newAccountsItemFake(t, itemID)
@@ -540,8 +527,6 @@ func TestAccountsItemHealthEscapedItemID(t *testing.T) {
 	checkCheckedAt(t, row.CheckedAt)
 }
 
-// A DB failure to record the check is an error distinct from "unhealthy":
-// the caller must be able to tell the two apart.
 func TestAccountsItemHealthUpsertFailureIsDistinct(t *testing.T) {
 	fake, srv := newAccountsItemFake(t, "item-1")
 	fake.set(http.StatusOK, accountsItemJSON("UPDATED", "SUCCESS"))
@@ -563,9 +548,8 @@ func TestAccountsItemHealthUpsertFailureIsDistinct(t *testing.T) {
 	}
 }
 
-// A request that cannot even be built is the one request-side failure
-// returned as a Go error, and that error must carry only the endpoint
-// label -- never the base URL (host) it was built from.
+// An unbuildable request is the one request failure returned as an error. It must carry only the endpoint,
+// never the base URL host.
 func TestAccountsItemHealthBuildRequestErrorHasNoBaseURL(t *testing.T) {
 	svc := newTestServiceWithConfig(t, config.Config{
 		DefaultUserID:      1,
