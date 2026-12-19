@@ -56,6 +56,10 @@ type Service struct {
 	tdRefreshing bool
 
 	snapshotMu sync.Mutex
+
+	// accountsJobMu makes the check for a running pluggy_accounts job and
+	// its creation one step (ImportPluggyAccounts).
+	accountsJobMu sync.Mutex
 }
 
 func New(db *sql.DB, cfg config.Config) *Service {
