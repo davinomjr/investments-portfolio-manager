@@ -11,49 +11,31 @@ import (
 	"time"
 )
 
-// errPluggyTransactionsUpsert marks a failure to write Pluggy transactions
-// to the database. It mirrors errPluggyAccountsUpsert: the underlying
-// driver error is never wrapped or returned, because it could carry
-// SQL/driver detail (and, in principle, bound values) that must not reach
-// job details. Callers can tell a DB failure apart from a decode failure
-// with errors.Is.
+// errPluggyTransactionsUpsert is a DB write failure. The driver error is never
+// wrapped: it could carry bound values, which must not reach job details. Use
+// errors.Is to tell it apart from a decode failure.
 var errPluggyTransactionsUpsert = errors.New("transactions upsert failed")
 
-// errPluggyTransactionInvalid is the only error text a bad transaction
-// record produces. A record can carry personal data (descriptions, and
-// documents in paymentData), so decode and date errors are reported with
-// this fixed text only: never the raw JSON, never a field value, never
-// the underlying encoding/json or time error.
+// errPluggyTransactionInvalid is the only text a bad record produces. A record
+// carries personal data (descriptions, paymentData documents), so the message
+// never includes raw JSON, a field value, or an encoding/json or time error.
 var errPluggyTransactionInvalid = errors.New("pluggy transaction invalid")
 
-// pluggyExecer is the smallest database surface the transactions upsert
-// needs. Both *sql.DB and *sql.Tx satisfy it, so a caller can run the
-// upsert either directly or inside its own transaction (PR 10 runs it
-// inside the per-account transaction, together with the PENDING delete
-// and history_complete_at). The upsert never begins or commits a
-// transaction itself.
+// pluggyExecer is what the upsert needs: *sql.DB or *sql.Tx. The upsert never
+// begins or commits a transaction. Callers keep it in the per-account transaction
+// with the PENDING delete and history_complete_at.
 type pluggyExecer interface {
 	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
 }
 
-// pluggyTransactionRow is one mapped Pluggy transaction, ready to bind to
-// the transactions table. Amount, type and status are stored exactly as
-// Pluggy sent them (bank DEBIT is negative and card DEBIT is positive:
-// the sign is never flipped). Date and PurchaseDate are BRT calendar
-// days (YYYY-MM-DD); BillPostDate and BillForecastMonth are stored as
-// sent. Description and DescriptionRaw are already CPF-masked.
-//
-// There is deliberately no payer/receiver document field: counterparty
-// documents exist only as local strings inside mapPluggyTransaction
-// while classifyOwnTransfer runs. They are never stored, logged or put
-// in an error, and no column holds them.
-//
-// ownTransferKnown is false exactly when classifyOwnTransfer returned
-// ownTransferUnknown (the own set was empty). In that case OwnTransfer
-// is 0 and an upsert must leave an existing row's own_transfer untouched
-// (a new row still gets 0). When ownTransferKnown is true, OwnTransfer
-// is the classified 0/1 and an upsert always writes it.
+// pluggyTransactionRow is one mapped transaction, ready to bind. Amount, type and
+// status are stored as Pluggy sent them: bank DEBIT is negative, card DEBIT is
+// positive, and the sign is never flipped. Date and PurchaseDate are BRT days.
+// There is no payer or receiver document field: documents exist only as locals
+// in mapPluggyTransaction and are never stored, logged or put in an error.
 type pluggyTransactionRow struct {
+	// ownTransferKnown is false when the own set was empty: the upsert then keeps
+	// the stored own_transfer, and a new row still gets 0.
 	ID                    string
 	AccountID             string
 	Date                  string
@@ -81,24 +63,13 @@ type pluggyTransactionRow struct {
 	ownTransferKnown      bool
 }
 
-// pluggyFlexString decodes a JSON string or a JSON number into a string.
-// Pluggy sends some identifier fields (categoryId, billId, payeeMCC) as
-// strings, but a numeric spelling of the same value must not fail the
-// whole record; anything else (bool, object, array) is a decode error,
-// reported by the caller as errPluggyTransactionInvalid. A JSON null
-// decodes to "". Surrounding spaces are trimmed from decoded string
-// values. A numeric literal whose value is an integer is normalised to
-// that integer's decimal form ("5411.0" becomes "5411"), but only when
-// the literal has no exponent and at most 18 digits in total; a numeric
-// literal with a fractional part is kept exactly as written ("5411.50"
-// stays "5411.50"), and so is any literal with an exponent or with more
-// than 18 digits — exponents are never expanded, so "1e999999" stays
-// "1e999999". Within that bound big.Rat is used for the numeric check
-// so the normalisation is exact, never through a float64.
+// pluggyFlexString decodes a JSON string or number into a string. null gives "".
+// Bool, object and array are decode errors; strings are space-trimmed.
+// An integral number with no exponent and at most 18 digits becomes its integer
+// ("5411.0" -> "5411"). Other numeric literals stay exactly as written, and
+// nothing goes through float64.
 type pluggyFlexString string
 
-// pluggyFlexStringMaxDigits bounds numeric normalisation (see above):
-// only literals with at most this many digits in total are normalised.
 const pluggyFlexStringMaxDigits = 18
 
 func (s *pluggyFlexString) UnmarshalJSON(data []byte) error {
@@ -116,9 +87,7 @@ func (s *pluggyFlexString) UnmarshalJSON(data []byte) error {
 		return errPluggyTransactionInvalid
 	}
 	if c := trimmed[0]; (c >= '0' && c <= '9') || c == '-' {
-		// Validate the literal syntax without evaluating its magnitude:
-		// json.Number keeps the literal text, so a huge exponent is
-		// never expanded into a giant integer.
+		// Check syntax only: json.Number keeps the text, so 1e999999 is never expanded.
 		var number json.Number
 		if err := json.Unmarshal(data, &number); err != nil {
 			return errPluggyTransactionInvalid
@@ -151,23 +120,13 @@ func (s *pluggyFlexString) UnmarshalJSON(data []byte) error {
 	return errPluggyTransactionInvalid
 }
 
-// pluggyFlexIntMax bounds installment counts: an installment number or
-// total outside 0..9999 is not a plausible Pluggy value, so it is a
-// decode error rather than a stored number.
+// Installment numbers and totals above this are decode errors, not stored values.
 const pluggyFlexIntMax = 9999
 
-// pluggyFlexInt decodes a JSON integer (or an integral JSON number, or a
-// decimal string) into an int, accepting only values in
-// 0..pluggyFlexIntMax. Installment counts are integers in Pluggy's
-// payload; the leniency only covers equivalent spellings of the same
-// integer. Anything else is a decode error
-// (errPluggyTransactionInvalid): negative values, a leading '+' in a
-// string spelling ("+3"), values above pluggyFlexIntMax, non-integral
-// numbers, and magnitudes that overflow int64 or would saturate a
-// float64. The numeric branch checks the exact rational value with
-// big.Rat instead of converting through a float64 or an int, so an
-// out-of-range or saturated literal is rejected, never wrapped or
-// clamped into range.
+// pluggyFlexInt decodes a JSON integer, integral number or decimal string in
+// 0..pluggyFlexIntMax. Negatives, a leading '+', non-integral values and overflow
+// are decode errors. The range check uses the exact big.Rat value, never float64,
+// so a saturated literal is rejected instead of clamped.
 type pluggyFlexInt int
 
 func (n *pluggyFlexInt) UnmarshalJSON(data []byte) error {
@@ -185,8 +144,7 @@ func (n *pluggyFlexInt) UnmarshalJSON(data []byte) error {
 		if text == "" {
 			return errPluggyTransactionInvalid
 		}
-		// Digits only: no sign (so "+3" and "-1" are rejected), no
-		// decimal point, no exponent.
+		// Digits only: "+3", "-1", decimal points and exponents are rejected.
 		for i := 0; i < len(text); i++ {
 			if text[i] < '0' || text[i] > '9' {
 				return errPluggyTransactionInvalid
@@ -211,8 +169,7 @@ func (n *pluggyFlexInt) UnmarshalJSON(data []byte) error {
 	} else if errors.Is(err, strconv.ErrRange) {
 		return errPluggyTransactionInvalid
 	}
-	// Integral float spellings ("3.0", "1e2"): accept only an exact
-	// integer inside the range, checked on the rational value.
+	// Integral spellings ("3.0", "1e2") pass only if the exact rational is in range.
 	value, ok := new(big.Rat).SetString(trimmed)
 	if !ok || !value.IsInt() {
 		return errPluggyTransactionInvalid
@@ -240,9 +197,8 @@ func nullableInt(value *int) any {
 	return *value
 }
 
-// pluggyTxDocumentNumber is the {type, value} pair Pluggy sends inside
-// paymentData.payer/receiver. It is decoded only so the value can be
-// classified in memory by classifyOwnTransfer; it is never stored.
+// The {type, value} document in paymentData.payer/receiver. It is decoded only for
+// classifyOwnTransfer and is never stored.
 type pluggyTxDocumentNumber struct {
 	Type  string `json:"type"`
 	Value string `json:"value"`
@@ -258,10 +214,8 @@ type pluggyTxPaymentData struct {
 	Receiver      *pluggyTxPaymentParty `json:"receiver"`
 }
 
-// pluggyTxCreditCardMetadata is the subset of a card transaction's
-// creditCardMetadata the sync stores. PurchaseDate is an ISO UTC
-// timestamp (converted to BRT while mapping); BillPostDate (YYYY-MM-DD)
-// and BillForecastDate (YYYY-MM) are stored as sent.
+// Subset of creditCardMetadata that is stored. PurchaseDate is ISO UTC and is
+// converted to BRT while mapping; the bill dates are stored as sent.
 type pluggyTxCreditCardMetadata struct {
 	PurchaseDate      string           `json:"purchaseDate"`
 	BillPostDate      string           `json:"billPostDate"`
@@ -272,12 +226,9 @@ type pluggyTxCreditCardMetadata struct {
 	BillID            pluggyFlexString `json:"billId"`
 }
 
-// pluggyTransactionPayload is the subset of Pluggy's transaction object
-// the mapping stores. Plain strings: a JSON null decodes to "". Amount
-// is a pointer so an absent or null amount (the column is NOT NULL) can
-// be rejected instead of silently storing 0; a non-numeric amount fails
-// the decode. The payload's own accountId is intentionally not decoded:
-// the accountID argument to mapPluggyTransaction is authoritative.
+// Subset of Pluggy's transaction object that is stored. Strings are plain: null is "".
+// Amount is a pointer, so an absent or null amount (NOT NULL column) is rejected,
+// not stored as 0. The payload accountId is ignored; accountID is authoritative.
 type pluggyTransactionPayload struct {
 	ID                      string                      `json:"id"`
 	Date                    string                      `json:"date"`
@@ -296,20 +247,16 @@ type pluggyTransactionPayload struct {
 	UpdatedAt               string                      `json:"updatedAt"`
 }
 
-// pluggyTxDateBRT converts an ISO UTC timestamp to the BRT calendar day
-// (YYYY-MM-DD) it falls on, using snapshotLocation (a fixed UTC-3 zone).
-// Pluggy sends date-only rows as T03:00:00.000Z, which is BRT midnight
-// and therefore the same calendar day; 02:59:59Z is still the previous
-// BRT day. Fractional seconds are accepted with or without. The second
-// result is false when value cannot be parsed; the caller reports that
-// with the fixed errPluggyTransactionInvalid text and never the value.
+// pluggyTxDateBRT returns the BRT calendar day (YYYY-MM-DD) of an ISO UTC value,
+// using the fixed UTC-3 snapshotLocation. T03:00:00Z is BRT midnight (same day);
+// 02:59:59Z is still the previous day. The bool is false on a parse failure, and
+// the caller reports the fixed error text, never the value.
 func pluggyTxDateBRT(value string) (string, bool) {
 	trimmed := strings.TrimSpace(value)
 	if trimmed == "" {
 		return "", false
 	}
-	// RFC3339Nano also parses timestamps without fractional seconds, so
-	// it is the only layout needed here.
+	// RFC3339Nano also accepts timestamps without fractional seconds.
 	parsed, err := time.Parse(time.RFC3339Nano, trimmed)
 	if err != nil {
 		return "", false
@@ -317,32 +264,11 @@ func pluggyTxDateBRT(value string) (string, bool) {
 	return parsed.In(snapshotLocation).Format("2006-01-02"), true
 }
 
-// mapPluggyTransaction decodes one raw Pluggy transaction and maps it to
-// a pluggyTransactionRow for accountID (the payload's own accountId is
-// ignored). own is the set of the owner's document numbers (digits only)
-// used solely to classify own_transfer in memory; runAt is the run stamp
-// (UTC RFC3339, whole seconds) stored as synced_at — the caller owns the
-// clock.
-//
-// ok is false, with a nil error, when the transaction has no id: such
-// records are skipped and counted by the caller (owner decision D6) and
-// never stored under the empty id. The id is checked before any other
-// field is validated, so an id-less record is skipped even if its other
-// fields are unusable.
-//
-// Any other problem — malformed JSON, a missing or non-numeric amount
-// (the column is NOT NULL), an unparsable date or purchase_date —
-// returns ok=false and errPluggyTransactionInvalid, a fixed-text error
-// that never contains the raw JSON or any field value: a description can
-// carry a CPF and paymentData carries documents.
-//
-// Descriptions are CPF-masked (see maskCPFLikeDigits) before storing;
-// the original text is not kept anywhere. Amount, amountInAccountCurrency,
-// type and status are stored as sent, with no sign flipping. Currency
-// defaults to BRL when empty; every other text column stores an empty
-// string for a JSON null; amount_account_currency and the installment
-// counts bind NULL when absent; updated_at binds NULL when empty (see
-// the upsert).
+// mapPluggyTransaction decodes one raw transaction into a row for accountID; the
+// payload accountId is ignored, and own (digits only) only classifies own_transfer.
+// ok=false with a nil error means no id: skipped, never stored under "". The id is
+// checked first, so such a record is skipped even when its other fields are bad.
+// Other failures return errPluggyTransactionInvalid, never raw JSON or a field value.
 func mapPluggyTransaction(raw json.RawMessage, accountID string, own map[string]struct{}, runAt string) (row pluggyTransactionRow, ok bool, err error) {
 	var idOnly struct {
 		ID string `json:"id"`
@@ -390,9 +316,8 @@ func mapPluggyTransaction(raw json.RawMessage, accountID string, own map[string]
 		totalInstallments = pluggyFlexIntPtr(meta.TotalInstallments)
 	}
 
-	// Counterparty documents are read into local variables only. They go
-	// to classifyOwnTransfer and nowhere else: not into the row, not into
-	// any error (all errors above and below are fixed text).
+	// Counterparty documents stay in these locals: they go only to classifyOwnTransfer,
+	// never to the row or to an error.
 	payerDoc := ""
 	receiverDoc := ""
 	paymentMethod := ""
@@ -412,10 +337,8 @@ func mapPluggyTransaction(raw json.RawMessage, accountID string, own map[string]
 	case ownTransferOwn:
 		ownTransfer = 1
 	case ownTransferUnknown:
-		// Empty own set: the stored value must be left untouched. The
-		// row carries ownTransferKnown=false so the upsert omits
-		// own_transfer from its ON CONFLICT clause; a new row still
-		// inserts with the 0 bound here.
+		// Empty own set: ownTransferKnown=false drops own_transfer from ON CONFLICT,
+		// so the stored value stays. A new row still inserts the 0 bound here.
 		ownKnown = false
 	}
 
@@ -448,16 +371,10 @@ func mapPluggyTransaction(raw json.RawMessage, accountID string, own map[string]
 	}, true, nil
 }
 
-// pluggyTransactionInsertColumns lists every transactions column the
-// upsert binds, in insertArgs order. pluggyTransactionUpdateAssignments
-// lists every assignment of the ON CONFLICT clause, in the same column
-// order. Both upsert statements are built from these two lists by
-// buildPluggyTransactionUpsertSQL, so they cannot drift apart: the only
-// difference between the variants is own_transfer. The known variant
-// always writes own_transfer; the keep-own variant omits its assignment,
-// so an existing row keeps its stored own_transfer while a new row still
-// inserts the bound value (0) for it. The keep-own variant is used
-// exactly when the own set was empty.
+// pluggyTransactionInsertColumns and pluggyTransactionUpdateAssignments list the upsert
+// columns in insertArgs order; buildPluggyTransactionUpsertSQL builds both statements
+// from them. The variants differ only in own_transfer: the keep-own statement omits it
+// and is used exactly when the own set was empty.
 var pluggyTransactionInsertColumns = []string{
 	"id", "account_id", "date", "purchase_date", "bill_post_date",
 	"bill_forecast_month", "description", "description_raw", "amount",
@@ -510,10 +427,9 @@ func buildPluggyTransactionUpsertSQL(includeOwnTransfer bool) string {
 var pluggyTransactionUpsertKnownSQL = buildPluggyTransactionUpsertSQL(true)
 var pluggyTransactionUpsertKeepOwnSQL = buildPluggyTransactionUpsertSQL(false)
 
-// insertArgs binds one row in the column order of the upsert statements.
-// Text columns bind plain strings (an empty string for absent/null,
-// never an explicit NULL), except updated_at, which binds NULL when
-// empty. Nullable numerics bind NULL when Pluggy sent none.
+// insertArgs binds one row in the column order of the upsert statements. Text columns
+// bind "" for absent or null, never NULL; updated_at is the exception and binds NULL
+// when empty. Nullable numerics bind NULL when Pluggy sent none.
 func (r pluggyTransactionRow) insertArgs() []any {
 	return []any{
 		r.ID,
@@ -543,25 +459,12 @@ func (r pluggyTransactionRow) insertArgs() []any {
 	}
 }
 
-// upsertPluggyTransactions maps every raw transaction for accountID and
-// upserts the mapped rows through ex, returning how many records were
-// skipped for having no id. It begins and commits no transaction: ex may
-// be a *sql.DB or a caller-owned *sql.Tx (see pluggyExecer), and the
-// caller owns the surrounding commit/rollback.
-//
-// All records are mapped before anything is written, so a decode failure
-// writes nothing. The returned count is the id-less records seen up to
-// the failure on a decode error, and the total id-less count once
-// mapping succeeded. A decode failure returns errPluggyTransactionInvalid
-// (fixed text, see mapPluggyTransaction); a database failure returns
-// errPluggyTransactionsUpsert (fixed text, driver error never wrapped).
-//
-// The upsert is INSERT ... ON CONFLICT(id) DO UPDATE over every mapped
-// column (account_id included), so re-running it leaves the row count
-// unchanged. Nothing is ever deleted here. When the own set is empty the
-// classifier returns unknown for every record and the KeepOwn statement
-// leaves any stored own_transfer untouched (new rows get 0).
+// upsertPluggyTransactions maps every raw transaction for accountID, then upserts the
+// rows through ex (a *sql.DB or caller-owned *sql.Tx, see pluggyExecer). It begins and
+// commits nothing and deletes nothing: the caller owns the transaction.
 func upsertPluggyTransactions(ctx context.Context, ex pluggyExecer, accountID string, raws []json.RawMessage, own map[string]struct{}, runAt string) (skippedNoID int, err error) {
+	// Everything is mapped before any write, so a decode failure writes nothing.
+	// On a decode error the count covers records seen so far; otherwise the total.
 	rows := make([]pluggyTransactionRow, 0, len(raws))
 	for _, raw := range raws {
 		row, ok, mapErr := mapPluggyTransaction(raw, accountID, own, runAt)
@@ -580,54 +483,26 @@ func upsertPluggyTransactions(ctx context.Context, ex pluggyExecer, accountID st
 			query = pluggyTransactionUpsertKeepOwnSQL
 		}
 		if _, err := ex.ExecContext(ctx, query, row.insertArgs()...); err != nil {
-			// The sentinel only: never wrap the underlying driver
-			// error or any bound value.
+			// Return the sentinel only: never wrap the driver error or a bound value.
 			return skippedNoID, errPluggyTransactionsUpsert
 		}
 	}
 	return skippedNoID, nil
 }
 
-// maskCPFLikeDigits replaces every CPF-like digit sequence in s with a
-// mask, for storing Pluggy descriptions that can carry a CPF in PIX text
-// (owner decision D5). A match is 11 digits in groups of 3-3-3-2 where
-// each gap between groups is empty or exactly one of '.', '-' or ' '
-// (a single space), and no digit sits directly before or after the
-// match. A match that had any separator becomes "***.***.***-**"; a bare
-// 11-digit run (an unformatted CPF, or an 11-digit phone number: an
-// accepted false positive) becomes "***********".
-//
-// Everything else is preserved byte for byte: partly masked values such
-// as "***.123.456-**" contain no match (their digit groups are the wrong
-// size), formatted or bare 14-digit CNPJs and digit runs of 10 or 12+
-// digits never match (a digit before or after disqualifies the run), and
-// a boleto line presented as one long digit run never matches for the
-// same reason. The separator between two matches is never consumed —
-// only gaps inside a match are — so two CPFs separated by a single
-// character (space, ',', ';', '/', ...) are both masked.
-//
-// What is NOT masked, besides the cases above: a gap spelled with a
-// non-breaking space or a tab instead of an ASCII space, '.' or '-';
-// digits that are not ASCII digits (full-width digits, Arabic-Indic
-// digits, and so on); partly masked values such as "***.123.456-**" or
-// "111.111.111-**"; and any 11-digit sequence with a digit directly
-// before or after it. What IS masked, even when embedded in other
-// digits-and-separators text: any sequence satisfying the grammar above
-// at a non-digit boundary, letters included — for example
-// "9.111.111.111-11" becomes "9.***.***.***-**" (the leading "9." stays)
-// and "a111.111.111-11b" becomes "a***.***.***-**b". Callers (in
-// particular the PR 13 privacy test) must not assume coverage beyond
-// this grammar.
-//
-// The scan is byte-wise, which is safe here: digits and separators are
-// ASCII, and every other byte (including UTF-8 continuation bytes) is
-// copied unchanged. A hand scanner is used instead of a regexp because
-// RE2 has no lookaround for the no-digit-before/after rule, and because
-// a failed attempt advances one byte: a run like "9111.111.111-11" is
-// rejected at its first digit and then cannot restart mid-run (the
-// preceding-byte check), so it stays intact. Masking is idempotent: a
-// masked value contains no 11-digit sequence at all.
+// maskCPFLikeDigits replaces every CPF-like run in s with a mask. A match is 11 digits
+// in 3-3-3-2 groups, each gap empty or one of '.', '-', ' ', with no digit directly
+// before or after. Any separator gives "***.***.***-**"; a bare 11-digit run (an
+// accepted false positive, such as an 11-digit phone) gives "***********".
 func maskCPFLikeDigits(s string) string {
+	// Not masked: NBSP or tab gaps, non-ASCII digits, partly masked values such as
+	// "***.123.456-**", CNPJs, and any run with a digit directly before or after.
+	// Masked even inside letters: "a111.111.111-11b" becomes "a***.***.***-**b".
+	// Callers must not assume coverage beyond this grammar.
+
+	// Two CPFs separated by one character ("111.111.111-11,222.222.222-22") are both
+	// masked: the separator is never consumed. Bytes are scanned directly; non-ASCII
+	// bytes copy through unchanged.
 	var b strings.Builder
 	b.Grow(len(s))
 	for i := 0; i < len(s); {
@@ -656,13 +531,10 @@ func isCPFLikeSeparator(c byte) bool {
 	return c == '.' || c == '-' || c == ' '
 }
 
-// matchCPFLikeAt reports whether a CPF-like sequence starts at s[start]
-// (s[start] must be a digit), returning the offset just past it and
-// whether any group gap carried a separator. The parse is deterministic:
-// after each 3-digit group (2 for the last) the next byte is either a
-// digit (empty gap), one allowed separator (consumed as the gap), or
-// anything else, which makes the next group fail. A digit directly after
-// the final group rejects the match, so 12+ digit runs never match.
+// matchCPFLikeAt reports whether a CPF-like run starts at s[start] (a digit), returning
+// the offset past it and whether any gap had a separator. After each group the next
+// byte is a digit (empty gap), one allowed separator, or anything else, which fails the
+// match. A digit right after the last group also fails it, so 12+ digit runs never match.
 func matchCPFLikeAt(s string, start int) (end int, hasSeparator bool, ok bool) {
 	pos := start
 	groups := [...]int{3, 3, 3, 2}

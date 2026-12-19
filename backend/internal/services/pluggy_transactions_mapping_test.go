@@ -263,10 +263,8 @@ func TestTxMappingUpsertIsIdempotent(t *testing.T) {
 		t.Fatalf("rows=%d after first run, want 2", got)
 	}
 
-	// Second run: tx-1 changed amount and description; the accountID
-	// argument differs and must win over both the payload and the
-	// previously stored account_id. Run it inside a caller-owned
-	// transaction to prove the pluggyExecer path a *sql.Tx takes.
+	// Second run: tx-1 changes amount and description. The accountID argument must win
+	// over the payload and the stored account_id. It runs in a *sql.Tx, the pluggyExecer path.
 	second := []json.RawMessage{
 		json.RawMessage(`{"id":"tx-1","accountId":"acc-from-payload-2","date":"2026-12-01T03:00:00.000Z","description":"second version","amount":-99.5,"type":"DEBIT","status":"POSTED"}`),
 		json.RawMessage(`{"id":"tx-2","date":"2026-12-01T03:00:00.000Z","description":"stable","amount":20,"type":"CREDIT","status":"POSTED"}`),
@@ -299,11 +297,8 @@ func TestTxMappingUpsertIsIdempotent(t *testing.T) {
 	}
 }
 
-// Re-upserting an existing id must rewrite every updatable column, in
-// both SQL variants. The second version below differs from the first in
-// every stored column; the known-set variant also rewrites own_transfer
-// (1 -> 0, third-party CREDIT payer), while the empty-set variant must
-// leave the stored own_transfer (1) untouched.
+// Re-upserting an id rewrites every updatable column in both SQL variants. The known-set
+// variant also rewrites own_transfer (1 -> 0); the empty-set variant keeps the stored 1.
 func TestTxMappingUpsertUpdatesEveryColumn(t *testing.T) {
 	const firstRunAt = "2026-12-18T12:00:00Z"
 	const secondRunAt = "2026-12-19T12:00:00Z"
@@ -444,9 +439,8 @@ func TestTxMappingRepeatedIDInOneBatchLastWins(t *testing.T) {
 	_ = loadStoredTransaction(t, svc, "tx-other")
 }
 
-// With a known own set, a re-upsert rewrites own_transfer in both
-// directions: stored 1 with third-party documents becomes 0, and stored
-// 0 with an own counterparty becomes 1.
+// With a known own set, a re-upsert rewrites own_transfer both ways: stored 1 with
+// third-party documents becomes 0, and stored 0 with an own counterparty becomes 1.
 func TestTxMappingOwnTransferUpdatesWithKnownSet(t *testing.T) {
 	svc := newTestService(t)
 	ctx := context.Background()
@@ -747,9 +741,8 @@ func TestTxMappingErrorsHaveNoRawData(t *testing.T) {
 	})
 }
 
-// pluggyFlexInt accepts only 0..9999, however the integer is spelled.
-// Negatives, a leading plus in a string, out-of-range values and
-// saturated magnitudes are the fixed-text decode error.
+// Only 0..9999 is accepted however the integer is spelled. Negatives, a leading plus,
+// out-of-range and saturated values all get the fixed-text decode error.
 func TestTxMappingFlexIntRangeAndSpellings(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -813,9 +806,8 @@ func TestTxMappingFlexIntRangeAndSpellings(t *testing.T) {
 	}
 }
 
-// pluggyFlexString trims surrounding spaces of string values and
-// normalises integer numeric literals ("5411.0" -> "5411"), while
-// non-integer numeric literals stay exactly as written.
+// Strings are space-trimmed and integral numerics normalised; non-integer numerics
+// ("5411.50") stay exactly as written.
 func TestTxMappingFlexStringTrimAndNormalise(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -859,9 +851,8 @@ func TestTxMappingFlexStringTrimAndNormalise(t *testing.T) {
 	}
 }
 
-// A huge exponent must be kept exactly as written and handled fast:
-// expanding 1e999999 into an integer would take orders of magnitude
-// longer (and megabytes more) than the 50ms bound asserted here.
+// 1e999999 must stay as written: expanding it would take far longer than the 50ms
+// bound asserted below.
 func TestTxMappingFlexStringHugeExponentKeptFast(t *testing.T) {
 	raw := json.RawMessage(`{"id":"tx-flex-huge","date":"2026-12-01T03:00:00.000Z","description":"Fake flex","amount":-10,"type":"DEBIT","status":"POSTED","creditCardMetadata":{"payeeMCC":1e999999}}`)
 	started := time.Now()
@@ -954,15 +945,10 @@ func TestTxMaskCPFLikeDescriptions(t *testing.T) {
 	}
 }
 
-// TestTxMaskCPFLikeAllGapCombinations deterministically covers every
-// gap combination the mask grammar allows: all 64 choices of gap
-// separator ("", ".", "-" or " ") at the 3 group positions, x fixed
-// 11-digit sets, x wrapping texts (none, a prefix, a suffix, and
-// digits-free unicode on both sides). A sequence with any separator
-// must become "***.***.***-**"; one with none must become 11 stars;
-// the wrapping text must be preserved exactly; and masking must be
-// idempotent. Unlike the fuzz test below, this coverage does not depend
-// on any generator.
+// Deterministically covers every gap combination the mask grammar allows: 64 separator
+// choices at 3 group positions, over fixed 11-digit sets and wrapping texts (none, a
+// prefix, a suffix, digit-free unicode on both sides). Unlike the fuzz test,
+// this needs no generator.
 func TestTxMaskCPFLikeAllGapCombinations(t *testing.T) {
 	gapChoices := []string{"", ".", "-", " "}
 	gapNames := map[string]string{"": "empty", ".": "dot", "-": "dash", " ": "space"}
@@ -1024,16 +1010,10 @@ func TestTxMaskCPFLikeAllGapCombinations(t *testing.T) {
 	}
 }
 
-// maskCPFLikeDigits must be idempotent for every input: masking its own
-// output never changes anything, which is also the statement that no
-// CPF-like sequence survives in the output. Beyond the idempotence-only
-// oracle, every fuzz input also deterministically derives a generated
-// CPF-like sequence (11 digits in 3-3-3-2 groups with a random separator
-// choice from {"", ".", "-", " "} per gap) wrapped in random non-digit
-// prefix/suffix text, checked against an independent reference built
-// here in the test: the output must equal prefix+expected-mask+suffix,
-// contain neither the generated sequence nor its bare digits, and keep
-// the prefix and suffix unchanged.
+// maskCPFLikeDigits is idempotent for every input, so no CPF-like run survives in the
+// output. Each input also derives a generated run (3-3-3-2 digits, random gap
+// separators) inside non-digit text. The output must equal prefix + expected mask +
+// suffix, with neither the run nor its bare digits left.
 func FuzzMaskCPFLikeDigits(f *testing.F) {
 	for _, seed := range []string{
 		"111.111.111-11",
@@ -1054,9 +1034,7 @@ func FuzzMaskCPFLikeDigits(f *testing.F) {
 			t.Errorf("maskCPFLikeDigits is not idempotent for %q: once %q, twice %q", s, once, twice)
 		}
 
-		// Derive the generated case deterministically from s: seed a
-		// small xorshift generator with an FNV-style hash of the input
-		// bytes (the empty input just uses the hash offset basis).
+		// Seeded from s, so a failing input reproduces exactly.
 		state := uint32(2166136261)
 		for i := 0; i < len(s); i++ {
 			state ^= uint32(s[i])
@@ -1075,9 +1053,6 @@ func FuzzMaskCPFLikeDigits(f *testing.F) {
 		}
 		gaps := []string{"", ".", "-", " "}
 		gap := []string{gaps[next()%uint32(len(gaps))], gaps[next()%uint32(len(gaps))], gaps[next()%uint32(len(gaps))]}
-		// Build the sequence with strings.Join over a slice rather than
-		// array concatenation (see TestTxMaskCPFLikeAllGapCombinations
-		// for the deterministic coverage of every gap choice).
 		parts := []string{
 			string(digits[0:3]), gap[0],
 			string(digits[3:6]), gap[1],
@@ -1091,9 +1066,8 @@ func FuzzMaskCPFLikeDigits(f *testing.F) {
 			expectedMask = "***.***.***-**"
 		}
 
-		// Random non-digit wrapping text: no pool entry ends or starts
-		// with a digit, so the generated sequence sits at a non-digit
-		// boundary on both sides (or a string boundary).
+		// Wrapping text never starts or ends with a digit, so the generated run sits at a
+		// non-digit boundary (or a string edge) on both sides.
 		prefixes := []string{"", "PIX ", "a", "ref:", "café "}
 		suffixes := []string{"", " end", "b", ",ok", " 🎉"}
 		prefix := prefixes[next()%uint32(len(prefixes))]
