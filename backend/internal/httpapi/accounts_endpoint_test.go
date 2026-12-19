@@ -258,3 +258,57 @@ func TestAccountsEndpointSortOrderAndNoSensitiveFields(t *testing.T) {
 		}
 	}
 }
+
+// Configured items but no synced rows: items is [] in both the default and
+// the all=1 response, never null.
+func TestAccountsEndpointEmptyTableReturnsEmptyArray(t *testing.T) {
+	database := newTestDB(t)
+	h := newAccountsHandler(database, "item-aaaa")
+	for _, query := range []string{"", "?all=1"} {
+		t.Run("query="+query, func(t *testing.T) {
+			rec := getAccounts(t, h, query, true)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
+			}
+			var raw map[string]json.RawMessage
+			if err := json.Unmarshal(rec.Body.Bytes(), &raw); err != nil {
+				t.Fatalf("decode JSON: %v", err)
+			}
+			if got := string(raw["items"]); got != "[]" {
+				t.Fatalf("items = %s, want []", got)
+			}
+		})
+	}
+}
+
+// Two configured items plus one unconfigured item. The default returns only
+// the configured items' accounts; all=1 returns all three with the right flags.
+func TestAccountsEndpointMultipleConfiguredItems(t *testing.T) {
+	database := newTestDB(t)
+	seedAccount(t, database, accountSeed{ID: "acc-a1", ItemID: "item-aaaa", Type: "CREDIT", Subtype: "CREDIT_CARD"})
+	seedAccount(t, database, accountSeed{ID: "acc-b1", ItemID: "item-bbbb", Type: "BANK", Subtype: "CHECKING_ACCOUNT"})
+	seedAccount(t, database, accountSeed{ID: "acc-c1", ItemID: "item-cccc", Type: "BANK", Subtype: "CHECKING_ACCOUNT"})
+	h := newAccountsHandler(database, "item-aaaa", "item-bbbb")
+
+	items := accountItems(t, getAccounts(t, h, "", true))
+	if got, want := accountIDs(items), []string{"acc-b1", "acc-a1"}; strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("default ids = %v, want %v", got, want)
+	}
+	for _, item := range items {
+		if item["configured"] != true {
+			t.Errorf("default account %v: configured = %v, want true", item["id"], item["configured"])
+		}
+	}
+
+	items = accountItems(t, getAccounts(t, h, "?all=1", true))
+	if got, want := accountIDs(items), []string{"acc-b1", "acc-c1", "acc-a1"}; strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("all=1 ids = %v, want %v", got, want)
+	}
+	wantConfigured := map[string]bool{"acc-a1": true, "acc-b1": true, "acc-c1": false}
+	for _, item := range items {
+		id := item["id"].(string)
+		if item["configured"] != wantConfigured[id] {
+			t.Errorf("all=1 account %s: configured = %v, want %v", id, item["configured"], wantConfigured[id])
+		}
+	}
+}
