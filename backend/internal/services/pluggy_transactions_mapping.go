@@ -572,6 +572,13 @@ func matchCPFLikeAt(s string, start int) (end int, hasSeparator bool, ok bool) {
 // so on); and a 14-digit run starting with "000" that has a digit directly
 // before or after it, because that run is part of a longer run.
 //
+// Not covered, by design: padded or lengthened shapes other than a bare
+// 14-digit run starting with "000". That means 12, 13, 15 and 16-digit runs,
+// separators inside the run ("000.111.111.111-11"), right padding
+// ("11111111111000"), and full-width digits. They stay unmasked.
+// Known false positive: a bare CNPJ whose 8-digit root starts with "000"
+// (for example a bank's) is 14 digits starting with "000", so it is masked.
+//
 // The mask length is always 14 asterisks, so a padded run is replaced
 // byte for byte with a run of the same length. Every other byte is copied
 // unchanged, and masking is idempotent: asterisks are not digits, so a
@@ -606,9 +613,12 @@ const paddedCPFRunLen = 14
 
 // maskDescriptionPII is what the mapper stores for description and
 // description_raw. The padded pass runs first, so the 11-digit CPF pass
-// never sees the digits of a padded run; the two passes touch disjoint
-// digit runs. See maskPaddedCPFRuns and maskCPFLikeDigits for what each one
-// masks and what it leaves alone.
+// never sees the digits of a padded run. The two passes are order-independent:
+// neither creates digits, and each only touches digit runs bounded by
+// non-digits (a padded run is a whole 14-digit run; a CPF match is a whole
+// 11-digit run split by optional separators), so the two sets never overlap.
+// See maskPaddedCPFRuns and maskCPFLikeDigits for what each one masks and
+// what it leaves alone.
 func maskDescriptionPII(s string) string {
 	return maskCPFLikeDigits(maskPaddedCPFRuns(s))
 }
