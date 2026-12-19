@@ -27,24 +27,31 @@ const defaultPluggyBaseURL = "https://api.pluggy.ai"
 
 // PluggyInvestment is the subset of Pluggy's /investments item we use.
 type PluggyInvestment struct {
-	ID             string   `json:"id"`
-	ItemID         string   `json:"itemId"`
-	Name           string   `json:"name"`
-	Code           string   `json:"code"`
-	ISIN           string   `json:"isin"`
-	Type           string   `json:"type"`
-	Subtype        string   `json:"subtype"`
-	Status         string   `json:"status"`
-	Quantity       *float64 `json:"quantity"`
-	Value          *float64 `json:"value"`
-	Amount         *float64 `json:"amount"`
-	AmountOriginal *float64 `json:"amountOriginal"`
-	Balance        float64  `json:"balance"`
-	CurrencyCode   string   `json:"currencyCode"`
-	Issuer         string   `json:"issuer"`
-	DueDate        string   `json:"dueDate"`
-	RateType       string   `json:"rateType"`
-	Institution    *struct {
+	ID              string   `json:"id"`
+	ItemID          string   `json:"itemId"`
+	Name            string   `json:"name"`
+	Code            string   `json:"code"`
+	ISIN            string   `json:"isin"`
+	Type            string   `json:"type"`
+	Subtype         string   `json:"subtype"`
+	Status          string   `json:"status"`
+	Quantity        *float64 `json:"quantity"`
+	Value           *float64 `json:"value"`
+	Amount          *float64 `json:"amount"`
+	AmountOriginal  *float64 `json:"amountOriginal"`
+	Balance         float64  `json:"balance"`
+	CurrencyCode    string   `json:"currencyCode"`
+	Issuer          string   `json:"issuer"`
+	DueDate         string   `json:"dueDate"`
+	RateType        string   `json:"rateType"`
+	IssueDate       string   `json:"issueDate"`
+	GracePeriodDate string   `json:"gracePeriodDate"`
+	Taxes           *float64 `json:"taxes"`
+	Taxes2          *float64 `json:"taxes2"`
+	Rate            *float64 `json:"rate"`
+	FixedAnnualRate *float64 `json:"fixedAnnualRate"`
+	UpdatedAt       string   `json:"updatedAt"`
+	Institution     *struct {
 		Name   string `json:"name"`
 		Number string `json:"number"`
 	} `json:"institution"`
