@@ -664,3 +664,87 @@ func TestRemovePosition(t *testing.T) {
 		t.Fatalf("second remove: want ErrPositionNotFound, got %v", err)
 	}
 }
+
+func TestPluggyInvestmentDecodesLotFields(t *testing.T) {
+	var inv PluggyInvestment
+	raw := `{"id":"lot-1","issueDate":"2026-01-02T03:00:00.000Z","gracePeriodDate":"2026-07-02T03:00:00.000Z","taxes":0,"taxes2":12.5,"rate":1.25,"fixedAnnualRate":10.75}`
+	if err := json.Unmarshal([]byte(raw), &inv); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if inv.IssueDate != "2026-01-02T03:00:00.000Z" {
+		t.Errorf("IssueDate = %q, want %q", inv.IssueDate, "2026-01-02T03:00:00.000Z")
+	}
+	if inv.GracePeriodDate != "2026-07-02T03:00:00.000Z" {
+		t.Errorf("GracePeriodDate = %q, want %q", inv.GracePeriodDate, "2026-07-02T03:00:00.000Z")
+	}
+	// taxes of 0 must stay a non-nil pointer to 0, distinct from absent/null.
+	if inv.Taxes == nil || *inv.Taxes != 0 {
+		t.Errorf("Taxes = %v, want non-nil pointer to 0", inv.Taxes)
+	}
+	if inv.Taxes2 == nil || *inv.Taxes2 != 12.5 {
+		t.Errorf("Taxes2 = %v, want non-nil pointer to 12.5", inv.Taxes2)
+	}
+	if inv.Rate == nil || *inv.Rate != 1.25 {
+		t.Errorf("Rate = %v, want non-nil pointer to 1.25", inv.Rate)
+	}
+	if inv.FixedAnnualRate == nil || *inv.FixedAnnualRate != 10.75 {
+		t.Errorf("FixedAnnualRate = %v, want non-nil pointer to 10.75", inv.FixedAnnualRate)
+	}
+}
+
+func TestPluggyInvestmentLotFieldsNull(t *testing.T) {
+	cases := []struct {
+		name string
+		raw  string
+	}{
+		{"null", `{"id":"lot-1","issueDate":null,"gracePeriodDate":null,"taxes":null,"taxes2":null,"rate":null,"fixedAnnualRate":null}`},
+		{"absent", `{"id":"lot-1"}`},
+	}
+	for _, c := range cases {
+		var inv PluggyInvestment
+		if err := json.Unmarshal([]byte(c.raw), &inv); err != nil {
+			t.Fatalf("%s: unmarshal: %v", c.name, err)
+		}
+		if inv.IssueDate != "" {
+			t.Errorf("%s: IssueDate = %q, want empty", c.name, inv.IssueDate)
+		}
+		if inv.GracePeriodDate != "" {
+			t.Errorf("%s: GracePeriodDate = %q, want empty", c.name, inv.GracePeriodDate)
+		}
+		if inv.Taxes != nil {
+			t.Errorf("%s: Taxes = %v, want nil", c.name, *inv.Taxes)
+		}
+		if inv.Taxes2 != nil {
+			t.Errorf("%s: Taxes2 = %v, want nil", c.name, *inv.Taxes2)
+		}
+		if inv.Rate != nil {
+			t.Errorf("%s: Rate = %v, want nil", c.name, *inv.Rate)
+		}
+		if inv.FixedAnnualRate != nil {
+			t.Errorf("%s: FixedAnnualRate = %v, want nil", c.name, *inv.FixedAnnualRate)
+		}
+	}
+}
+
+func TestPluggyPreviewRawIncludesLotFields(t *testing.T) {
+	preview := PluggyPreview{
+		Raw: []PluggyInvestment{{
+			ID:              "lot-1",
+			IssueDate:       "2026-01-02T03:00:00.000Z",
+			GracePeriodDate: "2026-07-02T03:00:00.000Z",
+			Taxes:           fp(0),
+			Taxes2:          fp(12.5),
+			Rate:            fp(1.25),
+			FixedAnnualRate: fp(10.75),
+		}},
+	}
+	out, err := json.Marshal(preview)
+	if err != nil {
+		t.Fatalf("marshal preview: %v", err)
+	}
+	for _, key := range []string{`"issueDate"`, `"gracePeriodDate"`, `"taxes"`, `"taxes2"`, `"rate"`, `"fixedAnnualRate"`} {
+		if !strings.Contains(string(out), key) {
+			t.Errorf("marshaled PluggyPreview missing %s: %s", key, out)
+		}
+	}
+}

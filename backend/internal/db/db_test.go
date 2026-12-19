@@ -403,3 +403,103 @@ func TestMigrateTransactionIndexes(t *testing.T) {
 		}
 	}
 }
+
+func TestMigrateFixedIncomeLotsHaveExactColumns(t *testing.T) {
+	database := openMigrated(t)
+
+	want := []string{
+		"id", "item_id", "position_ticker", "name", "subtype", "issuer",
+		"issue_date", "due_date", "grace_period_date", "amount_original",
+		"amount", "balance", "taxes", "taxes2", "rate", "rate_type",
+		"fixed_annual_rate", "status", "updated_at", "synced_at",
+	}
+	rows, err := database.Query(`SELECT name FROM pragma_table_info('fixed_income_lots') ORDER BY cid`)
+	if err != nil {
+		t.Fatalf("table_info fixed_income_lots: %v", err)
+	}
+	defer rows.Close()
+	var got []string
+	for rows.Next() {
+		var col string
+		if err := rows.Scan(&col); err != nil {
+			t.Fatalf("scan column: %v", err)
+		}
+		got = append(got, col)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("rows fixed_income_lots: %v", err)
+	}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Errorf("fixed_income_lots columns = %v, want %v", got, want)
+	}
+}
+
+func TestMigrateFixedIncomeLotsConstraints(t *testing.T) {
+	database := openMigrated(t)
+
+	if _, err := database.Exec(`INSERT INTO fixed_income_lots(id, synced_at)
+		VALUES('lot-1','2026-01-01T00:00:00Z')`); err != nil {
+		t.Fatalf("insert minimal fixed_income_lots row: %v", err)
+	}
+
+	var itemID, positionTicker, name, subtype, issuer, issueDate, dueDate, gracePeriodDate, rateType, status string
+	var amountOriginal, amount, balance, taxes, taxes2, rate, fixedAnnualRate sql.NullFloat64
+	var updatedAt sql.NullString
+	if err := database.QueryRow(`SELECT item_id, position_ticker, name, subtype, issuer, issue_date,
+		due_date, grace_period_date, amount_original, amount, balance, taxes, taxes2, rate,
+		rate_type, fixed_annual_rate, status, updated_at
+		FROM fixed_income_lots WHERE id='lot-1'`).
+		Scan(&itemID, &positionTicker, &name, &subtype, &issuer, &issueDate, &dueDate, &gracePeriodDate,
+			&amountOriginal, &amount, &balance, &taxes, &taxes2, &rate, &rateType, &fixedAnnualRate,
+			&status, &updatedAt); err != nil {
+		t.Fatalf("read fixed_income_lots defaults: %v", err)
+	}
+	texts := map[string]string{
+		"item_id": itemID, "position_ticker": positionTicker, "name": name,
+		"subtype": subtype, "issuer": issuer, "issue_date": issueDate,
+		"due_date": dueDate, "grace_period_date": gracePeriodDate,
+		"rate_type": rateType, "status": status,
+	}
+	for col, v := range texts {
+		if v != "" {
+			t.Errorf("fixed_income_lots.%s default = %q, want empty", col, v)
+		}
+	}
+	numerics := map[string]sql.NullFloat64{
+		"amount_original": amountOriginal, "amount": amount, "balance": balance,
+		"taxes": taxes, "taxes2": taxes2, "rate": rate, "fixed_annual_rate": fixedAnnualRate,
+	}
+	for col, v := range numerics {
+		if v.Valid {
+			t.Errorf("fixed_income_lots.%s default = %v, want NULL", col, v.Float64)
+		}
+	}
+	if updatedAt.Valid {
+		t.Errorf("fixed_income_lots.updated_at default = %q, want NULL", updatedAt.String)
+	}
+
+	// Pluggy sends null for many optional fields: those columns must accept it.
+	if _, err := database.Exec(`INSERT INTO fixed_income_lots(id, synced_at,
+		amount_original, amount, balance, taxes, taxes2, rate, fixed_annual_rate, updated_at)
+		VALUES('lot-2','2026-01-01T00:00:00Z',NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL)`); err != nil {
+		t.Errorf("nullable fixed_income_lots columns rejected NULL: %v", err)
+	}
+
+	if _, err := database.Exec(`INSERT INTO fixed_income_lots(id, synced_at)
+		VALUES('lot-3',NULL)`); err == nil || !strings.Contains(err.Error(), "fixed_income_lots.synced_at") {
+		t.Errorf("NULL synced_at: got error %v, want one containing %q", err, "fixed_income_lots.synced_at")
+	}
+
+	if _, err := database.Exec(`INSERT INTO fixed_income_lots(id, synced_at)
+		VALUES('lot-1','2026-01-01T00:00:00Z')`); err == nil {
+		t.Error("duplicate fixed_income_lots id accepted, want error")
+	}
+
+	var fkCount int
+	if err := database.QueryRow(`SELECT count(*) FROM pragma_foreign_key_list('fixed_income_lots')`).Scan(&fkCount); err != nil {
+		t.Fatalf("foreign_key_list fixed_income_lots: %v", err)
+	}
+	if fkCount != 0 {
+		t.Errorf("fixed_income_lots has %d foreign keys, want 0", fkCount)
+	}
+}
