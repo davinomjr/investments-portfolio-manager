@@ -5,9 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
+	"math"
 	"net/http"
+	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"investments-portfolio-manager/backend/internal/auth"
 	"investments-portfolio-manager/backend/internal/config"
@@ -51,6 +55,7 @@ func New(svc *services.Service, cfg config.Config) http.Handler {
 	authed.HandleFunc("POST /portfolio/import-pluggy-accounts", server.handleImportPluggyAccounts)
 	authed.HandleFunc("GET /portfolio/pluggy/preview", server.handlePluggyPreview)
 	authed.HandleFunc("GET /accounts", server.handleAccounts)
+	authed.HandleFunc("GET /transactions", server.handleTransactions)
 
 	// Mount authed routes under main mux with auth middleware
 	mux.Handle("/", server.withAuth(authed))
@@ -332,6 +337,153 @@ func (s *Server) handleAccounts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, models.AccountsResponse{Items: items}, nil, http.StatusOK)
+}
+
+// Page size limits for GET /transactions. page_size above the maximum is
+// clamped to it; the response shows the clamped value.
+const (
+	defaultTransactionPageSize = 100
+	maxTransactionPageSize     = 500
+)
+
+// handleTransactions returns one page of synced Pluggy transactions. Amounts
+// are returned as stored: bank and card DEBIT rows have opposite signs. A bad
+// parameter answers 400 with a fixed text that never echoes the value. A
+// database error answers 500 with a fixed text and is logged, so the response
+// never carries SQLite text.
+func (s *Server) handleTransactions(w http.ResponseWriter, r *http.Request) {
+	filter, message := parseTransactionFilter(r.URL.Query())
+	if message != "" {
+		writeErr(w, message, http.StatusBadRequest)
+		return
+	}
+	items, total, err := s.Service.ListPluggyTransactions(r.Context(), filter)
+	if err != nil {
+		log.Printf("transactions: list failed: %v", err)
+		writeErr(w, "could not load transactions", http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, models.TransactionsResponse{
+		Items:    items,
+		Total:    total,
+		Page:     filter.Page,
+		PageSize: filter.PageSize,
+	}, nil, http.StatusOK)
+}
+
+// parseTransactionFilter validates the GET /transactions query. It returns the
+// fixed 400 text of the first invalid parameter, or "" when the query is valid.
+// A parameter that is present but empty is invalid, except all, which only
+// counts when it is exactly "1".
+func parseTransactionFilter(q url.Values) (services.TransactionFilter, string) {
+	f := services.TransactionFilter{
+		IncludeAll: q.Get("all") == "1",
+		Page:       1,
+		PageSize:   defaultTransactionPageSize,
+	}
+	if q.Has("from") {
+		if !isTransactionDate(q.Get("from")) {
+			return f, "invalid from"
+		}
+		f.From = q.Get("from")
+	}
+	if q.Has("to") {
+		if !isTransactionDate(q.Get("to")) {
+			return f, "invalid to"
+		}
+		f.To = q.Get("to")
+	}
+	if f.From != "" && f.To != "" && f.From > f.To {
+		return f, "from must not be after to"
+	}
+	if q.Has("page") {
+		n, ok := parseUnsigned(q.Get("page"))
+		if !ok || n < 1 {
+			return f, "invalid page"
+		}
+		f.Page = n
+	}
+	if q.Has("page_size") {
+		n, ok := parseUnsigned(q.Get("page_size"))
+		if !ok || n < 1 {
+			return f, "invalid page_size"
+		}
+		f.PageSize = min(n, maxTransactionPageSize)
+	}
+	if q.Has("account_id") {
+		if q.Get("account_id") == "" {
+			return f, "invalid account_id"
+		}
+		f.AccountID = q.Get("account_id")
+	}
+	if q.Has("category") {
+		if q.Get("category") == "" {
+			return f, "invalid category"
+		}
+		f.Category = q.Get("category")
+	}
+	if q.Has("status") {
+		status, ok := normaliseTransactionStatus(q.Get("status"))
+		if !ok {
+			return f, "invalid status"
+		}
+		f.Status = status
+	}
+	return f, ""
+}
+
+// transactionDatePattern is the YYYY-MM-DD shape. time.Parse then rejects
+// dates that do not exist, such as 2026-02-30.
+var transactionDatePattern = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}$`)
+
+// isTransactionDate reports whether v is a real calendar date written exactly
+// as YYYY-MM-DD.
+func isTransactionDate(v string) bool {
+	if !transactionDatePattern.MatchString(v) {
+		return false
+	}
+	_, err := time.Parse("2006-01-02", v)
+	return err == nil
+}
+
+// parseUnsigned parses a non-empty string of ASCII digits only, so "+5",
+// "-5" and "" are rejected. A value above the int range saturates to
+// math.MaxInt, so a very large page_size clamps and a very large page is
+// simply past the end.
+func parseUnsigned(v string) (int, bool) {
+	if v == "" {
+		return 0, false
+	}
+	n := 0
+	for i := 0; i < len(v); i++ {
+		c := v[i]
+		if c < '0' || c > '9' {
+			return 0, false
+		}
+		digit := int(c - '0')
+		if n > (math.MaxInt-digit)/10 {
+			n = math.MaxInt
+		} else {
+			n = n*10 + digit
+		}
+	}
+	return n, true
+}
+
+// normaliseTransactionStatus upper-cases status ASCII letters only and accepts
+// POSTED or PENDING. Anything else reports false.
+func normaliseTransactionStatus(v string) (string, bool) {
+	upper := []byte(v)
+	for i, c := range upper {
+		if c >= 'a' && c <= 'z' {
+			upper[i] = c - ('a' - 'A')
+		}
+	}
+	switch s := string(upper); s {
+	case "POSTED", "PENDING":
+		return s, true
+	}
+	return "", false
 }
 
 // handlePluggyPreview returns mapped (and optionally raw) Pluggy positions
