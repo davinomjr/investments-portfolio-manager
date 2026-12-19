@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"math/big"
 	"strconv"
 	"strings"
 	"time"
@@ -80,12 +81,17 @@ type pluggyTransactionRow struct {
 	ownTransferKnown      bool
 }
 
-// pluggyFlexString decodes a JSON string, or a JSON number as its literal
-// text, into a string. Pluggy sends some identifier fields (categoryId,
-// billId, payeeMCC) as strings, but a numeric spelling of the same value
-// must not fail the whole record; anything else (bool, object, array) is
-// a decode error, reported by the caller as errPluggyTransactionInvalid.
-// A JSON null decodes to "".
+// pluggyFlexString decodes a JSON string or a JSON number into a string.
+// Pluggy sends some identifier fields (categoryId, billId, payeeMCC) as
+// strings, but a numeric spelling of the same value must not fail the
+// whole record; anything else (bool, object, array) is a decode error,
+// reported by the caller as errPluggyTransactionInvalid. A JSON null
+// decodes to "". Surrounding spaces are trimmed from decoded string
+// values. A numeric literal whose value is an integer is normalised to
+// that integer's decimal form ("5411.0" becomes "5411"); a numeric
+// literal with a fractional part is kept exactly as written ("5411.50"
+// stays "5411.50"). big.Rat is used for the numeric check so the
+// normalisation is exact at any magnitude, never through a float64.
 type pluggyFlexString string
 
 func (s *pluggyFlexString) UnmarshalJSON(data []byte) error {
@@ -95,7 +101,7 @@ func (s *pluggyFlexString) UnmarshalJSON(data []byte) error {
 	}
 	var text string
 	if err := json.Unmarshal(data, &text); err == nil {
-		*s = pluggyFlexString(text)
+		*s = pluggyFlexString(strings.TrimSpace(text))
 		return nil
 	}
 	trimmed := strings.TrimSpace(string(data))
@@ -103,20 +109,37 @@ func (s *pluggyFlexString) UnmarshalJSON(data []byte) error {
 		return errPluggyTransactionInvalid
 	}
 	if c := trimmed[0]; (c >= '0' && c <= '9') || c == '-' {
-		var number float64
-		if err := json.Unmarshal(data, &number); err != nil {
+		value, ok := new(big.Rat).SetString(trimmed)
+		if !ok {
 			return errPluggyTransactionInvalid
 		}
-		*s = pluggyFlexString(trimmed)
+		if value.IsInt() {
+			*s = pluggyFlexString(value.Num().String())
+		} else {
+			*s = pluggyFlexString(trimmed)
+		}
 		return nil
 	}
 	return errPluggyTransactionInvalid
 }
 
+// pluggyFlexIntMax bounds installment counts: an installment number or
+// total outside 0..9999 is not a plausible Pluggy value, so it is a
+// decode error rather than a stored number.
+const pluggyFlexIntMax = 9999
+
 // pluggyFlexInt decodes a JSON integer (or an integral JSON number, or a
-// decimal string) into an int. Installment counts are integers in
-// Pluggy's payload; the leniency only covers equivalent spellings of the
-// same integer. Anything else is a decode error.
+// decimal string) into an int, accepting only values in
+// 0..pluggyFlexIntMax. Installment counts are integers in Pluggy's
+// payload; the leniency only covers equivalent spellings of the same
+// integer. Anything else is a decode error
+// (errPluggyTransactionInvalid): negative values, a leading '+' in a
+// string spelling ("+3"), values above pluggyFlexIntMax, non-integral
+// numbers, and magnitudes that overflow int64 or would saturate a
+// float64. The numeric branch checks the exact rational value with
+// big.Rat instead of converting through a float64 or an int, so an
+// out-of-range or saturated literal is rejected, never wrapped or
+// clamped into range.
 type pluggyFlexInt int
 
 func (n *pluggyFlexInt) UnmarshalJSON(data []byte) error {
@@ -124,26 +147,54 @@ func (n *pluggyFlexInt) UnmarshalJSON(data []byte) error {
 		*n = 0
 		return nil
 	}
-	var integer int
-	if err := json.Unmarshal(data, &integer); err == nil {
-		*n = pluggyFlexInt(integer)
-		return nil
-	}
-	var number float64
-	if err := json.Unmarshal(data, &number); err == nil && number == float64(int(number)) {
-		*n = pluggyFlexInt(int(number))
-		return nil
-	}
-	var text string
-	if err := json.Unmarshal(data, &text); err == nil {
-		value, err := strconv.Atoi(strings.TrimSpace(text))
+	trimmed := strings.TrimSpace(string(data))
+	if strings.HasPrefix(trimmed, "\"") {
+		var text string
+		if err := json.Unmarshal(data, &text); err != nil {
+			return errPluggyTransactionInvalid
+		}
+		text = strings.TrimSpace(text)
+		if text == "" {
+			return errPluggyTransactionInvalid
+		}
+		// Digits only: no sign (so "+3" and "-1" are rejected), no
+		// decimal point, no exponent.
+		for i := 0; i < len(text); i++ {
+			if text[i] < '0' || text[i] > '9' {
+				return errPluggyTransactionInvalid
+			}
+		}
+		value, err := strconv.ParseInt(text, 10, 64)
 		if err != nil {
+			return errPluggyTransactionInvalid
+		}
+		if value < 0 || value > pluggyFlexIntMax {
 			return errPluggyTransactionInvalid
 		}
 		*n = pluggyFlexInt(value)
 		return nil
 	}
-	return errPluggyTransactionInvalid
+	if value, err := strconv.ParseInt(trimmed, 10, 64); err == nil {
+		if value < 0 || value > pluggyFlexIntMax {
+			return errPluggyTransactionInvalid
+		}
+		*n = pluggyFlexInt(value)
+		return nil
+	} else if errors.Is(err, strconv.ErrRange) {
+		return errPluggyTransactionInvalid
+	}
+	// Integral float spellings ("3.0", "1e2"): accept only an exact
+	// integer inside the range, checked on the rational value.
+	value, ok := new(big.Rat).SetString(trimmed)
+	if !ok || !value.IsInt() {
+		return errPluggyTransactionInvalid
+	}
+	numerator := value.Num()
+	if numerator.Sign() < 0 || numerator.Cmp(big.NewInt(pluggyFlexIntMax)) > 0 {
+		return errPluggyTransactionInvalid
+	}
+	*n = pluggyFlexInt(numerator.Int64())
+	return nil
 }
 
 func pluggyFlexIntPtr(value *pluggyFlexInt) *int {
@@ -229,12 +280,11 @@ func pluggyTxDateBRT(value string) (string, bool) {
 	if trimmed == "" {
 		return "", false
 	}
+	// RFC3339Nano also parses timestamps without fractional seconds, so
+	// it is the only layout needed here.
 	parsed, err := time.Parse(time.RFC3339Nano, trimmed)
 	if err != nil {
-		parsed, err = time.Parse(time.RFC3339, trimmed)
-		if err != nil {
-			return "", false
-		}
+		return "", false
 	}
 	return parsed.In(snapshotLocation).Format("2006-01-02"), true
 }
@@ -262,9 +312,9 @@ func pluggyTxDateBRT(value string) (string, bool) {
 // the original text is not kept anywhere. Amount, amountInAccountCurrency,
 // type and status are stored as sent, with no sign flipping. Currency
 // defaults to BRL when empty; every other text column stores an empty
-// string for a
-// JSON null; amount_account_currency and the installment counts bind
-// NULL when absent; updated_at binds NULL when empty (see the upsert).
+// string for a JSON null; amount_account_currency and the installment
+// counts bind NULL when absent; updated_at binds NULL when empty (see
+// the upsert).
 func mapPluggyTransaction(raw json.RawMessage, accountID string, own map[string]struct{}, runAt string) (row pluggyTransactionRow, ok bool, err error) {
 	var idOnly struct {
 		ID string `json:"id"`
@@ -370,83 +420,72 @@ func mapPluggyTransaction(raw json.RawMessage, accountID string, own map[string]
 	}, true, nil
 }
 
-// pluggyTransactionUpsertKnownSQL upserts one transaction, always writing
-// own_transfer. pluggyTransactionUpsertKeepOwnSQL is the same statement
-// without own_transfer in the ON CONFLICT clause: an existing row keeps
-// its stored own_transfer, while a new row still inserts the bound value
-// (0) for it. It is used exactly when the own set was empty.
-const pluggyTransactionUpsertKnownSQL = `
-	INSERT INTO transactions(
-		id, account_id, date, purchase_date, bill_post_date,
-		bill_forecast_month, description, description_raw, amount,
-		amount_account_currency, currency, type, status,
-		pluggy_category, pluggy_category_id, installment_number,
-		total_installments, bill_id, own_transfer, payment_method,
-		payee_mcc, operation_type, updated_at, synced_at
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-	ON CONFLICT(id) DO UPDATE SET
-		account_id = excluded.account_id,
-		date = excluded.date,
-		purchase_date = excluded.purchase_date,
-		bill_post_date = excluded.bill_post_date,
-		bill_forecast_month = excluded.bill_forecast_month,
-		description = excluded.description,
-		description_raw = excluded.description_raw,
-		amount = excluded.amount,
-		amount_account_currency = excluded.amount_account_currency,
-		currency = excluded.currency,
-		type = excluded.type,
-		status = excluded.status,
-		pluggy_category = excluded.pluggy_category,
-		pluggy_category_id = excluded.pluggy_category_id,
-		installment_number = excluded.installment_number,
-		total_installments = excluded.total_installments,
-		bill_id = excluded.bill_id,
-		own_transfer = excluded.own_transfer,
-		payment_method = excluded.payment_method,
-		payee_mcc = excluded.payee_mcc,
-		operation_type = excluded.operation_type,
-		updated_at = excluded.updated_at,
-		synced_at = excluded.synced_at`
+// pluggyTransactionInsertColumns lists every transactions column the
+// upsert binds, in insertArgs order. pluggyTransactionUpdateAssignments
+// lists every assignment of the ON CONFLICT clause, in the same column
+// order. Both upsert statements are built from these two lists by
+// buildPluggyTransactionUpsertSQL, so they cannot drift apart: the only
+// difference between the variants is own_transfer. The known variant
+// always writes own_transfer; the keep-own variant omits its assignment,
+// so an existing row keeps its stored own_transfer while a new row still
+// inserts the bound value (0) for it. The keep-own variant is used
+// exactly when the own set was empty.
+var pluggyTransactionInsertColumns = []string{
+	"id", "account_id", "date", "purchase_date", "bill_post_date",
+	"bill_forecast_month", "description", "description_raw", "amount",
+	"amount_account_currency", "currency", "type", "status",
+	"pluggy_category", "pluggy_category_id", "installment_number",
+	"total_installments", "bill_id", "own_transfer", "payment_method",
+	"payee_mcc", "operation_type", "updated_at", "synced_at",
+}
 
-const pluggyTransactionUpsertKeepOwnSQL = `
-	INSERT INTO transactions(
-		id, account_id, date, purchase_date, bill_post_date,
-		bill_forecast_month, description, description_raw, amount,
-		amount_account_currency, currency, type, status,
-		pluggy_category, pluggy_category_id, installment_number,
-		total_installments, bill_id, own_transfer, payment_method,
-		payee_mcc, operation_type, updated_at, synced_at
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-	ON CONFLICT(id) DO UPDATE SET
-		account_id = excluded.account_id,
-		date = excluded.date,
-		purchase_date = excluded.purchase_date,
-		bill_post_date = excluded.bill_post_date,
-		bill_forecast_month = excluded.bill_forecast_month,
-		description = excluded.description,
-		description_raw = excluded.description_raw,
-		amount = excluded.amount,
-		amount_account_currency = excluded.amount_account_currency,
-		currency = excluded.currency,
-		type = excluded.type,
-		status = excluded.status,
-		pluggy_category = excluded.pluggy_category,
-		pluggy_category_id = excluded.pluggy_category_id,
-		installment_number = excluded.installment_number,
-		total_installments = excluded.total_installments,
-		bill_id = excluded.bill_id,
-		payment_method = excluded.payment_method,
-		payee_mcc = excluded.payee_mcc,
-		operation_type = excluded.operation_type,
-		updated_at = excluded.updated_at,
-		synced_at = excluded.synced_at`
+var pluggyTransactionUpdateAssignments = []string{
+	"account_id = excluded.account_id",
+	"date = excluded.date",
+	"purchase_date = excluded.purchase_date",
+	"bill_post_date = excluded.bill_post_date",
+	"bill_forecast_month = excluded.bill_forecast_month",
+	"description = excluded.description",
+	"description_raw = excluded.description_raw",
+	"amount = excluded.amount",
+	"amount_account_currency = excluded.amount_account_currency",
+	"currency = excluded.currency",
+	"type = excluded.type",
+	"status = excluded.status",
+	"pluggy_category = excluded.pluggy_category",
+	"pluggy_category_id = excluded.pluggy_category_id",
+	"installment_number = excluded.installment_number",
+	"total_installments = excluded.total_installments",
+	"bill_id = excluded.bill_id",
+	"own_transfer = excluded.own_transfer",
+	"payment_method = excluded.payment_method",
+	"payee_mcc = excluded.payee_mcc",
+	"operation_type = excluded.operation_type",
+	"updated_at = excluded.updated_at",
+	"synced_at = excluded.synced_at",
+}
+
+func buildPluggyTransactionUpsertSQL(includeOwnTransfer bool) string {
+	assignments := make([]string, 0, len(pluggyTransactionUpdateAssignments))
+	for _, assignment := range pluggyTransactionUpdateAssignments {
+		if !includeOwnTransfer && assignment == "own_transfer = excluded.own_transfer" {
+			continue
+		}
+		assignments = append(assignments, assignment)
+	}
+	placeholders := strings.Repeat("?, ", len(pluggyTransactionInsertColumns)-1) + "?"
+	return "INSERT INTO transactions(" + strings.Join(pluggyTransactionInsertColumns, ", ") +
+		") VALUES (" + placeholders + ") ON CONFLICT(id) DO UPDATE SET " +
+		strings.Join(assignments, ", ")
+}
+
+var pluggyTransactionUpsertKnownSQL = buildPluggyTransactionUpsertSQL(true)
+var pluggyTransactionUpsertKeepOwnSQL = buildPluggyTransactionUpsertSQL(false)
 
 // insertArgs binds one row in the column order of the upsert statements.
 // Text columns bind plain strings (an empty string for absent/null,
-// never an explicit
-// NULL), except updated_at, which binds NULL when empty. Nullable
-// numerics bind NULL when Pluggy sent none.
+// never an explicit NULL), except updated_at, which binds NULL when
+// empty. Nullable numerics bind NULL when Pluggy sent none.
 func (r pluggyTransactionRow) insertArgs() []any {
 	return []any{
 		r.ID,
@@ -535,9 +574,22 @@ func upsertPluggyTransactions(ctx context.Context, ex pluggyExecer, accountID st
 // size), formatted or bare 14-digit CNPJs and digit runs of 10 or 12+
 // digits never match (a digit before or after disqualifies the run), and
 // a boleto line presented as one long digit run never matches for the
-// same reason. The separator between two matches is
-// never consumed — only gaps inside a match are — so two CPFs separated
-// by a single character (space, ',', ';', '/', ...) are both masked.
+// same reason. The separator between two matches is never consumed —
+// only gaps inside a match are — so two CPFs separated by a single
+// character (space, ',', ';', '/', ...) are both masked.
+//
+// What is NOT masked, besides the cases above: a gap spelled with a
+// non-breaking space or a tab instead of an ASCII space, '.' or '-';
+// digits that are not ASCII digits (full-width digits, Arabic-Indic
+// digits, and so on); partly masked values such as "***.123.456-**" or
+// "111.111.111-**"; and any 11-digit sequence with a digit directly
+// before or after it. What IS masked, even when embedded in other
+// digits-and-separators text: any sequence satisfying the grammar above
+// at a non-digit boundary, letters included — for example
+// "9.111.111.111-11" becomes "9.***.***.***-**" (the leading "9." stays)
+// and "a111.111.111-11b" becomes "a***.***.***-**b". Callers (in
+// particular the PR 13 privacy test) must not assume coverage beyond
+// this grammar.
 //
 // The scan is byte-wise, which is safe here: digits and separators are
 // ASCII, and every other byte (including UTF-8 continuation bytes) is
