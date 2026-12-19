@@ -6,28 +6,140 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"investments-portfolio-manager/backend/internal/config"
 )
 
 // Privacy test for the accounts job (PR 13, Test 11). Fake data only: the
 // CPFs are 111.111.111-11, 222.222.222-22, 333.333.333-33 and 444.444.444-44
-// (formatted and digits-only). The fake Pluggy is the accounts job's fake
-// (accountsJobFake); no real Pluggy is ever called. Every scenario runs
-// runPluggyAccountsJob end to end on one database, then scans the database,
-// the job details and the captured log for every fake CPF.
+// (formatted and digits-only). Every scenario runs runPluggyAccountsJob end
+// to end and then scans the database, the job outcomes and the captured log
+// for every fake CPF. The fake is the accounts job's fake (accountsJobFake)
+// behind a recording wrapper, so each scenario can prove that the failure
+// it names was really served. No real Pluggy is ever called.
 
 // privacyNewTables are the tables PR 1-11 created or filled. Each must hold
-// at least one scanned row after the success scenario.
+// at least one scanned row in every scenario.
 var privacyNewTables = []string{
 	"pluggy_items", "accounts", "transactions", "transaction_overrides",
 	"credit_card_bills", "fixed_income_lots", "import_jobs",
 }
 
-// privacyAccount is one fake account of the world. Bank accounts carry a
-// taxNumber; the card is a CREDIT account.
+// privacyItemC is a third item, used only by the unhealthy-item scenario.
+const privacyItemC = "item-cccc-ef56"
+
+// ---- recording wrapper around the fake ----
+
+// privacyServed is one response the fake served: the request key (the same
+// key the fake records, see privacyRequestKey), the status, and whether the
+// body carried a fake CPF.
+type privacyServed struct {
+	key        string
+	status     int
+	markerBody bool
+}
+
+type privacyServedLog struct {
+	mu      sync.Mutex
+	entries []privacyServed
+}
+
+func (l *privacyServedLog) add(e privacyServed) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.entries = append(l.entries, e)
+}
+
+func (l *privacyServedLog) reset() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.entries = nil
+}
+
+func (l *privacyServedLog) count(match func(privacyServed) bool) int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	n := 0
+	for _, e := range l.entries {
+		if match(e) {
+			n++
+		}
+	}
+	return n
+}
+
+// privacyEnv is an accountsJobEnv whose server records what the fake served.
+type privacyEnv struct {
+	*accountsJobEnv
+	served *privacyServedLog
+}
+
+// newPrivacyEnv mirrors newAccountsJobEnv, but the server wraps the fake: it
+// records each response (status and CPF-in-body) before writing it out.
+func newPrivacyEnv(t *testing.T, items ...string) *privacyEnv {
+	t.Helper()
+	fake := newAccountsJobFake()
+	served := &privacyServedLog{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rec := httptest.NewRecorder()
+		fake.serve(rec, r)
+		served.add(privacyServed{key: privacyRequestKey(r), status: rec.Code, markerBody: privacyHasMarker(rec.Body.String())})
+		w.WriteHeader(rec.Code)
+		_, _ = w.Write(rec.Body.Bytes())
+	}))
+	t.Cleanup(srv.Close)
+	svc := newTestServiceWithConfig(t, config.Config{
+		DefaultUserID:      1,
+		PluggyClientID:     "id",
+		PluggyClientSecret: "secret",
+		PluggyItemIDs:      items,
+		PluggyBaseURL:      srv.URL,
+	})
+	base := &accountsJobEnv{t: t, svc: svc, fake: fake, clock: accJobClockStart}
+	svc.now = func() time.Time { return base.clock }
+	return &privacyEnv{accountsJobEnv: base, served: served}
+}
+
+// privacyRequestKey names a request the way the fake records it.
+func privacyRequestKey(r *http.Request) string {
+	query := r.URL.Query()
+	switch {
+	case r.URL.Path == "/auth":
+		return "auth"
+	case strings.HasPrefix(r.URL.Path, "/items/"):
+		return "items:" + strings.TrimPrefix(r.URL.Path, "/items/")
+	case r.URL.Path == "/accounts":
+		return "accounts:" + query.Get("itemId")
+	case r.URL.Path == "/identity":
+		return "identity:" + query.Get("itemId")
+	case r.URL.Path == "/v2/transactions":
+		return "tx:" + query.Get("accountId") + ":" + query.Get("cursor")
+	case r.URL.Path == "/bills":
+		return "bills:" + query.Get("accountId")
+	}
+	return "other:" + r.URL.Path
+}
+
+// privacyHasMarker reports whether text carries any fake CPF (formatted,
+// digits-only, or the generic shapes).
+func privacyHasMarker(text string) bool {
+	for _, needle := range privacyNeedles() {
+		if needle.match(text) {
+			return true
+		}
+	}
+	return false
+}
+
+// ---- fake Pluggy world ----
+
+// privacyAccount is one fake account. Bank accounts carry a taxNumber; the
+// card is a CREDIT account with bills.
 type privacyAccount struct {
 	id   string
 	card bool
@@ -43,9 +155,9 @@ var privacyAccounts = []privacyAccount{
 // privacyTxTemplate is one fake transaction. desc and raw are the
 // description and descriptionRaw Pluggy sends; expDesc and expRaw are the
 // exact stored values after the mapping masks them (D5). payer and receiver
-// are the paymentData documentNumber values. Together the three templates
-// put own and third-party CPFs, formatted and bare, into descriptions and
-// into payment documents, and include one card transaction.
+// are the paymentData documentNumber values. Together the templates put own
+// and third-party CPFs, formatted and bare, into descriptions and payment
+// documents, and include one card transaction.
 type privacyTxTemplate struct {
 	suffix   string
 	cardOnly bool
@@ -101,26 +213,43 @@ const (
 )
 
 // privacyFailBody is the 500 body of every failing endpoint. It echoes fake
-// formatted and bare CPFs, own and third party, so any path that stores or
-// logs a response body reaches the scan.
+// formatted and bare CPFs, own and third party.
 const privacyFailBody = `{"detail":"fake echo 111.111.111-11 22222222222 333.333.333-33 44444444444"}`
 
-// privacyWorld selects one fake Pluggy. noTaxNumber leaves the banks
-// without taxNumber, so /identity is the only own-document source. fail
-// names the endpoint that answers 500.
+// privacyWorld selects one fake Pluggy. noTaxNumber leaves the banks without
+// taxNumber, so /identity is the only own-document source. fail names the
+// endpoint that answers 500. unhealthyItemC makes privacyItemC answer 200
+// with an unhealthy status.
 type privacyWorld struct {
-	noTaxNumber bool
-	fail        string
+	noTaxNumber    bool
+	fail           string
+	unhealthyItemC bool
+}
+
+// beginPrivacyScenario starts one scenario on env: a fresh log capture, a
+// reset fake and recording log, the lot and override writes, and the
+// import_jobs high-water mark, so this scenario's job rows can be told apart
+// from earlier scenarios' rows.
+func beginPrivacyScenario(t *testing.T, env *privacyEnv, world privacyWorld) privacyScenario {
+	t.Helper()
+	logs := captureStandardLog(t)
+	env.served.reset()
+	setPrivacyWorld(env, world)
+	writePrivacyLotsAndOverride(t, env)
+	return privacyScenario{env: env, logs: logs, sinceJobID: maxImportJobID(t, env.svc.DB)}
 }
 
 // setPrivacyWorld resets the fake to the given world. Every map is replaced,
 // so one database can run several worlds in turn.
-func setPrivacyWorld(e *accountsJobEnv, world privacyWorld) {
+func setPrivacyWorld(e *privacyEnv, world privacyWorld) {
 	e.t.Helper()
 	e.fake.configure(func(f *accountsJobFake) {
 		resetAccountsJobFake(f)
-		f.itemBody[accJobItemA] = accountsJobItemJSON(accJobItemA, "UPDATED")
-		f.itemBody[accJobItemB] = accountsJobItemJSON(accJobItemB, "UPDATED")
+		f.itemBody[accJobItemA] = privacyItemJSON(accJobItemA, "UPDATED", "SUCCESS")
+		f.itemBody[accJobItemB] = privacyItemJSON(accJobItemB, "UPDATED", "SUCCESS")
+		if world.unhealthyItemC {
+			f.itemBody[privacyItemC] = privacyItemJSON(privacyItemC, "LOGIN_ERROR", "ERROR")
+		}
 
 		// Bank A carries the formatted own CPF, bank B the bare variant.
 		bankATax, bankBTax := "111.111.111-11", "11111111111"
@@ -137,7 +266,7 @@ func setPrivacyWorld(e *accountsJobEnv, world privacyWorld) {
 			f.txPages[acc.id] = map[string]string{"": accountsJobTxPage("", privacyTxJSONs(acc)...)}
 		}
 		for _, card := range []string{accJobCardA, accJobCardB} {
-			f.billsBody[card] = accountsJobBillsPage(accountsJobBill("bill-"+card+"-1"), accountsJobBill("bill-"+card+"-2"))
+			f.billsBody[card] = accountsJobBillsPage(privacyBillJSON("bill-"+card+"-1"), privacyBillJSON("bill-"+card+"-2"))
 		}
 		applyPrivacyFailure(f, world.fail)
 	})
@@ -188,6 +317,14 @@ func applyPrivacyFailure(f *accountsJobFake, fail string) {
 	}
 }
 
+// privacyItemJSON is an item as Pluggy answers GET /items/{id}. The fields
+// the health check reads are real; clientUserId, statusDetail, error and
+// parameter are not decoded by the job and carry fake CPFs, so a stored or
+// logged copy of the body would reach the scan.
+func privacyItemJSON(id, status, execStatus string) string {
+	return fmt.Sprintf(`{"id":%q,"status":%q,"executionStatus":%q,"lastUpdatedAt":"2026-12-01T10:00:00Z","consentExpiresAt":null,"nextAutoSyncAt":"2026-12-02T10:00:00Z","connector":{"name":"Fake Connector"},"clientUserId":"user 444.444.444-44","statusDetail":"detail 222.222.222-22","error":{"code":"FAKE_CODE","message":"fake error 333.333.333-33 and 22222222222"},"parameter":{"name":"fake","value":"11111111111"}}`, id, status, execStatus)
+}
+
 // privacyBankJSON is a bank account. number and owner carry fake CPFs too:
 // the accounts sync must never store or log them.
 func privacyBankJSON(id, taxNumber string) string {
@@ -197,6 +334,12 @@ func privacyBankJSON(id, taxNumber string) string {
 // privacyCardJSON is a credit account with its own fake number and owner.
 func privacyCardJSON(id string) string {
 	return fmt.Sprintf(`{"id":%q,"type":"CREDIT","subtype":"CREDIT_CARD","number":"22222222222","owner":"Titular Fake 333.333.333-33","name":"Cartao Fake","marketingName":"Cartao Marca Fake","currencyCode":"BRL","balance":-200,"creditData":{"creditLimit":5000,"availableCreditLimit":4800,"balanceDueDate":"2026-12-10T03:00:00.000Z","balanceCloseDate":"2026-12-03T03:00:00.000Z","minimumPayment":50}}`, id)
+}
+
+// privacyBillJSON is a bill. The description, statusDetail and payer fields
+// are not decoded by the sync and carry fake CPFs.
+func privacyBillJSON(id string) string {
+	return fmt.Sprintf(`{"id":%q,"dueDate":"2026-12-10T03:00:00.000Z","billClosingDate":"2026-12-03T03:00:00.000Z","totalAmount":500.5,"totalAmountCurrencyCode":"BRL","minimumPaymentAmount":50,"updatedAt":"2026-12-03T12:00:00.000Z","description":"fake bill 111.111.111-11","statusDetail":"fake 22222222222","payer":{"documentNumber":"333.333.333-33"}}`, id)
 }
 
 func privacyTxID(accountID string, tpl privacyTxTemplate) string {
@@ -228,21 +371,27 @@ func privacyTxJSONs(acc privacyAccount) []string {
 	return out
 }
 
-// writePrivacyLotsAndOverride writes one fake fixed-income lot (so
+// writePrivacyLotsAndOverride writes one fixed-income lot (so
 // fixed_income_lots has a row) and one transaction override (so
-// transaction_overrides has a row). The lot list also has an id-less lot,
-// which upsertPluggyLots skips with a log line: that keeps the captured log
-// non-empty in every scenario, including the success ones, whose job logs
-// nothing on success.
-func writePrivacyLotsAndOverride(t *testing.T, env *accountsJobEnv) {
+// transaction_overrides has a row). The lot's Institution carries a fake CPF
+// in a field the lot writer never reads. The lot list also has an id-less
+// lot, which upsertPluggyLots skips with a log line; that keeps the captured
+// log non-empty in every scenario, including success, where the job itself
+// logs nothing. The lot writer is not HTTP, so its CPF lives in the Go value.
+func writePrivacyLotsAndOverride(t *testing.T, env *privacyEnv) {
 	t.Helper()
 	amount := 1000.0
+	lot := PluggyInvestment{
+		ID: "lot-fake-cdb-1", ItemID: accJobItemA, Name: "CDB Fake 1", Type: "FIXED_INCOME", Subtype: "CDB",
+		Status: "ACTIVE", Balance: 1000.5, Amount: &amount, CurrencyCode: "BRL", Issuer: "Banco Fake",
+		IssueDate: "2026-06-01", DueDate: "2028-06-01", UpdatedAt: "2026-12-18T10:00:00Z",
+	}
+	lot.Institution = &struct {
+		Name   string `json:"name"`
+		Number string `json:"number"`
+	}{Name: "Banco Fake", Number: "222.222.222-22"}
 	lots := []PluggyInvestment{
-		{
-			ID: "lot-fake-cdb-1", ItemID: accJobItemA, Name: "CDB Fake 1", Type: "FIXED_INCOME", Subtype: "CDB",
-			Status: "ACTIVE", Balance: 1000.5, Amount: &amount, CurrencyCode: "BRL", Issuer: "Banco Fake",
-			IssueDate: "2026-06-01", DueDate: "2028-06-01", UpdatedAt: "2026-12-18T10:00:00Z",
-		},
+		lot,
 		{ItemID: accJobItemA, Name: "Lote sem id", Type: "FIXED_INCOME", Subtype: "CDB", Status: "ACTIVE", Balance: 5},
 	}
 	if err := env.svc.upsertPluggyLots(context.Background(), lots); err != nil {
@@ -260,8 +409,17 @@ func mustExecPrivacy(t *testing.T, db *sql.DB, query string, args ...any) {
 	}
 }
 
+func maxImportJobID(t *testing.T, db *sql.DB) int64 {
+	t.Helper()
+	var id int64
+	if err := db.QueryRowContext(context.Background(), `SELECT COALESCE(MAX(id), 0) FROM import_jobs`).Scan(&id); err != nil {
+		t.Fatalf("read import_jobs high-water mark: %v", err)
+	}
+	return id
+}
+
 // requireJobStatus fails the test when the job did not end in want. The
-// detail is not printed on purpose: it is scanned, not shown.
+// detail is not printed: it is scanned, not shown.
 func requireJobStatus(t *testing.T, out accountsJobOutcome, want string) {
 	t.Helper()
 	if out.status != want {
@@ -269,15 +427,53 @@ func requireJobStatus(t *testing.T, out accountsJobOutcome, want string) {
 	}
 }
 
-// assertPrivacyScenario runs the full scan after one scenario: every table
-// from sqlite_master, every import_jobs.detail, the job outcomes (detail and
-// error) and the captured log. It requires a non-empty detail and log,
-// coverage of every new table plus import_jobs, and zero hits.
-func assertPrivacyScenario(t *testing.T, env *accountsJobEnv, logs *privacyLogCapture, outcomes ...accountsJobOutcome) piiScanReport {
+// privacyScenario is one run's state: its env, its log capture, and the
+// import_jobs id it starts after.
+type privacyScenario struct {
+	env        *privacyEnv
+	logs       *privacyLogCapture
+	sinceJobID int64
+}
+
+// requireServed proves that the request named by key reached the fake and
+// that the fake answered with the given status and a body carrying a fake
+// CPF. For /auth the fake records no request, so only the served log is
+// checked for it.
+func (sc privacyScenario) requireServed(t *testing.T, key string, status int) {
+	t.Helper()
+	if key != "auth" && !requestRecorded(sc.env.fake.recorded(), key) {
+		t.Errorf("fake did not receive request %s", key)
+	}
+	n := sc.env.served.count(func(e privacyServed) bool {
+		return e.key == key && e.status == status && e.markerBody
+	})
+	if n == 0 {
+		t.Errorf("fake did not serve status %d with a CPF body for %s", status, key)
+	}
+}
+
+// requireFailureBodies proves the scenario's failure bodies were served with
+// CPFs in them: at least one failure response carried a fake CPF. A fake that
+// loses its body fails here.
+func (sc privacyScenario) requireFailureBodies(t *testing.T) {
+	t.Helper()
+	n := sc.env.served.count(func(e privacyServed) bool { return e.status >= 400 && e.markerBody })
+	if n == 0 {
+		t.Errorf("fake served no failure response with a CPF body in this scenario")
+	}
+}
+
+// assertClean runs the full scan after the scenario: every table from
+// sqlite_master, this scenario's import_jobs rows and their details, the
+// job outcomes (detail and error), and the captured log. It requires a
+// non-empty detail and log, coverage of every new table plus import_jobs,
+// and zero hits. It returns the report so callers can inspect row counts.
+func (sc privacyScenario) assertClean(t *testing.T, outcomes ...accountsJobOutcome) piiScanReport {
 	t.Helper()
 	needles := privacyNeedles()
-	report := scanDatabaseForPII(t, env.svc.DB, needles)
-	requirePrivacyCoverage(t, env.svc.DB, report, privacyNewTables...)
+	db := sc.env.svc.DB
+	report := scanDatabaseForPII(t, db, needles, sc.sinceJobID)
+	requirePrivacyCoverage(t, db, report, privacyNewTables...)
 	for i, out := range outcomes {
 		if out.detail == "" {
 			t.Errorf("run %d: job detail is empty", i+1)
@@ -287,7 +483,7 @@ func assertPrivacyScenario(t *testing.T, env *accountsJobEnv, logs *privacyLogCa
 			report.scanText(fmt.Sprintf("run %d job error", i+1), out.err.Error(), needles)
 		}
 	}
-	captured := logs.String()
+	captured := sc.logs.String()
 	if captured == "" {
 		t.Errorf("captured log output is empty")
 	}
@@ -298,87 +494,127 @@ func assertPrivacyScenario(t *testing.T, env *accountsJobEnv, logs *privacyLogCa
 	return report
 }
 
+// requestRecorded reports whether recorded contains the exact request key.
+func requestRecorded(recorded []string, key string) bool {
+	for _, r := range recorded {
+		if r == key {
+			return true
+		}
+	}
+	return false
+}
+
 // ---- tests ----
 
 func TestPrivacyNoCPFAfterAccountsJob(t *testing.T) {
-	env := newAccountsJobEnv(t, accJobItemA, accJobItemB)
+	env := newPrivacyEnv(t, accJobItemA, accJobItemB)
 
 	t.Run("success runs twice", func(t *testing.T) {
-		logs := captureStandardLog(t)
-		setPrivacyWorld(env, privacyWorld{})
-		writePrivacyLotsAndOverride(t, env)
-		first := env.runJob()
+		sc := beginPrivacyScenario(t, env, privacyWorld{})
+		first := sc.env.runJob()
 		requireJobStatus(t, first, "completed")
-		second := env.runJob()
+		second := sc.env.runJob()
 		requireJobStatus(t, second, "completed")
-		assertPrivacyScenario(t, env, logs, first, second)
+		sc.requireServed(t, "items:"+accJobItemA, http.StatusOK)
+		sc.assertClean(t, first, second)
 	})
 
 	t.Run("identity supplies own documents", func(t *testing.T) {
-		logs := captureStandardLog(t)
-		setPrivacyWorld(env, privacyWorld{noTaxNumber: true})
-		writePrivacyLotsAndOverride(t, env)
-		out := env.runJob()
+		sc := beginPrivacyScenario(t, env, privacyWorld{noTaxNumber: true})
+		out := sc.env.runJob()
 		requireJobStatus(t, out, "completed")
-		if n := len(requestsTo(env.fake.recorded(), "identity:")); n == 0 {
-			t.Errorf("identity was not requested: the fallback path did not run")
-		}
-		assertPrivacyScenario(t, env, logs, out)
+		sc.requireServed(t, "identity:"+accJobItemA, http.StatusOK)
+		sc.assertClean(t, out)
 	})
 
-	failures := []struct {
+	// Each case names the exact unit the job must report and the request the
+	// fake must have served as a 500 with a CPF body. The unit text is the
+	// job's own: a BANK/CHECKING_ACCOUNT or CREDIT/CREDIT_CARD unit names the
+	// account by type, subtype and id suffix.
+	cases := []struct {
 		name       string
 		world      privacyWorld
 		wantStatus string
-		// wantDetail must appear in the job detail, so the failure path is
-		// shown to have run.
-		wantDetail string
+		wantUnit   string
+		exact      bool
+		servedKey  string
 	}{
-		{name: "transactions page two fails", world: privacyWorld{fail: privacyFailTransactions}, wantStatus: "failed", wantDetail: "transactions"},
-		{name: "bills fail", world: privacyWorld{fail: privacyFailBills}, wantStatus: "failed", wantDetail: "bills"},
-		{name: "items fail", world: privacyWorld{fail: privacyFailItems}, wantStatus: "failed", wantDetail: "status 500"},
-		{name: "accounts fail", world: privacyWorld{fail: privacyFailAccounts}, wantStatus: "failed", wantDetail: " accounts"},
-		{name: "auth fails", world: privacyWorld{fail: privacyFailAuth}, wantStatus: "failed", wantDetail: pluggyAccountsJobAuthFailed},
-		{name: "identity fails", world: privacyWorld{noTaxNumber: true, fail: privacyFailIdentity}, wantStatus: "completed", wantDetail: pluggyAccountsJobOwnUnavailable},
+		{
+			name: "transactions page two fails", world: privacyWorld{fail: privacyFailTransactions},
+			wantStatus: "failed", wantUnit: "BANK/CHECKING_ACCOUNT ...ba01 transactions",
+			servedKey: "tx:" + accJobBankA + ":p2",
+		},
+		{
+			name: "bills fail", world: privacyWorld{fail: privacyFailBills},
+			wantStatus: "failed", wantUnit: "CREDIT/CREDIT_CARD ...ca01 bills",
+			servedKey: "bills:" + accJobCardA,
+		},
+		{
+			name: "items fail", world: privacyWorld{fail: privacyFailItems},
+			wantStatus: "failed", wantUnit: "item ...ab12: GET /items/...ab12: status 500",
+			servedKey: "items:" + accJobItemA,
+		},
+		{
+			name: "accounts fail", world: privacyWorld{fail: privacyFailAccounts},
+			wantStatus: "failed", wantUnit: "item ...ab12 accounts",
+			servedKey: "accounts:" + accJobItemA,
+		},
+		{
+			name: "auth fails", world: privacyWorld{fail: privacyFailAuth},
+			wantStatus: "failed", wantUnit: pluggyAccountsJobAuthFailed, exact: true,
+			servedKey: "auth",
+		},
+		{
+			name: "identity fails", world: privacyWorld{noTaxNumber: true, fail: privacyFailIdentity},
+			wantStatus: "completed", wantUnit: pluggyAccountsJobOwnUnavailable,
+			servedKey: "identity:" + accJobItemA,
+		},
 	}
-	for _, tc := range failures {
+	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			logs := captureStandardLog(t)
-			setPrivacyWorld(env, tc.world)
-			writePrivacyLotsAndOverride(t, env)
-			out := env.runJob()
+			sc := beginPrivacyScenario(t, env, tc.world)
+			out := sc.env.runJob()
 			requireJobStatus(t, out, tc.wantStatus)
-			if !strings.Contains(out.detail, tc.wantDetail) {
-				t.Errorf("job detail does not mention %q: the failure path did not run", tc.wantDetail)
+			if tc.exact {
+				if out.detail != tc.wantUnit {
+					t.Errorf("job detail is not the fixed text %q", tc.wantUnit)
+				}
+			} else if !strings.Contains(out.detail, tc.wantUnit) {
+				t.Errorf("job detail does not name %q: the failing unit did not run", tc.wantUnit)
 			}
-			assertPrivacyScenario(t, env, logs, out)
+			sc.requireServed(t, tc.servedKey, http.StatusInternalServerError)
+			sc.requireFailureBodies(t)
+			sc.assertClean(t, out)
 		})
 	}
+
+	t.Run("unhealthy item answers 200 with CPF error fields", func(t *testing.T) {
+		envC := newPrivacyEnv(t, accJobItemA, accJobItemB, privacyItemC)
+		sc := beginPrivacyScenario(t, envC, privacyWorld{unhealthyItemC: true})
+		out := sc.env.runJob()
+		requireJobStatus(t, out, "failed")
+		const wantUnit = "item ...ef56: GET /items/...ef56: status LOGIN_ERROR executionStatus ERROR"
+		if !strings.Contains(out.detail, wantUnit) {
+			t.Errorf("job detail does not name %q: the unhealthy item did not run", wantUnit)
+		}
+		sc.requireServed(t, "items:"+privacyItemC, http.StatusOK)
+		sc.assertClean(t, out)
+	})
 }
 
 func TestPrivacyScanCoversEveryTable(t *testing.T) {
-	env := newAccountsJobEnv(t, accJobItemA, accJobItemB)
-	logs := captureStandardLog(t)
-	setPrivacyWorld(env, privacyWorld{})
-	writePrivacyLotsAndOverride(t, env)
-	out := env.runJob()
+	env := newPrivacyEnv(t, accJobItemA, accJobItemB)
+	sc := beginPrivacyScenario(t, env, privacyWorld{})
+	out := sc.env.runJob()
 	requireJobStatus(t, out, "completed")
 
 	// A table the production code never heard of: the scan must still read it.
 	mustExecPrivacy(t, env.svc.DB, `CREATE TABLE privacy_probe_extra (note TEXT, n INTEGER)`)
 	mustExecPrivacy(t, env.svc.DB, `INSERT INTO privacy_probe_extra(note, n) VALUES(?, ?)`, "no document here", 7)
 
-	report := scanDatabaseForPII(t, env.svc.DB, privacyNeedles())
+	report := sc.assertClean(t, out)
 	if got := report.rows["privacy_probe_extra"]; got != 1 {
-		t.Fatalf("extra table: %d rows scanned, want 1", got)
-	}
-	requirePrivacyCoverage(t, env.svc.DB, report, privacyNewTables...)
-	report.scanText("captured log", logs.String(), privacyNeedles())
-	if logs.String() == "" {
-		t.Errorf("captured log output is empty")
-	}
-	if report.hitCount() > 0 {
-		t.Errorf("privacy scan found CPF values:\n%s", report)
+		t.Errorf("extra table: %d rows scanned, want 1", got)
 	}
 }
 
@@ -387,7 +623,7 @@ func TestPrivacyScanDetectsPlantedValues(t *testing.T) {
 	needles := privacyNeedles()
 	logs := captureStandardLog(t)
 
-	clean := scanDatabaseForPII(t, svc.DB, needles)
+	clean := scanDatabaseForPII(t, svc.DB, needles, 0)
 	if clean.hitCount() != 0 {
 		t.Fatalf("clean database has hits:\n%s", clean)
 	}
@@ -404,7 +640,7 @@ func TestPrivacyScanDetectsPlantedValues(t *testing.T) {
 		t.Fatalf("create planted job: %v", err)
 	}
 
-	report := scanDatabaseForPII(t, svc.DB, needles)
+	report := scanDatabaseForPII(t, svc.DB, needles, 0)
 	report.scanText("captured log", logs.String(), needles)
 
 	wants := []piiHit{
@@ -436,13 +672,13 @@ func TestPrivacyScanDetectsPlantedValues(t *testing.T) {
 }
 
 func TestPrivacyDescriptionsAreMaskedEndToEnd(t *testing.T) {
-	env := newAccountsJobEnv(t, accJobItemA, accJobItemB)
-	captureStandardLog(t)
-	setPrivacyWorld(env, privacyWorld{})
-	writePrivacyLotsAndOverride(t, env)
-	out := env.runJob()
+	env := newPrivacyEnv(t, accJobItemA, accJobItemB)
+	sc := beginPrivacyScenario(t, env, privacyWorld{})
+	out := sc.env.runJob()
 	requireJobStatus(t, out, "completed")
 
+	// Mismatches print only lengths and booleans: the stored values are
+	// never printed, even though they are fake.
 	checked := 0
 	for _, acc := range privacyAccounts {
 		for _, tpl := range privacyTxTemplates {
@@ -456,10 +692,12 @@ func TestPrivacyDescriptionsAreMaskedEndToEnd(t *testing.T) {
 				t.Fatalf("load transaction %s: %v", id, err)
 			}
 			if desc != tpl.expDesc {
-				t.Errorf("transaction %s: description stored as %q, want %q", id, desc, tpl.expDesc)
+				t.Errorf("transaction %s: stored description differs from the expected masked form (stored %d bytes, expected %d; still holds a CPF-like value: %t)",
+					id, len(desc), len(tpl.expDesc), privacyHasMarker(desc))
 			}
 			if raw != tpl.expRaw {
-				t.Errorf("transaction %s: description_raw stored as %q, want %q", id, raw, tpl.expRaw)
+				t.Errorf("transaction %s: stored description_raw differs from the expected masked form (stored %d bytes, expected %d; still holds a CPF-like value: %t)",
+					id, len(raw), len(tpl.expRaw), privacyHasMarker(raw))
 			}
 			checked++
 		}
@@ -468,4 +706,5 @@ func TestPrivacyDescriptionsAreMaskedEndToEnd(t *testing.T) {
 	if checked != 10 {
 		t.Fatalf("checked %d transactions, want 10", checked)
 	}
+	sc.assertClean(t, out)
 }
