@@ -111,7 +111,7 @@ There is no explicit build step for development. For production:
 
 - **Package layout follows clean architecture**: config → db → models → services → httpapi. Layers only import downward.
 - **All handlers live in `httpapi/router.go`**. A handler calls a `Service` method and writes JSON.
-- **Service struct** (`internal/services/service.go`) is the only layer that touches the database. SQL lives inside the `services` package (`service.go` and the feature files such as `history.go`, `quotes.go`, `sentiment.go`, `pluggy_lots.go`) and `db.go`.
+- **The `Service` struct** (in the `services` package) is the only layer that touches the database. SQL lives inside the `services` package (`service.go` and the feature files such as `history.go`, `quotes.go`, `sentiment.go`, `pluggy_lots.go`) and `db.go`.
 - **Error responses** always use `{"detail": "message"}` with an appropriate HTTP status code.
 - **Async jobs**: POST endpoints that trigger long-running work return `202 Accepted` with a job ID immediately; clients poll `GET /portfolio/import-jobs/latest`.
 - **CORS**: The CORS middleware (`router.go`) permits `http://localhost:3000` only. Update this if the frontend port changes.
@@ -168,7 +168,7 @@ Managed automatically by Go migrations in `internal/db/db.go`. Tables:
 | `positions.avg_price_manual` | User-entered average price; `upsertHoldings` keeps it over the source's value |
 | `dismissed_removed_positions` | Removed positions the user dismissed (ticker + dismissed snapshot date) |
 | `position_snapshots` | One row per position per day (BRT), written after each successful sync; feeds the growth chart |
-| `fixed_income_lots` | One row per Pluggy fixed-income/government-bond investment (incl. withdrawn), written on every Pluggy positions sync; never deleted for being missing from a response |
+| `fixed_income_lots` | One row per Pluggy fixed-income/government-bond investment (incl. withdrawn), written on every successful Pluggy positions sync (a missing balance is stored as 0); never deleted for being missing from a response |
 | `pluggy_items` | Pluggy items as last checked (created, filled by later PRs) |
 | `accounts` | Pluggy accounts (created, filled by later PRs) |
 | `transactions` | Pluggy bank/card transactions (created, filled by later PRs) |
