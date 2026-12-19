@@ -91,9 +91,41 @@ func digitsOnlyCPF(value string) (string, bool) {
 	return digits, true
 }
 
-// syncPluggyAccountsForItem fetches every page of GET /accounts for one
+// pluggyAccountRef identifies one account upserted by an item's accounts
+// sync. ID keys the transactions and bills syncs; Type and Subtype name the
+// account in the job detail (never its name or marketing name).
+type pluggyAccountRef struct {
+	ID      string
+	Type    string
+	Subtype string
+}
+
+// pluggyItemAccountsResult is what one healthy item's accounts sync did.
+// OwnDocs is the item's own document set (see syncPluggyAccountsForItemDetailed);
+// Accounts lists the accounts written this run, in Pluggy's order, and
+// SkippedNoID counts the accounts without an id that were not written.
+type pluggyItemAccountsResult struct {
+	OwnDocs     map[string]struct{}
+	Accounts    []pluggyAccountRef
+	SkippedNoID int
+}
+
+// syncPluggyAccountsForItem keeps the PR 6 contract: it returns only the
+// item's own document set. See syncPluggyAccountsForItemDetailed for the
+// full result the accounts job needs.
+func (s *Service) syncPluggyAccountsForItem(ctx context.Context, client *http.Client, apiKey, itemID, runAt string) (map[string]struct{}, error) {
+	res, err := s.syncPluggyAccountsForItemDetailed(ctx, client, apiKey, itemID, runAt)
+	if err != nil {
+		return nil, err
+	}
+	return res.OwnDocs, nil
+}
+
+// syncPluggyAccountsForItemDetailed fetches every page of GET /accounts for one
 // (already checked healthy) item, upserts all of its accounts in a single
-// transaction, and returns the item's own document numbers: the digits-only
+// transaction, and returns the item's own document numbers (OwnDocs), the
+// accounts written (Accounts) and the id-less count (SkippedNoID). The
+// document numbers are the digits-only
 // CPFs collected from its bank accounts' taxNumber. Credit accounts are
 // ignored for documents. The returned set is the only place a document
 // exists — taxNumber is never stored, logged or included in an error.
@@ -102,19 +134,19 @@ func digitsOnlyCPF(value string) (string, bool) {
 // the caller owns the clock.
 //
 // Paging follows the response: page 1, 2, ... until page >= totalPages,
-// with a guard of maxPluggyAccountsPages pages. Any failure returns a nil
-// set: the caller marks this item failed and continues with the others,
+// with a guard of maxPluggyAccountsPages pages. Any failure returns the zero
+// result: the caller marks this item failed and continues with the others,
 // and nothing is written unless every page was fetched successfully. An
 // /accounts failure carries the endpoint plus the HTTP status code or a
 // fixed cause text only (never a response body, never a URL/host, never a
 // document); an upsert failure instead returns errPluggyAccountsUpsert
 // (see its comment), so the caller can tell a DB failure from an API
 // failure with errors.Is.
-func (s *Service) syncPluggyAccountsForItem(ctx context.Context, client *http.Client, apiKey, itemID, runAt string) (map[string]struct{}, error) {
+func (s *Service) syncPluggyAccountsForItemDetailed(ctx context.Context, client *http.Client, apiKey, itemID, runAt string) (pluggyItemAccountsResult, error) {
 	accounts := make([]pluggyAccountPayload, 0)
 	for page := 1; ; page++ {
 		if page > maxPluggyAccountsPages {
-			return nil, fmt.Errorf("GET /accounts: too many pages")
+			return pluggyItemAccountsResult{}, fmt.Errorf("GET /accounts: too many pages")
 		}
 		q := url.Values{}
 		q.Set("itemId", itemID)
@@ -122,7 +154,7 @@ func (s *Service) syncPluggyAccountsForItem(ctx context.Context, client *http.Cl
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.pluggyBaseURL()+"/accounts?"+q.Encode(), nil)
 		if err != nil {
 			// Never return the raw error: it contains the base URL (host).
-			return nil, fmt.Errorf("GET /accounts: build request failed")
+			return pluggyItemAccountsResult{}, fmt.Errorf("GET /accounts: build request failed")
 		}
 		req.Header.Set("X-API-KEY", apiKey)
 		req.Header.Set("Accept", "application/json")
@@ -134,13 +166,13 @@ func (s *Service) syncPluggyAccountsForItem(ctx context.Context, client *http.Cl
 			if ctxErr := ctx.Err(); ctxErr != nil {
 				cause = ctxErr.Error()
 			}
-			return nil, fmt.Errorf("GET /accounts: %s", cause)
+			return pluggyItemAccountsResult{}, fmt.Errorf("GET /accounts: %s", cause)
 		}
 		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 20<<20))
 		resp.Body.Close()
 		if resp.StatusCode != http.StatusOK {
 			// Endpoint + status code only: a body can carry personal data.
-			return nil, fmt.Errorf("GET /accounts: status %d", resp.StatusCode)
+			return pluggyItemAccountsResult{}, fmt.Errorf("GET /accounts: status %d", resp.StatusCode)
 		}
 		var out struct {
 			Page       int                    `json:"page"`
@@ -149,7 +181,7 @@ func (s *Service) syncPluggyAccountsForItem(ctx context.Context, client *http.Cl
 			Results    []pluggyAccountPayload `json:"results"`
 		}
 		if err := json.Unmarshal(raw, &out); err != nil {
-			return nil, fmt.Errorf("GET /accounts: invalid response")
+			return pluggyItemAccountsResult{}, fmt.Errorf("GET /accounts: invalid response")
 		}
 		accounts = append(accounts, out.Results...)
 		if page >= out.TotalPages {
@@ -173,9 +205,28 @@ func (s *Service) syncPluggyAccountsForItem(ctx context.Context, client *http.Cl
 	}
 
 	if err := s.upsertPluggyAccounts(ctx, itemID, accounts, runAt); err != nil {
-		return nil, err
+		return pluggyItemAccountsResult{}, err
 	}
-	return ownDocuments, nil
+
+	// The written accounts are the ones upsertPluggyAccounts keys: the same
+	// blank-id rule decides what is skipped, so the counts match the rows.
+	// An account id repeated across pages (or within one) is listed once,
+	// at its first occurrence, so phase 2 syncs and counts it once. The
+	// upsert above already keeps one row per id.
+	result := pluggyItemAccountsResult{OwnDocs: ownDocuments, Accounts: make([]pluggyAccountRef, 0, len(accounts))}
+	seenAccounts := make(map[string]struct{}, len(accounts))
+	for _, account := range accounts {
+		if strings.TrimSpace(account.ID) == "" {
+			result.SkippedNoID++
+			continue
+		}
+		if _, dup := seenAccounts[account.ID]; dup {
+			continue
+		}
+		seenAccounts[account.ID] = struct{}{}
+		result.Accounts = append(result.Accounts, pluggyAccountRef{ID: account.ID, Type: account.Type, Subtype: account.Subtype})
+	}
+	return result, nil
 }
 
 // upsertPluggyAccounts writes all of one item's accounts in a single
