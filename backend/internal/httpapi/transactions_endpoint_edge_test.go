@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// Edge cases for GET /transactions (PR 16 review). Fake data only.
+// Edge cases for GET /transactions. Fake data only.
 
 // A huge page number must not wrap the offset and return page 1's rows: the
 // page is past the end, so items is [] and total is the real count.

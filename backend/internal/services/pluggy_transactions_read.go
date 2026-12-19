@@ -24,19 +24,9 @@ type TransactionFilter struct {
 	PageSize   int    // at least 1; the HTTP layer applies the upper bound
 }
 
-// ListPluggyTransactions returns one page of transactions and the total
-// number of rows that match the filter.
-//
-// The scope is the configured items (PLUGGY_ITEM_IDS) unless IncludeAll is
-// set. The account filter never widens that scope. Transactions are joined
-// to accounts with a LEFT JOIN, so with IncludeAll a transaction whose
-// account row is missing is still returned. The effective category is
-// COALESCE(NULLIF(override, ”), pluggy_category): an override stored as ”
-// counts as absent, and the same rule decides the returned override field
-// (null when absent or ”). Rows are sorted by date DESC, id DESC.
-// The items slice is never nil.
-//
-// Amounts come back as stored; no summing happens here.
+// ListPluggyTransactions returns one page and the count of matching rows. Scope
+// is the configured items unless IncludeAll is set, and the account filter never
+// widens it. The category filter matches the effective category: an override of "" is absent.
 func (s *Service) ListPluggyTransactions(ctx context.Context, f TransactionFilter) ([]models.TransactionResponse, int, error) {
 	var conds []string
 	var args []any
@@ -73,6 +63,7 @@ func (s *Service) ListPluggyTransactions(ctx context.Context, f TransactionFilte
 	if len(conds) > 0 {
 		where = " WHERE " + strings.Join(conds, " AND ")
 	}
+	// LEFT JOIN: with IncludeAll, a transaction whose account row is missing still comes back.
 	from := ` FROM transactions t
 		LEFT JOIN transaction_overrides o ON o.transaction_id = t.id
 		LEFT JOIN accounts a ON a.id = t.account_id`

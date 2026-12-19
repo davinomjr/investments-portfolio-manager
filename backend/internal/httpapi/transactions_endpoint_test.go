@@ -14,7 +14,7 @@ import (
 	"investments-portfolio-manager/backend/internal/services"
 )
 
-// GET /transactions (PR 16). Fake data only; ids, account ids and item ids are
+// GET /transactions. Fake data only; ids, account ids and item ids are
 // invented. Account rows come from seedAccount in accounts_endpoint_test.go.
 
 // txSeed is one row of the transactions table. Status and Type default to

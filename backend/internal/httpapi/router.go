@@ -373,11 +373,9 @@ func (s *Server) handleTransactions(w http.ResponseWriter, r *http.Request) {
 
 // parseTransactionFilter validates the GET /transactions query. It returns the
 // fixed 400 text of the first invalid parameter, or "" when the query is valid.
-// A parameter that is present but empty is invalid, except all, which only
-// counts when it is exactly "1". The empty-category 400 applies to the
-// category= query parameter because no override write endpoint exists in this
-// stack, so an empty override can only come from storage and is treated as
-// absent instead.
+// A present but empty parameter is invalid, except all, which counts only when
+// it is exactly "1". An empty override can only come from storage, so it is
+// treated as absent.
 func parseTransactionFilter(q url.Values) (services.TransactionFilter, string) {
 	f := services.TransactionFilter{
 		IncludeAll: q.Get("all") == "1",
