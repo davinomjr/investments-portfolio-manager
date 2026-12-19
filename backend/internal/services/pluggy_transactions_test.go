@@ -23,8 +23,10 @@ type pluggyTxRequest struct {
 	Path         string
 	APIKey       string
 	AccountID    string
+	AccountIDs   []string
 	HasAccountID bool
 	DateFrom     string
+	DateFroms    []string
 	HasDateFrom  bool
 	Cursor       string
 }
@@ -48,8 +50,10 @@ func (f *pluggyTxFake) serve(w http.ResponseWriter, r *http.Request) {
 		Path:         r.URL.Path,
 		APIKey:       r.Header.Get("X-API-KEY"),
 		AccountID:    query.Get("accountId"),
+		AccountIDs:   append([]string(nil), query["accountId"]...),
 		HasAccountID: hasAccountID,
 		DateFrom:     query.Get("dateFrom"),
+		DateFroms:    append([]string(nil), query["dateFrom"]...),
 		HasDateFrom:  hasDateFrom,
 		Cursor:       query.Get("cursor"),
 	}
@@ -144,7 +148,10 @@ func pluggyTxPageBody(next *string, ids ...string) string {
 	}
 	nextJSON := "null"
 	if next != nil {
-		nextJSON = fmt.Sprintf("%q", *next)
+		// Marshal (not %q) so a control character in a malformed-next
+		// test arrives as a valid JSON \u escape the client can decode.
+		rawNext, _ := json.Marshal(*next)
+		nextJSON = string(rawNext)
 	}
 	return fmt.Sprintf(`{"results":[%s],"next":%s}`, strings.Join(results, ","), nextJSON)
 }
@@ -182,6 +189,16 @@ func assertTxRequests(t *testing.T, reqs []pluggyTxRequest, accountID, dateFrom 
 		}
 		if req.APIKey != "k" {
 			t.Errorf("request %d X-API-KEY=%q, want k", i+1, req.APIKey)
+		}
+		if len(req.AccountIDs) != 1 {
+			t.Errorf("request %d accountId values=%v, want exactly one", i+1, req.AccountIDs)
+		}
+		if dateFrom == "" {
+			if len(req.DateFroms) != 0 {
+				t.Errorf("request %d dateFrom values=%v, want none on a full history", i+1, req.DateFroms)
+			}
+		} else if len(req.DateFroms) != 1 {
+			t.Errorf("request %d dateFrom values=%v, want exactly one", i+1, req.DateFroms)
 		}
 		if !req.HasAccountID || req.AccountID != accountID {
 			t.Errorf("request %d accountId=%q (present %v), want %q", i+1, req.AccountID, req.HasAccountID, accountID)
@@ -273,14 +290,12 @@ func TestTxCursorReAddsMissingParams(t *testing.T) {
 		{"both missing", "?cursor=page2"},
 		{"only dateFrom missing", "?cursor=page2&accountId=acc-1"},
 		{"only accountId missing", "?cursor=page2&dateFrom=2026-11-01"},
-		{"bare question mark", "?"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			fake := &pluggyTxFake{
 				respond: func(req pluggyTxRequest, n int) (int, string) {
-					// Page 2 ends the cursor whoever it was reached as:
-					// the bare "?" case carries no cursor to switch on.
+					// Page 2 ends the cursor.
 					if n > 1 {
 						return http.StatusOK, pluggyTxPageBody(nil, "tx-2")
 					}
@@ -556,5 +571,233 @@ func TestTxCursorContextCancelKeepsPages(t *testing.T) {
 	assertTxIDs(t, results, "tx-1", "tx-2")
 	if got := len(fake.recorded()); got != 1 {
 		t.Errorf("requests=%d, want 1 (page 2 never reached the server)", got)
+	}
+}
+
+func TestTxCursorRejectsFragmentInNext(t *testing.T) {
+	fake := &pluggyTxFake{
+		respond: func(req pluggyTxRequest, n int) (int, string) {
+			if req.Cursor == "" {
+				return http.StatusOK, pluggyTxPageBody(pluggyTxNext("?cursor=page2#frag"), "tx-1")
+			}
+			// Reached only if the fragment is (wrongly) accepted and the
+			// cursor is followed to a successful end.
+			return http.StatusOK, pluggyTxPageBody(nil, "tx-2")
+		},
+	}
+	srv := newPluggyTxFakeServer(t, fake)
+	svc := newPluggyTxService(t, srv)
+
+	results, err := svc.fetchPluggyTransactionPages(context.Background(), srv.Client(), "k", "acc-1", "2026-11-01")
+	if err == nil {
+		t.Fatal("want an error for a next containing '#'")
+	}
+	if want := "GET /v2/transactions: invalid next"; err.Error() != want {
+		t.Errorf("error=%q, want fixed text %q", err.Error(), want)
+	}
+	if strings.Contains(err.Error(), "#frag") {
+		t.Errorf("error %q echoes the fragment", err.Error())
+	}
+	assertTxIDs(t, results, "tx-1")
+	reqs := fake.recorded()
+	if len(reqs) != 1 {
+		t.Errorf("requests=%d, want 1 (no follow-up request after a fragment next)", len(reqs))
+	}
+	assertTxRequests(t, reqs, "acc-1", "2026-11-01")
+}
+
+func TestTxCursorRejectsConflictingParams(t *testing.T) {
+	cases := []struct {
+		name     string
+		next     string
+		dateFrom string
+	}{
+		{"other accountId", "?cursor=page2&accountId=acc-other", "2026-11-01"},
+		{"duplicate accountId", "?cursor=page2&accountId=acc-1&accountId=acc-1", "2026-11-01"},
+		{"empty accountId", "?cursor=page2&accountId=", "2026-11-01"},
+		{"different dateFrom", "?cursor=page2&dateFrom=2026-10-01", "2026-11-01"},
+		{"dateFrom present on full history", "?cursor=page2&dateFrom=2026-11-01", ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			fake := &pluggyTxFake{
+				respond: func(req pluggyTxRequest, n int) (int, string) {
+					if req.Cursor == "" {
+						return http.StatusOK, pluggyTxPageBody(pluggyTxNext(c.next), "tx-1")
+					}
+					return http.StatusOK, pluggyTxPageBody(nil, "tx-2")
+				},
+			}
+			srv := newPluggyTxFakeServer(t, fake)
+			svc := newPluggyTxService(t, srv)
+
+			results, err := svc.fetchPluggyTransactionPages(context.Background(), srv.Client(), "k", "acc-1", c.dateFrom)
+			if err == nil {
+				t.Fatalf("want an error for a conflicting next %q", c.next)
+			}
+			if want := "GET /v2/transactions: invalid next"; err.Error() != want {
+				t.Errorf("error=%q, want fixed text %q", err.Error(), want)
+			}
+			if strings.Contains(err.Error(), c.next) {
+				t.Errorf("error %q echoes the next value %q", err.Error(), c.next)
+			}
+			assertTxIDs(t, results, "tx-1")
+			reqs := fake.recorded()
+			if len(reqs) != 1 {
+				t.Errorf("requests=%d, want 1 (no request is made after a conflicting next)", len(reqs))
+			}
+			assertTxRequests(t, reqs, "acc-1", c.dateFrom)
+		})
+	}
+}
+
+func TestTxCursorRepeatDetectionIsNormalised(t *testing.T) {
+	t.Run("a-b-a loop", func(t *testing.T) {
+		fake := &pluggyTxFake{
+			respond: func(req pluggyTxRequest, n int) (int, string) {
+				switch req.Cursor {
+				case "":
+					return http.StatusOK, pluggyTxPageBody(pluggyTxNext("?cursor=b"), "tx-1")
+				case "b":
+					return http.StatusOK, pluggyTxPageBody(pluggyTxNext("?cursor=a"), "tx-2")
+				case "a":
+					return http.StatusOK, pluggyTxPageBody(pluggyTxNext("?cursor=b"), "tx-3")
+				default:
+					return http.StatusNotFound, `{}`
+				}
+			},
+		}
+		srv := newPluggyTxFakeServer(t, fake)
+		svc := newPluggyTxService(t, srv)
+
+		results, err := svc.fetchPluggyTransactionPages(context.Background(), srv.Client(), "k", "acc-1", "2026-11-01")
+		if err == nil {
+			t.Fatal("want a repeated-next error for an A-B-A cursor loop")
+		}
+		if want := "GET /v2/transactions: repeated next"; err.Error() != want {
+			t.Errorf("error=%q, want %q", err.Error(), want)
+		}
+		assertTxIDs(t, results, "tx-1", "tx-2", "tx-3")
+		reqs := fake.recorded()
+		if len(reqs) != 3 {
+			t.Errorf("requests=%d, want 3 (the repeated next is never followed)", len(reqs))
+		}
+		assertTxRequests(t, reqs, "acc-1", "2026-11-01")
+	})
+
+	t.Run("next equals first page query", func(t *testing.T) {
+		cases := []struct {
+			name string
+			next string
+		}{
+			{"exact", "?accountId=acc-1&dateFrom=2026-11-01"},
+			{"reordered", "?dateFrom=2026-11-01&accountId=acc-1"},
+			{"bare question mark re-adds to the first query", "?"},
+		}
+		for _, c := range cases {
+			t.Run(c.name, func(t *testing.T) {
+				fake := &pluggyTxFake{
+					respond: func(req pluggyTxRequest, n int) (int, string) {
+						if n == 1 {
+							return http.StatusOK, pluggyTxPageBody(pluggyTxNext(c.next), "tx-1")
+						}
+						return http.StatusOK, pluggyTxPageBody(nil, "tx-2")
+					},
+				}
+				srv := newPluggyTxFakeServer(t, fake)
+				svc := newPluggyTxService(t, srv)
+
+				results, err := svc.fetchPluggyTransactionPages(context.Background(), srv.Client(), "k", "acc-1", "2026-11-01")
+				if err == nil {
+					t.Fatalf("want a repeated-next error for a next equal to the first query %q", c.next)
+				}
+				if want := "GET /v2/transactions: repeated next"; err.Error() != want {
+					t.Errorf("error=%q, want %q", err.Error(), want)
+				}
+				assertTxIDs(t, results, "tx-1")
+				reqs := fake.recorded()
+				if len(reqs) != 1 {
+					t.Errorf("requests=%d, want 1 (the first query is never re-followed)", len(reqs))
+				}
+				assertTxRequests(t, reqs, "acc-1", "2026-11-01")
+			})
+		}
+	})
+
+	t.Run("cursor with and without params normalises to the same suffix", func(t *testing.T) {
+		fake := &pluggyTxFake{
+			respond: func(req pluggyTxRequest, n int) (int, string) {
+				switch req.Cursor {
+				case "":
+					return http.StatusOK, pluggyTxPageBody(pluggyTxNext("?cursor=a"), "tx-1")
+				case "a":
+					// The same cursor, now spelled with the params the
+					// client re-added: after normalisation it is the
+					// suffix already followed for page 2.
+					return http.StatusOK, pluggyTxPageBody(
+						pluggyTxNext("?cursor=a&accountId=acc-1&dateFrom=2026-11-01"), "tx-2")
+				default:
+					return http.StatusOK, pluggyTxPageBody(nil, "tx-3")
+				}
+			},
+		}
+		srv := newPluggyTxFakeServer(t, fake)
+		svc := newPluggyTxService(t, srv)
+
+		results, err := svc.fetchPluggyTransactionPages(context.Background(), srv.Client(), "k", "acc-1", "2026-11-01")
+		if err == nil {
+			t.Fatal("want a repeated-next error when a next normalises to an earlier suffix")
+		}
+		if want := "GET /v2/transactions: repeated next"; err.Error() != want {
+			t.Errorf("error=%q, want %q", err.Error(), want)
+		}
+		assertTxIDs(t, results, "tx-1", "tx-2")
+		reqs := fake.recorded()
+		if len(reqs) != 2 {
+			t.Errorf("requests=%d, want 2 (normalisation catches the repeat at page 2)", len(reqs))
+		}
+		assertTxRequests(t, reqs, "acc-1", "2026-11-01")
+	})
+}
+
+func TestTxCursorMalformedNextBranches(t *testing.T) {
+	cases := []struct {
+		name string
+		next string
+	}{
+		{"invalid escape", "?%zz"},
+		{"control character", "?cursor=a\x01b"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			fake := &pluggyTxFake{
+				respond: func(req pluggyTxRequest, n int) (int, string) {
+					if n == 1 {
+						return http.StatusOK, pluggyTxPageBody(pluggyTxNext(c.next), "tx-1")
+					}
+					return http.StatusOK, pluggyTxPageBody(nil, "tx-2")
+				},
+			}
+			srv := newPluggyTxFakeServer(t, fake)
+			svc := newPluggyTxService(t, srv)
+			host := strings.TrimPrefix(srv.URL, "http://")
+
+			results, err := svc.fetchPluggyTransactionPages(context.Background(), srv.Client(), "k", "acc-1", "2026-11-01")
+			if err == nil {
+				t.Fatalf("want an error for a malformed next %q", c.next)
+			}
+			if want := "GET /v2/transactions: invalid next"; err.Error() != want {
+				t.Errorf("error=%q, want fixed text %q", err.Error(), want)
+			}
+			if strings.Contains(err.Error(), c.next) || strings.Contains(err.Error(), host) {
+				t.Errorf("error %q echoes the next value or leaks the host", err.Error())
+			}
+			assertTxIDs(t, results, "tx-1")
+			reqs := fake.recorded()
+			if len(reqs) != 1 {
+				t.Errorf("requests=%d, want 1 (no follow-up request after a malformed next)", len(reqs))
+			}
+			assertTxRequests(t, reqs, "acc-1", "2026-11-01")
+		})
 	}
 }
