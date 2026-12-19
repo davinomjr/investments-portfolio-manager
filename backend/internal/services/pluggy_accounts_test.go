@@ -403,13 +403,11 @@ func TestAccountsItemHealthTransportFailureRecorded(t *testing.T) {
 	if health.HealthError != want {
 		t.Errorf("HealthError=%q, want %q", health.HealthError, want)
 	}
-	for _, msg := range []string{health.HealthError} {
-		if strings.Contains(msg, "111.111.111-11") {
-			t.Errorf("HealthError %q leaks body text", msg)
-		}
-		if strings.Contains(msg, host) {
-			t.Errorf("HealthError %q leaks the URL host %q", msg, host)
-		}
+	if strings.Contains(health.HealthError, "111.111.111-11") {
+		t.Errorf("HealthError %q leaks body text", health.HealthError)
+	}
+	if strings.Contains(health.HealthError, host) {
+		t.Errorf("HealthError %q leaks the URL host %q", health.HealthError, host)
 	}
 
 	row := loadStoredPluggyItem(t, svc, "item-1")
@@ -562,5 +560,35 @@ func TestAccountsItemHealthUpsertFailureIsDistinct(t *testing.T) {
 	}
 	if health.Healthy {
 		t.Errorf("health=%+v, want not healthy when recording failed", health)
+	}
+}
+
+// A request that cannot even be built is the one request-side failure
+// returned as a Go error, and that error must carry only the endpoint
+// label -- never the base URL (host) it was built from.
+func TestAccountsItemHealthBuildRequestErrorHasNoBaseURL(t *testing.T) {
+	svc := newTestServiceWithConfig(t, config.Config{
+		DefaultUserID:      1,
+		PluggyClientID:     "id",
+		PluggyClientSecret: "secret",
+		PluggyItemIDs:      []string{"item-1"},
+		PluggyBaseURL:      "http://inva\x00lid.example",
+	})
+
+	health, err := svc.checkPluggyItemHealth(context.Background(), &http.Client{}, "k", "item-1")
+	if err == nil {
+		t.Fatal("want an error when the request cannot be built")
+	}
+	want := "GET /items/item-1: build request failed"
+	if err.Error() != want {
+		t.Errorf("error=%q, want %q", err.Error(), want)
+	}
+	for _, leaked := range []string{"inva", "lid.example", "\x00"} {
+		if strings.Contains(err.Error(), leaked) {
+			t.Errorf("error %q leaks base URL text %q", err.Error(), leaked)
+		}
+	}
+	if health.Healthy || health.HealthError != "" {
+		t.Errorf("health=%+v, want the zero result when the request cannot be built", health)
 	}
 }

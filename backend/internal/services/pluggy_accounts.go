@@ -78,8 +78,9 @@ func sanitizePluggyItemCode(value string) string {
 //   - unhealthy status: Healthy=false, HealthError built from the
 //     (sanitized) status and executionStatus codes, error=nil.
 //   - request failure (non-200, transport, decode): Healthy=false and
-//     HealthError carries the endpoint and the HTTP status code only —
-//     never a response body, the URL host, or a wrapped *url.Error.
+//     HealthError carries the endpoint and either the HTTP status code or
+//     our own fixed cause text (request failed / invalid response / the
+//     context error), never a body or URL host.
 //     error=nil: this item is skipped and marked failed, the rest of the
 //     sync continues. A failure caused by a cancelled or expired context
 //     is still recorded (see recordFailure).
@@ -104,7 +105,8 @@ func (s *Service) checkPluggyItemHealth(ctx context.Context, client *http.Client
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.pluggyBaseURL()+endpoint, nil)
 	if err != nil {
-		return pluggyItemHealth{}, err
+		// Never return the raw error: it contains the base URL (host).
+		return pluggyItemHealth{}, fmt.Errorf("GET %s: build request failed", endpoint)
 	}
 	req.Header.Set("X-API-KEY", apiKey)
 	req.Header.Set("Accept", "application/json")
@@ -140,7 +142,7 @@ func (s *Service) checkPluggyItemHealth(ctx context.Context, client *http.Client
 	if !healthy {
 		healthError = fmt.Sprintf("GET %s: status %s executionStatus %s", endpoint, item.Status, item.ExecutionStatus)
 	}
-	if err := s.upsertPluggyItemHealth(ctx, itemID, item, healthError, checkedAt); err != nil {
+	if err := s.upsertPluggyItemHealth(context.WithoutCancel(ctx), itemID, item, healthError, checkedAt); err != nil {
 		return pluggyItemHealth{}, err
 	}
 	return pluggyItemHealth{Healthy: healthy, HealthError: healthError}, nil
