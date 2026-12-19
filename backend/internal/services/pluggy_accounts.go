@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 )
 
@@ -39,20 +40,49 @@ type pluggyItemPayload struct {
 	} `json:"connector"`
 }
 
+// sanitizePluggyItemCode caps a Pluggy status code for use in health_error
+// and the stored columns: at most 64 characters, only [A-Za-z0-9_], with
+// every other character replaced by '_'. A status code from a response
+// must never be able to smuggle long or odd text (or a response body
+// fragment) into our own columns.
+func sanitizePluggyItemCode(value string) string {
+	const maxLen = 64
+	var b strings.Builder
+	b.Grow(maxLen)
+	n := 0
+	for _, r := range value {
+		if n >= maxLen {
+			break
+		}
+		if (r >= 'A' && r <= 'Z') || (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '_' {
+			b.WriteRune(r)
+		} else {
+			b.WriteRune('_')
+		}
+		n++
+	}
+	return b.String()
+}
+
 // checkPluggyItemHealth fetches GET /items/{itemID} and upserts the result
 // into pluggy_items. Unlike checkPluggyItem — the positions path, which
 // fails the whole sync on an unhealthy item — an unhealthy item or a failed
-// request is recorded and reported as Healthy=false so the caller can skip
-// this item, mark it failed and keep syncing the others:
+// request is recorded and reported as Healthy=false with a nil error, so
+// the caller can skip this item, mark it failed and keep syncing the
+// others. The error return is non-nil only when the check could not be
+// recorded, or the request could not be built, so a caller doing
+// `if err != nil { return err }` is correct:
 //
 //   - healthy (UPDATED or UPDATING, the same rule as checkPluggyItem):
 //     Healthy=true, HealthError="", error=nil.
-//   - unhealthy status: Healthy=false, HealthError built from the status
-//     and executionStatus codes, error=nil.
-//   - request failure (non-200, transport, decode): Healthy=false,
-//     HealthError and the returned error carry the endpoint and the HTTP
-//     status code only, never a response body. Callers must not abort the
-//     whole sync on this error; skip the item and continue.
+//   - unhealthy status: Healthy=false, HealthError built from the
+//     (sanitized) status and executionStatus codes, error=nil.
+//   - request failure (non-200, transport, decode): Healthy=false and
+//     HealthError carries the endpoint and the HTTP status code only —
+//     never a response body, the URL host, or a wrapped *url.Error.
+//     error=nil: this item is skipped and marked failed, the rest of the
+//     sync continues. A failure caused by a cancelled or expired context
+//     is still recorded (see recordFailure).
 //   - DB upsert failure: a zero pluggyItemHealth and an error wrapping
 //     errPluggyItemHealthUpsert, distinct from "unhealthy" above.
 func (s *Service) checkPluggyItemHealth(ctx context.Context, client *http.Client, apiKey, itemID string) (pluggyItemHealth, error) {
@@ -60,36 +90,50 @@ func (s *Service) checkPluggyItemHealth(ctx context.Context, client *http.Client
 	endpoint := "/items/" + url.PathEscape(itemID)
 
 	// recordFailure stores a row for a check that produced no item payload
-	// and reports the item as failed.
+	// and reports the item as failed. Recording uses a context without
+	// cancellation: when ctx is already done (the usual cause of the
+	// failure being recorded), a plain ctx would make the upsert fail too
+	// and the failure would be lost or misreported as a DB error.
 	recordFailure := func(healthError string) (pluggyItemHealth, error) {
 		health := pluggyItemHealth{Healthy: false, HealthError: healthError}
-		if err := s.upsertPluggyItemHealth(ctx, itemID, pluggyItemPayload{}, healthError, checkedAt); err != nil {
+		if err := s.upsertPluggyItemHealth(context.WithoutCancel(ctx), itemID, pluggyItemPayload{}, healthError, checkedAt); err != nil {
 			return pluggyItemHealth{}, err
 		}
-		return health, errors.New(healthError)
+		return health, nil
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.pluggyBaseURL()+endpoint, nil)
 	if err != nil {
-		return recordFailure(fmt.Sprintf("GET %s: %v", endpoint, err))
+		return pluggyItemHealth{}, err
 	}
 	req.Header.Set("X-API-KEY", apiKey)
 	req.Header.Set("Accept", "application/json")
 	resp, err := client.Do(req)
 	if err != nil {
-		return recordFailure(fmt.Sprintf("GET %s: %v", endpoint, err))
+		// Never format the *url.Error: it carries the full URL (host) and
+		// transport detail. The cause is either our own "request failed"
+		// or, when the context is done, the ctx.Err() text.
+		healthError := fmt.Sprintf("GET %s: request failed", endpoint)
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			healthError = fmt.Sprintf("GET %s: %s", endpoint, ctxErr.Error())
+		}
+		return recordFailure(healthError)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		// Endpoint + status code only: a response body can carry personal
-		// data and must never reach the error text or health_error.
+		// data and must never reach health_error.
 		return recordFailure(fmt.Sprintf("GET %s: status %d", endpoint, resp.StatusCode))
 	}
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	var item pluggyItemPayload
 	if err := json.Unmarshal(raw, &item); err != nil {
-		return recordFailure(fmt.Sprintf("GET %s: decode error", endpoint))
+		return recordFailure(fmt.Sprintf("GET %s: invalid response", endpoint))
 	}
+	// Cap/sanitize the codes before they are used in health_error or
+	// stored, so neither place can carry an over-long or odd code.
+	item.Status = sanitizePluggyItemCode(item.Status)
+	item.ExecutionStatus = sanitizePluggyItemCode(item.ExecutionStatus)
 
 	healthy := item.Status == "UPDATED" || item.Status == "UPDATING"
 	healthError := ""
@@ -104,8 +148,8 @@ func (s *Service) checkPluggyItemHealth(ctx context.Context, client *http.Client
 
 // upsertPluggyItemHealth writes one pluggy_items row per item (updated in
 // place on a recheck). Every text column is bound as a plain string — ""
-// for a JSON null or a failed request — never NULL, including for the NOT
-// NULL DEFAULT ” columns.
+// for a JSON null or a failed request — never NULL, including for columns
+// that are NOT NULL with an empty-string default.
 func (s *Service) upsertPluggyItemHealth(ctx context.Context, itemID string, item pluggyItemPayload, healthError, checkedAt string) error {
 	connectorName := ""
 	if item.Connector != nil {

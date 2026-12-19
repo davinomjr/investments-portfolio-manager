@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"regexp"
 	"strings"
 	"sync"
@@ -15,11 +16,16 @@ import (
 )
 
 // accountsItemFake serves a mutable GET /items/{id} response so a test can
-// resync the same item with different payloads or failures.
+// resync the same item with different payloads or failures. It asserts the
+// exact request path for its item id: the decoded path must be
+// "/items/"+itemID and the escaped path must be
+// "/items/"+url.PathEscape(itemID), so a request that forgot to escape an
+// id like "item/with space" (extra path segments) is rejected.
 type accountsItemFake struct {
-	mu   sync.Mutex
-	code int
-	body string
+	mu     sync.Mutex
+	itemID string
+	code   int
+	body   string
 }
 
 func (f *accountsItemFake) set(code int, body string) {
@@ -29,11 +35,14 @@ func (f *accountsItemFake) set(code int, body string) {
 	f.body = body
 }
 
-func newAccountsItemFake(t *testing.T) (*accountsItemFake, *httptest.Server) {
+func newAccountsItemFake(t *testing.T, itemID string) (*accountsItemFake, *httptest.Server) {
 	t.Helper()
-	fake := &accountsItemFake{code: http.StatusOK}
+	fake := &accountsItemFake{itemID: itemID, code: http.StatusOK}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !strings.HasPrefix(r.URL.Path, "/items/") {
+		fake.mu.Lock()
+		wantID, code, body := fake.itemID, fake.code, fake.body
+		fake.mu.Unlock()
+		if r.URL.Path != "/items/"+wantID || r.URL.EscapedPath() != "/items/"+url.PathEscape(wantID) {
 			w.WriteHeader(http.StatusNotFound)
 			return
 		}
@@ -41,9 +50,6 @@ func newAccountsItemFake(t *testing.T) (*accountsItemFake, *httptest.Server) {
 			w.WriteHeader(http.StatusForbidden)
 			return
 		}
-		fake.mu.Lock()
-		code, body := fake.code, fake.body
-		fake.mu.Unlock()
 		w.WriteHeader(code)
 		_, _ = w.Write([]byte(body))
 	}))
@@ -122,6 +128,8 @@ func TestAccountsItemHealthStatusTable(t *testing.T) {
 		{"LOGIN_ERROR", false},
 		{"OUTDATED", false},
 		{"WAITING_USER_INPUT", false},
+		{"ERROR", false},
+		{"SOMETHING_NEW", false},
 		{"", false},
 	}
 	for _, c := range cases {
@@ -130,7 +138,7 @@ func TestAccountsItemHealthStatusTable(t *testing.T) {
 			label = "empty"
 		}
 		t.Run(label, func(t *testing.T) {
-			fake, srv := newAccountsItemFake(t)
+			fake, srv := newAccountsItemFake(t, "item-1")
 			fake.set(http.StatusOK, accountsItemJSON(c.status, "SUCCESS"))
 			svc := newAccountsItemHealthService(t, srv)
 			ctx := context.Background()
@@ -167,7 +175,7 @@ func TestAccountsItemHealthStatusTable(t *testing.T) {
 }
 
 func TestAccountsItemHealthUpsertsRow(t *testing.T) {
-	fake, srv := newAccountsItemFake(t)
+	fake, srv := newAccountsItemFake(t, "item-1")
 	svc := newAccountsItemHealthService(t, srv)
 	ctx := context.Background()
 	client := srv.Client()
@@ -229,7 +237,7 @@ func TestAccountsItemHealthUpsertsRow(t *testing.T) {
 }
 
 func TestAccountsItemHealthUnhealthyRecorded(t *testing.T) {
-	fake, srv := newAccountsItemFake(t)
+	fake, srv := newAccountsItemFake(t, "item-1")
 	fake.set(http.StatusOK, accountsItemJSON("LOGIN_ERROR", "FAILED"))
 	svc := newAccountsItemHealthService(t, srv)
 	ctx := context.Background()
@@ -266,29 +274,30 @@ func TestAccountsItemHealthUnhealthyRecorded(t *testing.T) {
 }
 
 func TestAccountsItemHealthErrorHasNoBody(t *testing.T) {
-	fake, srv := newAccountsItemFake(t)
+	fake, srv := newAccountsItemFake(t, "item-1")
 	fake.set(http.StatusInternalServerError, `{"cpf":"111.111.111-11","detail":"fake secret body"}`)
 	svc := newAccountsItemHealthService(t, srv)
 	ctx := context.Background()
+	host := strings.TrimPrefix(srv.URL, "http://")
 
 	health, err := svc.checkPluggyItemHealth(ctx, srv.Client(), "k", "item-1")
-	if err == nil {
-		t.Fatal("want an error for a 500 response")
+	if err != nil {
+		t.Fatalf("a request failure must return a nil error (cause in HealthError), got %v", err)
 	}
 	if health.Healthy {
 		t.Fatalf("health=%+v, want failed for a 500 response", health)
 	}
-	msgs := map[string]string{"returned error": err.Error(), "HealthError": health.HealthError}
-	for name, msg := range msgs {
-		if !strings.Contains(msg, "GET /items/item-1") {
-			t.Errorf("%s %q missing the endpoint", name, msg)
-		}
-		if !strings.Contains(msg, "500") {
-			t.Errorf("%s %q missing the status code", name, msg)
-		}
-		if strings.Contains(msg, "111.111.111-11") || strings.Contains(msg, "fake secret body") {
-			t.Errorf("%s %q leaks the response body", name, msg)
-		}
+	if !strings.Contains(health.HealthError, "GET /items/item-1") {
+		t.Errorf("HealthError %q missing the endpoint", health.HealthError)
+	}
+	if !strings.Contains(health.HealthError, "500") {
+		t.Errorf("HealthError %q missing the status code", health.HealthError)
+	}
+	if strings.Contains(health.HealthError, "111.111.111-11") || strings.Contains(health.HealthError, "fake secret body") {
+		t.Errorf("HealthError %q leaks the response body", health.HealthError)
+	}
+	if strings.Contains(health.HealthError, host) {
+		t.Errorf("HealthError %q leaks the URL host", health.HealthError)
 	}
 
 	row := loadStoredPluggyItem(t, svc, "item-1")
@@ -298,28 +307,30 @@ func TestAccountsItemHealthErrorHasNoBody(t *testing.T) {
 	if strings.Contains(row.HealthError, "111.111.111-11") || strings.Contains(row.HealthError, "fake secret body") {
 		t.Errorf("stored health_error %q leaks the response body", row.HealthError)
 	}
+	if strings.Contains(row.HealthError, host) {
+		t.Errorf("stored health_error %q leaks the URL host", row.HealthError)
+	}
+	checkCheckedAt(t, row.CheckedAt)
 }
 
 func TestAccountsItemHealthRequestFailureRecorded(t *testing.T) {
-	fake, srv := newAccountsItemFake(t)
+	fake, srv := newAccountsItemFake(t, "item-1")
 	fake.set(http.StatusNotFound, `{"detail":"fake missing secret"}`)
 	svc := newAccountsItemHealthService(t, srv)
 	ctx := context.Background()
 
 	health, err := svc.checkPluggyItemHealth(ctx, srv.Client(), "k", "item-1")
+	if err != nil {
+		t.Fatalf("a request failure must return a nil error (cause in HealthError), got %v", err)
+	}
 	if health.Healthy {
 		t.Fatalf("health=%+v, want reported as failed for a 404 response", health)
 	}
-	if err == nil {
-		t.Fatal("want an error for a 404 response")
+	if !strings.Contains(health.HealthError, "GET /items/item-1") || !strings.Contains(health.HealthError, "404") {
+		t.Errorf("HealthError %q missing endpoint/status code", health.HealthError)
 	}
-	for _, msg := range []string{err.Error(), health.HealthError} {
-		if !strings.Contains(msg, "GET /items/item-1") || !strings.Contains(msg, "404") {
-			t.Errorf("error %q missing endpoint/status code", msg)
-		}
-		if strings.Contains(msg, "fake missing secret") {
-			t.Errorf("error %q leaks the response body", msg)
-		}
+	if strings.Contains(health.HealthError, "fake missing secret") {
+		t.Errorf("HealthError %q leaks the response body", health.HealthError)
 	}
 
 	// The failure is recorded even though the request produced no payload.
@@ -333,13 +344,208 @@ func TestAccountsItemHealthRequestFailureRecorded(t *testing.T) {
 	if strings.Contains(row.HealthError, "fake missing secret") {
 		t.Errorf("stored health_error %q leaks the response body", row.HealthError)
 	}
+	if row.HealthError != health.HealthError {
+		t.Errorf("stored health_error %q != returned HealthError %q", row.HealthError, health.HealthError)
+	}
+	checkCheckedAt(t, row.CheckedAt)
+}
+
+// A cancelled context makes the request fail, but the failure must still be
+// recorded: the save uses a context without cancellation, and the cause
+// reported is the real request cause (the ctx.Err() text), not a DB upsert
+// error.
+func TestAccountsItemHealthContextCancelStillRecorded(t *testing.T) {
+	fake, srv := newAccountsItemFake(t, "item-1")
+	fake.set(http.StatusOK, accountsItemJSON("UPDATED", "SUCCESS"))
+	svc := newAccountsItemHealthService(t, srv)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	health, err := svc.checkPluggyItemHealth(ctx, srv.Client(), "k", "item-1")
+	if err != nil {
+		t.Fatalf("cancelled-context failure must be recorded and returned via HealthError, got error %v (upsert: %v)", err, errors.Is(err, errPluggyItemHealthUpsert))
+	}
+	if health.Healthy {
+		t.Fatalf("health=%+v, want reported as failed for a cancelled context", health)
+	}
+	want := "GET /items/item-1: context canceled"
+	if health.HealthError != want {
+		t.Errorf("HealthError=%q, want %q (the real request cause)", health.HealthError, want)
+	}
+
+	row := loadStoredPluggyItem(t, svc, "item-1")
+	if row.HealthError != want {
+		t.Errorf("stored health_error=%q, want %q", row.HealthError, want)
+	}
+	if row.Status != "" {
+		t.Errorf("stored status=%q, want empty for a failed request", row.Status)
+	}
+	checkCheckedAt(t, row.CheckedAt)
+}
+
+func TestAccountsItemHealthTransportFailureRecorded(t *testing.T) {
+	fake, srv := newAccountsItemFake(t, "item-1")
+	fake.set(http.StatusOK, accountsItemJSON("UPDATED", "SUCCESS"))
+	svc := newAccountsItemHealthService(t, srv)
+	ctx := context.Background()
+	host := strings.TrimPrefix(srv.URL, "http://")
+
+	// Closed server: every request is a transport failure.
+	srv.Close()
+	health, err := svc.checkPluggyItemHealth(ctx, srv.Client(), "k", "item-1")
+	if err != nil {
+		t.Fatalf("a transport failure must return a nil error (cause in HealthError), got %v", err)
+	}
+	if health.Healthy {
+		t.Fatalf("health=%+v, want reported as failed for a transport failure", health)
+	}
+	want := "GET /items/item-1: request failed"
+	if health.HealthError != want {
+		t.Errorf("HealthError=%q, want %q", health.HealthError, want)
+	}
+	for _, msg := range []string{health.HealthError} {
+		if strings.Contains(msg, "111.111.111-11") {
+			t.Errorf("HealthError %q leaks body text", msg)
+		}
+		if strings.Contains(msg, host) {
+			t.Errorf("HealthError %q leaks the URL host %q", msg, host)
+		}
+	}
+
+	row := loadStoredPluggyItem(t, svc, "item-1")
+	if row.HealthError != want {
+		t.Errorf("stored health_error=%q, want %q", row.HealthError, want)
+	}
+	if row.Status != "" {
+		t.Errorf("stored status=%q, want empty for a failed request", row.Status)
+	}
+	if strings.Contains(row.HealthError, "111.111.111-11") || strings.Contains(row.HealthError, host) {
+		t.Errorf("stored health_error %q leaks body text or the URL host", row.HealthError)
+	}
+	checkCheckedAt(t, row.CheckedAt)
+}
+
+func TestAccountsItemHealthInvalidJSONRecorded(t *testing.T) {
+	fake, srv := newAccountsItemFake(t, "item-1")
+	fake.set(http.StatusOK, `{"cpf":"111.111.111-11","status":`)
+	svc := newAccountsItemHealthService(t, srv)
+	ctx := context.Background()
+	host := strings.TrimPrefix(srv.URL, "http://")
+
+	health, err := svc.checkPluggyItemHealth(ctx, srv.Client(), "k", "item-1")
+	if err != nil {
+		t.Fatalf("a decode failure must return a nil error (cause in HealthError), got %v", err)
+	}
+	if health.Healthy {
+		t.Fatalf("health=%+v, want reported as failed for an invalid response", health)
+	}
+	want := "GET /items/item-1: invalid response"
+	if health.HealthError != want {
+		t.Errorf("HealthError=%q, want %q", health.HealthError, want)
+	}
+	if strings.Contains(health.HealthError, "111.111.111-11") {
+		t.Errorf("HealthError %q leaks the response body", health.HealthError)
+	}
+	if strings.Contains(health.HealthError, host) {
+		t.Errorf("HealthError %q leaks the URL host", health.HealthError)
+	}
+
+	row := loadStoredPluggyItem(t, svc, "item-1")
+	if row.HealthError != want {
+		t.Errorf("stored health_error=%q, want %q", row.HealthError, want)
+	}
+	if row.Status != "" {
+		t.Errorf("stored status=%q, want empty for an invalid response", row.Status)
+	}
+	if strings.Contains(row.HealthError, "111.111.111-11") || strings.Contains(row.HealthError, host) {
+		t.Errorf("stored health_error %q leaks the response body or the URL host", row.HealthError)
+	}
+	checkCheckedAt(t, row.CheckedAt)
+}
+
+// Status codes are capped at 64 characters with only [A-Za-z0-9_] kept
+// (all else becomes '_') before they reach health_error or the columns.
+func TestAccountsItemHealthCapsLongOddStatus(t *testing.T) {
+	fake, srv := newAccountsItemFake(t, "item-1")
+	rawStatus := "BAD-STATUS! " + strings.Repeat("y", 100)
+	rawExecution := "exec@status#" + strings.Repeat("z", 100)
+	fake.set(http.StatusOK, accountsItemJSON(rawStatus, rawExecution))
+	svc := newAccountsItemHealthService(t, srv)
+	ctx := context.Background()
+
+	wantStatus := "BAD_STATUS__" + strings.Repeat("y", 64-len("BAD_STATUS__"))
+	wantExecution := "exec_status_" + strings.Repeat("z", 64-len("exec_status_"))
+
+	health, err := svc.checkPluggyItemHealth(ctx, srv.Client(), "k", "item-1")
+	if err != nil {
+		t.Fatalf("checkPluggyItemHealth: %v", err)
+	}
+	if health.Healthy {
+		t.Fatalf("health=%+v, want unhealthy for status %q", health, rawStatus)
+	}
+	for _, frag := range []string{wantStatus, wantExecution} {
+		if !strings.Contains(health.HealthError, frag) {
+			t.Errorf("HealthError %q missing capped code %q", health.HealthError, frag)
+		}
+	}
+	for _, leaked := range []string{"BAD-STATUS", "exec@status", rawStatus, rawExecution} {
+		if strings.Contains(health.HealthError, leaked) {
+			t.Errorf("HealthError %q leaks uncapped code %q", health.HealthError, leaked)
+		}
+	}
+
+	row := loadStoredPluggyItem(t, svc, "item-1")
+	if row.Status != wantStatus {
+		t.Errorf("stored status=%q (%d chars), want %q (64 chars)", row.Status, len([]rune(row.Status)), wantStatus)
+	}
+	if row.ExecutionStatus != wantExecution {
+		t.Errorf("stored execution_status=%q (%d chars), want %q (64 chars)", row.ExecutionStatus, len([]rune(row.ExecutionStatus)), wantExecution)
+	}
+	if !strings.Contains(row.HealthError, wantStatus) || !strings.Contains(row.HealthError, wantExecution) {
+		t.Errorf("stored health_error %q missing capped codes", row.HealthError)
+	}
+	if strings.Contains(row.HealthError, "BAD-STATUS") || strings.Contains(row.HealthError, "exec@status") {
+		t.Errorf("stored health_error %q leaks uncapped codes", row.HealthError)
+	}
+	checkCheckedAt(t, row.CheckedAt)
+}
+
+// An item id that needs URL escaping must reach the server escaped (the
+// fake rejects any other path), be stored under the raw id, and appear
+// escaped in the endpoint carried by HealthError.
+func TestAccountsItemHealthEscapedItemID(t *testing.T) {
+	const itemID = "item/with space"
+	fake, srv := newAccountsItemFake(t, itemID)
+	fake.set(http.StatusOK, accountsItemJSON("LOGIN_ERROR", "FAILED"))
+	svc := newAccountsItemHealthService(t, srv)
+	ctx := context.Background()
+
+	health, err := svc.checkPluggyItemHealth(ctx, srv.Client(), "k", itemID)
+	if err != nil {
+		t.Fatalf("checkPluggyItemHealth: %v", err)
+	}
+	if health.Healthy {
+		t.Fatalf("health=%+v, want unhealthy", health)
+	}
+	wantEndpoint := "GET /items/" + url.PathEscape(itemID)
+	if !strings.Contains(health.HealthError, wantEndpoint) {
+		t.Errorf("HealthError %q missing escaped endpoint %q", health.HealthError, wantEndpoint)
+	}
+
+	row := loadStoredPluggyItem(t, svc, itemID)
+	if row.Status != "LOGIN_ERROR" {
+		t.Errorf("stored status=%q, want LOGIN_ERROR", row.Status)
+	}
+	if !strings.Contains(row.HealthError, wantEndpoint) {
+		t.Errorf("stored health_error %q missing escaped endpoint %q", row.HealthError, wantEndpoint)
+	}
 	checkCheckedAt(t, row.CheckedAt)
 }
 
 // A DB failure to record the check is an error distinct from "unhealthy":
 // the caller must be able to tell the two apart.
 func TestAccountsItemHealthUpsertFailureIsDistinct(t *testing.T) {
-	fake, srv := newAccountsItemFake(t)
+	fake, srv := newAccountsItemFake(t, "item-1")
 	fake.set(http.StatusOK, accountsItemJSON("UPDATED", "SUCCESS"))
 	svc := newAccountsItemHealthService(t, srv)
 	ctx := context.Background()
