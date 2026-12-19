@@ -11,8 +11,8 @@ import (
 	"investments-portfolio-manager/backend/internal/config"
 )
 
-// Decision D7: a failed GET /items/{id} updates only health_error and
-// checked_at. Fake data only.
+// A failed GET /items/{id} updates only health_error and checked_at.
+// Fake data only.
 
 // accountsItemGoodJSON is a healthy item payload with a consent expiry set,
 // so the test can see that a failed check keeps it.

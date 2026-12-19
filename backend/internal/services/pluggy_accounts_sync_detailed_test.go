@@ -7,7 +7,7 @@ import (
 )
 
 // The detailed accounts sync reports the accounts it wrote (id, type and
-// subtype only) and the id-less count, and the PR 6 wrapper returns the same
+// subtype only) and the id-less count, and the wrapper returns the same
 // own-document set. Fake data only.
 func TestAccountsSyncDetailedReportsWrittenAccounts(t *testing.T) {
 	fake := &pluggyAccountsSyncFake{
@@ -41,7 +41,7 @@ func TestAccountsSyncDetailedReportsWrittenAccounts(t *testing.T) {
 		t.Errorf("SkippedNoID=%d, want 1", res.SkippedNoID)
 	}
 
-	// The PR 6 wrapper keeps its contract: the same own-document set.
+	// The wrapper keeps its contract: the same own-document set.
 	docs, err := svc.syncPluggyAccountsForItem(context.Background(), srv.Client(), "k", "item-1", "2026-12-18T12:00:00Z")
 	if err != nil {
 		t.Fatalf("wrapper sync: %v", err)

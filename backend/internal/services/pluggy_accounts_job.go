@@ -74,34 +74,9 @@ func pluggyAccountUnit(acc pluggyAccountRef) string {
 	return label + " " + pluggyIDSuffix(acc.ID)
 }
 
-// runPluggyAccountsJob runs the Pluggy accounts sync for every configured
-// item and records the outcome on jobID (the caller creates the import_jobs
-// row). It is not scheduled or exposed by an endpoint yet.
-//
-// Phase 1, per configured item (a repeated item id is synced once): GET
-// /items/{id}. An unhealthy item or a failed health check is a failed unit
-// and the item is skipped. A healthy item's accounts are upserted; a failure
-// there is a failed unit too. Own documents are the union over the healthy
-// items' bank accounts. Only when that union is empty is /identity tried,
-// and only for the healthy items whose accounts synced (the healthy list):
-// an item that failed its health check or its accounts sync is never asked.
-// A /identity failure adds nothing to the failure list. If the set is still
-// empty, the detail says so and own_transfer is left as stored.
-//
-// Phase 2, per account of the healthy items: transactions, then bills for
-// CREDIT accounts. A failing transactions or bills request is a failed unit
-// for that account only; every other unit is still written.
-//
-// The job ends "completed" only when no unit failed. Otherwise it ends
-// "failed" and the function returns a non-nil error, so the scheduler can
-// retry. The outcome is written with context.WithoutCancel(ctx), so a
-// timeout or cancel never leaves the job "running". Fetches use ctx.
-//
-// The detail is one line: "Synced N accounts, T transactions (D pending
-// removed), B bills", then "skipped without id: ..." when any count is
-// above zero, then "own documents unavailable" when that is the case, then
-// "failed: <unit>; <unit>" when any unit failed. Units name items by
-// "item ...suffix" and accounts by "<type>/<subtype> ...suffix" only.
+// runPluggyAccountsJob syncs every configured item and records the outcome on jobID.
+// Any failed unit fails the job, but healthy units are still written; the returned error lets the scheduler retry.
+// The outcome uses context.WithoutCancel, so a cancel never leaves the job "running".
 func (s *Service) runPluggyAccountsJob(ctx context.Context, jobID int64) error {
 	writeCtx := context.WithoutCancel(ctx)
 	finish := func(status, detail string) error {

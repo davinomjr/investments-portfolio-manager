@@ -98,10 +98,9 @@ func (s *Service) syncPluggyAccountsForItem(ctx context.Context, client *http.Cl
 	return res.OwnDocs, nil
 }
 
-// syncPluggyAccountsForItemDetailed fetches every GET /accounts page for one healthy item and upserts them in one transaction.
-// It returns the item's own CPFs from bank taxNumbers (the only place a document exists), the accounts written and the id-less count.
-// Any failure returns the zero result and writes nothing. Errors carry only the endpoint, status or a fixed cause: never a body, URL or document.
-// An upsert failure returns errPluggyAccountsUpsert, so callers can use errors.Is.
+// syncPluggyAccountsForItemDetailed fetches every /accounts page of one healthy item and upserts them in one transaction.
+// It returns the item's own CPFs (from bank taxNumbers), the accounts written and the id-less count.
+// Any failure returns the zero result and writes nothing; errors never carry a body, URL or document.
 func (s *Service) syncPluggyAccountsForItemDetailed(ctx context.Context, client *http.Client, apiKey, itemID, runAt string) (pluggyItemAccountsResult, error) {
 	accounts := make([]pluggyAccountPayload, 0)
 	for page := 1; ; page++ {

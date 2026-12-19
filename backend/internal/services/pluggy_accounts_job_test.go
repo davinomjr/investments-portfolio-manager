@@ -13,7 +13,7 @@ import (
 	"investments-portfolio-manager/backend/internal/config"
 )
 
-// Accounts job tests (PR 12). Fake data only: documents such as
+// Accounts job tests. Fake data only: documents such as
 // 111.111.111-11, fake names and fake ids. The fake Pluggy below serves
 // every endpoint the job calls and records the requests it received; no
 // real Pluggy is ever called.
