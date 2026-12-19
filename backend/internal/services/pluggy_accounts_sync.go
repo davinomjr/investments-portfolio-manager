@@ -47,17 +47,21 @@ type pluggyAccountCreditData struct {
 	MinimumPayment       *float64 `json:"minimumPayment"`
 }
 
-// digitsOnlyCPF returns the digits of value when exactly 11 remain.
-// A masked value ('*') is rejected even when 11 digits survive; CNPJs and other lengths are dropped.
+// digitsOnlyCPF returns the digits of value when exactly 11 remain. Only digits
+// and '.', '-', '/' and spaces are allowed; any other character, such as a mask
+// '*', rejects the value even if 11 digits survive. CNPJs and other lengths are dropped.
 func digitsOnlyCPF(value string) (string, bool) {
-	if strings.Contains(value, "*") {
-		return "", false
-	}
+	trimmed := strings.TrimSpace(value)
 	var b strings.Builder
-	b.Grow(len(value))
-	for _, r := range value {
-		if r >= '0' && r <= '9' {
+	b.Grow(len(trimmed))
+	for _, r := range trimmed {
+		switch {
+		case r >= '0' && r <= '9':
 			b.WriteRune(r)
+		case r == '.' || r == '-' || r == '/' || r == ' ':
+			// Accepted separator: contributes no digit.
+		default:
+			return "", false
 		}
 	}
 	digits := b.String()
