@@ -39,6 +39,10 @@ func classifySource(txType, payerDoc, payerISPB, receiverDoc, receiverISPB strin
 			return "other_income"
 		}
 	}
+	// A debit at a provider ISPB is a provider payout; it must not fall to own_connected.
+	if txType == "DEBIT" && containsValue(cfg.ProviderISPBs, ispb) {
+		return "provider_out"
+	}
 	if containsValue(cfg.ConnectedISPBs, ispb) {
 		return "own_connected"
 	}

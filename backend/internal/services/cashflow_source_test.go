@@ -39,6 +39,9 @@ func TestClassifySource(t *testing.T) {
 	salaryConnected := testSourceConfig()
 	salaryConnected.ConnectedISPBs = []string{testSalaryISPB}
 
+	providerConnected := testSourceConfig()
+	providerConnected.ConnectedISPBs = []string{testProviderISPB}
+
 	tests := []struct {
 		name         string
 		txType       string
@@ -400,6 +403,33 @@ func TestClassifySource(t *testing.T) {
 			cfg:       full,
 			want:      "",
 		},
+		{
+			name:         "debit to own cpf at provider ispb is provider_out",
+			txType:       "DEBIT",
+			receiverDoc:  testOwnCPF,
+			receiverISPB: testProviderISPB,
+			own:          testOwnSet,
+			cfg:          full,
+			want:         "provider_out",
+		},
+		{
+			name:         "debit to own cpf at provider ispb also connected is provider_out",
+			txType:       "DEBIT",
+			receiverDoc:  testOwnCPF,
+			receiverISPB: testProviderISPB,
+			own:          testOwnSet,
+			cfg:          providerConnected,
+			want:         "provider_out",
+		},
+		{
+			name:         "debit to non-own cpf at provider ispb is empty",
+			txType:       "DEBIT",
+			receiverDoc:  testOtherCPF,
+			receiverISPB: testProviderISPB,
+			own:          testOwnSet,
+			cfg:          full,
+			want:         "",
+		},
 	}
 
 	for _, tt := range tests {
@@ -471,7 +501,7 @@ func FuzzClassifySourceValues(f *testing.F) {
 	f.Add("DEBIT", "", "", fakeCompanyFormatted, testProviderISPB, "11111111111")
 	f.Add("CREDIT", "**"+fakeCompanyFormatted[2:], testProviderISPB, "", "", "11111111111")
 	f.Fuzz(func(t *testing.T, txType, payerDoc, payerISPB, receiverDoc, receiverISPB, ownDigits string) {
-		allowed := map[string]bool{"": true, "salary": true, "rsu": true, "other_income": true, "own_connected": true, "own_elsewhere": true}
+		allowed := map[string]bool{"": true, "salary": true, "rsu": true, "other_income": true, "own_connected": true, "own_elsewhere": true, "provider_out": true}
 		own := map[string]struct{}{ownDigits: {}}
 		cfg := testSourceConfig()
 		got := classifySource(txType, payerDoc, payerISPB, receiverDoc, receiverISPB, own, cfg)
