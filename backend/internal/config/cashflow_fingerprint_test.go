@@ -133,12 +133,62 @@ func TestFingerprintShapeAndNoLeak(t *testing.T) {
 	}
 }
 
+// goldenFingerprintConfig fixes every source list and the unrelated fields; changing the encoding changes its digest.
+func goldenFingerprintConfig() CashflowConfig {
+	cents := int64(12345)
+	return CashflowConfig{
+		SalaryISPBs:        []string{"77700001"},
+		ProviderCompanyIDs: []string{"99888777000166"},
+		ProviderISPBs:      []string{"12345678", "87654321"},
+		MarketplaceISPBs:   []string{"55500011"},
+		ConnectedISPBs:     []string{"31415926"},
+		LiquidityTickers:   []string{"ABCD4"},
+		LiquidityMarkers:   []string{"marker"},
+		ReserveCents:       &cents,
+	}
+}
+
+func TestFingerprintGolden(t *testing.T) {
+	const want = "48b4c168e95976e5e005284df527b0fc66fd6bc937a5f0834a423fa21cc3405d"
+	if got := goldenFingerprintConfig().SourceFingerprint(); got != want {
+		t.Fatalf("golden fingerprint changed: got %s, want %s", got, want)
+	}
+}
+
+func TestFingerprintDoesNotMutateInputs(t *testing.T) {
+	cfg := CashflowConfig{
+		SalaryISPBs:        []string{"55555555", "11111111", "55555555"},
+		ProviderCompanyIDs: []string{"99999999999999", "00000000000000", "99999999999999"},
+		ProviderISPBs:      []string{"33333333", "22222222"},
+		MarketplaceISPBs:   []string{"66666666", "44444444", "44444444"},
+		ConnectedISPBs:     []string{"88888888", "77777777"},
+	}
+	lists := []*[]string{&cfg.SalaryISPBs, &cfg.ProviderCompanyIDs, &cfg.ProviderISPBs, &cfg.MarketplaceISPBs, &cfg.ConnectedISPBs}
+	originals := make([][]string, len(lists))
+	for i, l := range lists {
+		originals[i] = slices.Clone(*l)
+	}
+	cfg.SourceFingerprint()
+	for i, l := range lists {
+		if !slices.Equal(*l, originals[i]) {
+			t.Fatalf("list %d was modified: got %v, want %v", i, *l, originals[i])
+		}
+	}
+}
+
+func TestFingerprintSeparatorInsideEntry(t *testing.T) {
+	joined := CashflowConfig{SalaryISPBs: []string{"a,b"}}
+	split := CashflowConfig{SalaryISPBs: []string{"a", "b"}}
+	if joined.SourceFingerprint() == split.SourceFingerprint() {
+		t.Fatal(`["a,b"] and ["a","b"] in the same list must hash differently`)
+	}
+}
+
 func FuzzFingerprintDistinguishesLists(f *testing.F) {
 	f.Add("11111111", "22222222")
 	f.Add("a,b", "c")
 	f.Add("x|y", "")
 	f.Fuzz(func(t *testing.T, x, y string) {
-		// Moving x from the salary list to the connected list must always change the hash.
 		a := CashflowConfig{SalaryISPBs: []string{x}, ConnectedISPBs: []string{y}}
 		b := CashflowConfig{ConnectedISPBs: []string{x, y}}
 		if x == y {
@@ -146,6 +196,19 @@ func FuzzFingerprintDistinguishesLists(f *testing.F) {
 		}
 		if a.SourceFingerprint() == b.SourceFingerprint() {
 			t.Fatalf("hash collision between distinct source layouts")
+		}
+	})
+}
+
+func FuzzFingerprintQuotesSeparators(f *testing.F) {
+	f.Add("a", "b")
+	f.Add("a,b", "c")
+	f.Add("x|y", "z")
+	f.Fuzz(func(t *testing.T, x, y string) {
+		joined := CashflowConfig{SalaryISPBs: []string{x + "," + y}}
+		split := CashflowConfig{SalaryISPBs: []string{x, y}}
+		if joined.SourceFingerprint() == split.SourceFingerprint() {
+			t.Fatalf("separator inside an entry collided with two entries in one list")
 		}
 	})
 }

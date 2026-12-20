@@ -9,7 +9,7 @@ import (
 )
 
 // SourceFingerprint digests the source lists in a fixed order. Entries are quoted so a separator inside a value cannot
-// shift an entry into another list. Only the digest leaves this function, never the values.
+// shift an entry into another list.
 func (c CashflowConfig) SourceFingerprint() string {
 	h := sha256.New()
 	for _, list := range [][]string{
