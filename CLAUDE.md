@@ -122,6 +122,7 @@ There is no explicit build step for development. For production:
   - `DATA_CACHE_DIR`
   - `CVM_ITR_BASE_URL`
   - `SENTIMENT_*` flags (enable/disable and tune sentiment feature)
+  - `CASHFLOW_*` (all optional; comma separated lists, absent means off): `CASHFLOW_SALARY_ISPBS`, `CASHFLOW_PROVIDER_COMPANY_IDS` (14 digits each), `CASHFLOW_PROVIDER_ISPBS`, `CASHFLOW_MARKETPLACE_ISPBS`, `CASHFLOW_CONNECTED_ISPBS` (8 digits each), `CASHFLOW_LIQUIDITY_TICKERS`, `CASHFLOW_LIQUIDITY_MARKERS`, and `CASHFLOW_RESERVE_BRL` (a number above zero, no default). A malformed value stops startup with a message naming only the variable. Real values live in `.env` and Railway, never in the repo; check a change with a local start before setting Railway, because a malformed Railway value stops production from starting
 - **SQLite only** (`modernc.org/sqlite` — pure Go, no CGO). Do not introduce CGO or Postgres dependencies without discussion.
 - **Schema changes**: Add new `CREATE TABLE IF NOT EXISTS` or `ALTER TABLE` statements inside the migration function in `internal/db/db.go`. There is no external migration tool.
 - **Test style**: Table-driven tests, mock HTTP servers via `net/http/httptest`. See `sentiment_test.go` for the established pattern.
@@ -278,6 +279,7 @@ PLUGGY_CLIENT_ID=<dashboard.pluggy.ai app client id>
 PLUGGY_CLIENT_SECRET=<app client secret>
 PLUGGY_ITEM_IDS=<MeuPluggy item id(s), comma-separated>
 SYNC_TIMES=08:00,20:00      # optional daily BRT times for the built-in Pluggy + IBKR scheduler; unset = manual/trigger only
+CASHFLOW_*=<see Configuration above>   # optional cash flow settings; set only after a local start with the same values succeeds
 ```
 
 ### Open Finance sync (Pluggy)
