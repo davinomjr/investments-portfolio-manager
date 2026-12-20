@@ -170,6 +170,18 @@ func TestKeepSourceCardRowsAlwaysEndEmpty(t *testing.T) {
 
 	keepSourceUpsert(t, svc, keepSourceCardAccount, false, testSourceConfig(), testOwnSet, keepSourceSalaryRaw(t, "keep-d-new"))
 	keepSourceExpect(t, svc, "keep-d-new", "")
+
+	t.Run("empty own set still ends empty", func(t *testing.T) {
+		svc := keepSourceService(t)
+		id := "keep-d-empty-own"
+		keepSourceUpsert(t, svc, keepSourceCardAccount, false, testSourceConfig(), testOwnSet, keepSourceSalaryRaw(t, id))
+		if _, err := svc.DB.ExecContext(context.Background(),
+			`UPDATE transactions SET source_class = ? WHERE id = ?`, keepSourceStored, id); err != nil {
+			t.Fatalf("seed stored class: %v", err)
+		}
+		keepSourceUpsert(t, svc, keepSourceCardAccount, false, testSourceConfig(), map[string]struct{}{}, keepSourceSalaryRaw(t, id))
+		keepSourceExpect(t, svc, id, "")
+	})
 }
 
 func TestKeepSourceOwnTransferIsIndependentOfSourceFlag(t *testing.T) {

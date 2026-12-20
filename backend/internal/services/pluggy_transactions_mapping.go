@@ -436,9 +436,9 @@ func mapPluggyTransactionForAccount(raw json.RawMessage, accountID string, bank 
 }
 
 // pluggyTransactionInsertColumns and pluggyTransactionUpdateAssignments list the upsert
-// columns in insertArgs order; buildPluggyTransactionUpsertSQL builds both statements
-// from them. The variants differ only in own_transfer: the keep-own statement omits it
-// and is used exactly when the own set was empty.
+// columns in insertArgs order. Four statements come from buildPluggyTransactionUpsertSQLFor,
+// each dropping own_transfer and/or source_class from ON CONFLICT; the choice is
+// pluggyTransactionUpsertStatement.
 var pluggyTransactionInsertColumns = []string{
 	"id", "account_id", "date", "purchase_date", "bill_post_date",
 	"bill_forecast_month", "description", "description_raw", "amount",
@@ -473,10 +473,6 @@ var pluggyTransactionUpdateAssignments = []string{
 	"updated_at = excluded.updated_at",
 	"synced_at = excluded.synced_at",
 	"source_class = excluded.source_class",
-}
-
-func buildPluggyTransactionUpsertSQL(includeOwnTransfer bool) string {
-	return buildPluggyTransactionUpsertSQLFor(includeOwnTransfer, true)
 }
 
 // buildPluggyTransactionUpsertSQLFor drops own_transfer and/or source_class from the
