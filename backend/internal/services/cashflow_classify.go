@@ -1,7 +1,8 @@
 package services
 
 import (
-	"math"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -32,16 +33,15 @@ type cashflowOverride struct {
 	Reviewed    *bool
 }
 
-// cashflowClassEntry is the seed class and category for one Pluggy category id.
 type cashflowClassEntry struct {
 	Class, Category string
 }
 
 type cashflowInput struct {
 	Row         cashflowRow
-	AccountType string // BANK or CREDIT
+	AccountType string
 	Override    *cashflowOverride
-	Classes     map[string]cashflowClassEntry // keyed by Pluggy category id
+	Classes     map[string]cashflowClassEntry
 	Markers     []string
 	Today       string // BRT YYYY-MM-DD
 }
@@ -61,7 +61,7 @@ func classifyCashflow(in cashflowInput) cashflowResult {
 	if in.Row.AmountAccountCurrency != nil {
 		amount = *in.Row.AmountAccountCurrency
 	}
-	cents := int64(math.Round(amount * 100))
+	cents := cashflowCentavos(amount)
 	if in.AccountType == "CREDIT" {
 		cents = -cents
 	}
@@ -77,8 +77,6 @@ func classifyCashflow(in cashflowInput) cashflowResult {
 	}
 }
 
-// cashflowMonthOffset returns the override's month shift. Only -1 and +1 are
-// honored; any other value is treated as no shift.
 func cashflowMonthOffset(o *cashflowOverride) int {
 	if o == nil || o.MonthOffset == nil {
 		return 0
@@ -88,6 +86,28 @@ func cashflowMonthOffset(o *cashflowOverride) int {
 		return *o.MonthOffset
 	}
 	return 0
+}
+
+// cashflowCentavos rounds the shortest decimal text of a, half away from zero,
+// so 1.005 is 101 cents; a float product would give 100.
+func cashflowCentavos(amount float64) int64 {
+	s := strconv.FormatFloat(amount, 'f', -1, 64)
+	neg := strings.HasPrefix(s, "-")
+	whole, frac, _ := strings.Cut(strings.TrimPrefix(s, "-"), ".")
+	for len(frac) < 3 {
+		frac += "0"
+	}
+	cents, err := strconv.ParseInt(whole+frac[:2], 10, 64)
+	if err != nil {
+		return 0
+	}
+	if frac[2] >= '5' {
+		cents++
+	}
+	if neg {
+		cents = -cents
+	}
+	return cents
 }
 
 // cashflowEffectiveDate moves date by offset months, keeping the day and

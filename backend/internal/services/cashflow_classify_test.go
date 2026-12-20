@@ -1,6 +1,8 @@
 package services
 
 import (
+	"fmt"
+	"math"
 	"testing"
 	"time"
 
@@ -91,6 +93,60 @@ func TestCashflowCents(t *testing.T) {
 			row:         cashflowTestRow("2026-05-15", "DEBIT", 0, nil),
 			want:        0,
 		},
+		{
+			name:        "1.005 rounds half up to 101 cents",
+			accountType: "BANK",
+			row:         cashflowTestRow("2026-05-15", "CREDIT", 0, cashflowTestF64(1.005)),
+			want:        101,
+		},
+		{
+			name:        "-1.005 rounds half away from zero to -101 cents",
+			accountType: "BANK",
+			row:         cashflowTestRow("2026-05-15", "DEBIT", 0, cashflowTestF64(-1.005)),
+			want:        -101,
+		},
+		{
+			name:        "0.285 rounds half up to 29 cents",
+			accountType: "BANK",
+			row:         cashflowTestRow("2026-05-15", "CREDIT", 0, cashflowTestF64(0.285)),
+			want:        29,
+		},
+		{
+			name:        "1.015 rounds half up to 102 cents",
+			accountType: "BANK",
+			row:         cashflowTestRow("2026-05-15", "CREDIT", 0, cashflowTestF64(1.015)),
+			want:        102,
+		},
+		{
+			name:        "2.675 rounds half up to 268 cents",
+			accountType: "BANK",
+			row:         cashflowTestRow("2026-05-15", "CREDIT", 0, cashflowTestF64(2.675)),
+			want:        268,
+		},
+		{
+			name:        "0.004 rounds down to zero",
+			accountType: "BANK",
+			row:         cashflowTestRow("2026-05-15", "CREDIT", 0, cashflowTestF64(0.004)),
+			want:        0,
+		},
+		{
+			name:        "-0.004 rounds to zero",
+			accountType: "BANK",
+			row:         cashflowTestRow("2026-05-15", "DEBIT", 0, cashflowTestF64(-0.004)),
+			want:        0,
+		},
+		{
+			name:        "negative zero is zero",
+			accountType: "BANK",
+			row:         cashflowTestRow("2026-05-15", "DEBIT", 0, cashflowTestF64(math.Copysign(0, -1))),
+			want:        0,
+		},
+		{
+			name:        "large amount keeps every centavo",
+			accountType: "BANK",
+			row:         cashflowTestRow("2026-05-15", "CREDIT", 0, cashflowTestF64(1234567.89)),
+			want:        123456789,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -99,6 +155,15 @@ func TestCashflowCents(t *testing.T) {
 				t.Fatalf("Cents = %d, want %d", got.Cents, tt.want)
 			}
 		})
+	}
+}
+
+func TestCashflowCentavosRoundTrip(t *testing.T) {
+	for n := int64(-100000); n <= 100000; n++ {
+		amount := float64(n) / 100
+		if got := cashflowCentavos(amount); got != n {
+			t.Fatalf("cashflowCentavos(%v) = %d, want %d", amount, got, n)
+		}
 	}
 }
 
@@ -138,6 +203,18 @@ func TestCashflowEffectiveMonth(t *testing.T) {
 	}
 }
 
+func TestCashflowUnknownCategoryPositiveCredit(t *testing.T) {
+	row := cashflowTestRow("2026-05-15", "CREDIT", 45.50, nil)
+	row.PluggyCategoryID = "cf-unknown"
+	got := classifyCashflow(cashflowInput{Row: row, AccountType: "BANK"})
+	if got.Bucket != bucketSpending || got.Category != "Uncategorized" || got.ReviewReason != "uncategorized" {
+		t.Fatalf("got bucket %q category %q reason %q", got.Bucket, got.Category, got.ReviewReason)
+	}
+	if got.Cents != 4550 {
+		t.Fatalf("Cents = %d, want 4550", got.Cents)
+	}
+}
+
 func TestCashflowUnknownCategoryIsUncategorized(t *testing.T) {
 	tests := []struct {
 		name       string
@@ -174,32 +251,43 @@ func TestCashflowUnknownCategoryIsUncategorized(t *testing.T) {
 	}
 }
 
-// FuzzCashflowEffectiveDate checks that any parseable date yields a month
-// that prefixes its effective date, and that the effective day never exceeds
-// the month's length.
 func FuzzCashflowEffectiveDate(f *testing.F) {
 	f.Add("2028-01-31", 1)
 	f.Add("2027-03-31", -1)
 	f.Add("2026-12-31", 2)
+	f.Add("2026-12-15", 1)
+	f.Add("2027-01-01", -1)
+	f.Add("2024-02-29", 0)
+	f.Add("2026-13-45", 1)
 	f.Fuzz(func(t *testing.T, date string, offset int) {
 		got := classifyCashflow(cashflowInput{
 			Row:         cashflowTestRow(date, "DEBIT", -10.00, nil),
 			AccountType: "BANK",
 			Override:    &cashflowOverride{MonthOffset: &offset},
 		})
-		if got.EffectiveDate == "" {
+		d, err := time.Parse("2006-01-02", date)
+		if err != nil {
+			if got.EffectiveMonth != "" || got.EffectiveDate != "" {
+				t.Fatalf("unparseable date %q gave (%q, %q)", date, got.EffectiveMonth, got.EffectiveDate)
+			}
 			return
 		}
-		d, err := time.Parse("2006-01-02", got.EffectiveDate)
-		if err != nil {
-			t.Fatalf("EffectiveDate %q does not parse: %v", got.EffectiveDate, err)
+		step := 0
+		if offset == -1 || offset == 1 {
+			step = offset
 		}
-		if d.Format("2006-01") != got.EffectiveMonth {
-			t.Fatalf("EffectiveMonth %q does not match EffectiveDate %q", got.EffectiveMonth, got.EffectiveDate)
+		total := d.Year()*12 + int(d.Month()) - 1 + step
+		if total < 0 || total/12 > 9999 {
+			return
 		}
-		lastDay := d.AddDate(0, 1, -d.Day()).Day()
-		if d.Day() > lastDay {
-			t.Fatalf("day %d exceeds month length %d", d.Day(), lastDay)
+		year, month := total/12, total%12+1
+		lastDay := time.Date(year, time.Month(month)+1, 0, 0, 0, 0, 0, time.UTC).Day()
+		day := min(d.Day(), lastDay)
+		wantMonth := fmt.Sprintf("%04d-%02d", year, month)
+		wantDate := fmt.Sprintf("%s-%02d", wantMonth, day)
+		if got.EffectiveMonth != wantMonth || got.EffectiveDate != wantDate {
+			t.Fatalf("date %q offset %d: effective (%q, %q), want (%q, %q)",
+				date, offset, got.EffectiveMonth, got.EffectiveDate, wantMonth, wantDate)
 		}
 	})
 }
