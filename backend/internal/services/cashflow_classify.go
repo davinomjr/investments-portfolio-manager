@@ -119,6 +119,11 @@ func classifyCashflow(in cashflowInput) cashflowResult {
 		}
 	}
 
+	// A provider_out row is a real investment move, whatever its class, marker or own-transfer flag.
+	if in.AccountType == "BANK" && in.Row.SourceClass == "provider_out" {
+		res.Bucket, res.Sub = bucketMove, cashflowInvestmentSub(cents)
+		return res
+	}
 	if in.AccountType == "BANK" {
 		if bucket, sub, ok := cashflowBankClassRule(in, cents); ok {
 			res.Bucket, res.Sub = bucket, sub
@@ -183,12 +188,18 @@ func cashflowBankClassRule(in cashflowInput, cents int64) (cashflowBucket, strin
 			return bucketMove, "liquidity_in", true
 		case liquidity:
 			return bucketMove, "liquidity_out", true
-		case cents < 0:
-			return bucketMove, "investment_in", true
 		}
-		return bucketMove, "investment_out", true
+		return bucketMove, cashflowInvestmentSub(cents), true
 	}
 	return "", "", false
+}
+
+// cashflowInvestmentSub is the sub of a non-liquidity investment move: money going in when the cents are negative.
+func cashflowInvestmentSub(cents int64) string {
+	if cents < 0 {
+		return "investment_in"
+	}
+	return "investment_out"
 }
 
 // cashflowBankRemainderRule runs after the class rules, so card payments, investment
