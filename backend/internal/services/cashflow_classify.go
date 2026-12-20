@@ -104,8 +104,7 @@ func classifyCashflow(in cashflowInput) cashflowResult {
 	return res
 }
 
-// cashflowCategoryFor prefers the owner's category, then the mapped category
-// when its class is spending or income.
+// Only spending and income classes supply a category; any other class falls back to Uncategorized.
 func cashflowCategoryFor(in cashflowInput) string {
 	if in.Override != nil && in.Override.Category != "" {
 		return in.Override.Category

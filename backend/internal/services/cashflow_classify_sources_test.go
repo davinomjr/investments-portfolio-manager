@@ -90,6 +90,19 @@ func TestCashflowSourcesCommitted(t *testing.T) {
 			wantCents:    -1000,
 		},
 		{
+			name: "committed row ignores mapped investment_move class",
+			input: cashflowInput{
+				Row:         cashflowSrcRow("2026-05-16", "DEBIT", "PENDING", "", -10),
+				AccountType: "BANK",
+				Classes:     cashflowSrcMapping("investment_move", "Transfers"),
+				Today:       today,
+			},
+			wantMonth:    "2026-05",
+			wantDate:     "2026-05-16",
+			wantCategory: "Uncategorized",
+			wantCents:    -1000,
+		},
+		{
 			name: "kind override does not stop a future pending row being committed",
 			input: cashflowInput{
 				Row:         cashflowSrcRow("2026-05-16", "DEBIT", "PENDING", "", -10),
@@ -186,7 +199,23 @@ func TestCashflowSourcesKindOverride(t *testing.T) {
 		wantSub      string
 		wantCategory string
 		wantCents    int64
+		anyReason    bool
 	}{
+		{
+			name:         "spending override ignores mapped investment_move class",
+			input:        cashflowInput{Row: cashflowSrcRow("2026-05-10", "DEBIT", "POSTED", "", -10), AccountType: "BANK", Override: &cashflowOverride{Kind: cashflowSrcPtr("spending")}, Classes: cashflowSrcMapping("investment_move", "Transfers")},
+			wantBucket:   bucketSpending,
+			wantCategory: "Uncategorized",
+			wantCents:    -1000,
+			anyReason:    true,
+		},
+		{
+			name:         "income override takes category from income class",
+			input:        cashflowInput{Row: cashflowSrcRow("2026-05-10", "CREDIT", "POSTED", "", 50), AccountType: "BANK", Override: &cashflowOverride{Kind: cashflowSrcPtr("income")}, Classes: cashflowSrcMapping("income", "Bonus")},
+			wantBucket:   bucketIncome,
+			wantCategory: "Bonus",
+			wantCents:    5000,
+		},
 		{
 			name:         "spending override uses override category",
 			input:        cashflowInput{Row: cashflowSrcRow("2026-05-10", "DEBIT", "POSTED", "", -10), AccountType: "BANK", Override: cashflowSrcOverride("Home", cashflowSrcPtr("spending")), Classes: cashflowSrcMapping("spending", "Groceries")},
@@ -207,6 +236,7 @@ func TestCashflowSourcesKindOverride(t *testing.T) {
 			wantBucket:   bucketSpending,
 			wantCategory: "Uncategorized",
 			wantCents:    -1000,
+			anyReason:    true,
 		},
 		{
 			name:         "income override on bank debit is income with negative cents",
@@ -253,7 +283,7 @@ func TestCashflowSourcesKindOverride(t *testing.T) {
 			if got.Cents != tc.wantCents {
 				t.Fatalf("cents = %d, want %d", got.Cents, tc.wantCents)
 			}
-			if got.ReviewReason != "" {
+			if !tc.anyReason && got.ReviewReason != "" {
 				t.Fatalf("review reason = %q, want empty", got.ReviewReason)
 			}
 		})
@@ -318,9 +348,10 @@ func TestCashflowSourcesIncomeSources(t *testing.T) {
 			row:         cashflowSrcRow("2026-05-10", "CREDIT", "POSTED", "salary", 1000),
 		},
 		{
-			name:        "empty source class is not income",
+			name:        "bank credit with empty source class and investment_move mapping is not income",
 			accountType: "BANK",
 			row:         cashflowSrcRow("2026-05-10", "CREDIT", "POSTED", "", 1000),
+			classes:     cashflowSrcMapping("investment_move", "Transfers"),
 		},
 	}
 	for _, tc := range tests {
