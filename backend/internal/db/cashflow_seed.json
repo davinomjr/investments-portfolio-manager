@@ -1,11 +1,740 @@
 {
-  "categories": [
-    {"name": "Groceries", "kind": "spending"},
-    {"name": "Salary", "kind": "income"}
-  ],
-  "map": [
-    {"id": "placeholder-spending", "class": "spending", "category": "Groceries"},
-    {"id": "placeholder-income", "class": "income", "category": "Salary"},
-    {"id": "placeholder-card-payment", "class": "card_payment", "category": ""}
-  ]
+ "categories": [
+  {
+   "name": "Housing",
+   "kind": "spending"
+  },
+  {
+   "name": "Groceries",
+   "kind": "spending"
+  },
+  {
+   "name": "Eating Out",
+   "kind": "spending"
+  },
+  {
+   "name": "Transportation",
+   "kind": "spending"
+  },
+  {
+   "name": "Healthcare",
+   "kind": "spending"
+  },
+  {
+   "name": "Education",
+   "kind": "spending"
+  },
+  {
+   "name": "Shopping",
+   "kind": "spending"
+  },
+  {
+   "name": "Subscriptions",
+   "kind": "spending"
+  },
+  {
+   "name": "Leisure",
+   "kind": "spending"
+  },
+  {
+   "name": "Travel",
+   "kind": "spending"
+  },
+  {
+   "name": "Services",
+   "kind": "spending"
+  },
+  {
+   "name": "Insurance",
+   "kind": "spending"
+  },
+  {
+   "name": "Bank Fees",
+   "kind": "spending"
+  },
+  {
+   "name": "Taxes",
+   "kind": "spending"
+  },
+  {
+   "name": "Loans and Interest",
+   "kind": "spending"
+  },
+  {
+   "name": "Donations",
+   "kind": "spending"
+  },
+  {
+   "name": "Gambling",
+   "kind": "spending"
+  },
+  {
+   "name": "Other",
+   "kind": "spending"
+  },
+  {
+   "name": "Salary",
+   "kind": "income"
+  },
+  {
+   "name": "RSU",
+   "kind": "income"
+  },
+  {
+   "name": "Other income",
+   "kind": "income"
+  }
+ ],
+ "map": [
+  {
+   "id": "01000000",
+   "class": "income",
+   "category": "Other income"
+  },
+  {
+   "id": "01010000",
+   "class": "income",
+   "category": "Salary"
+  },
+  {
+   "id": "01020000",
+   "class": "income",
+   "category": "Other income"
+  },
+  {
+   "id": "01030000",
+   "class": "income",
+   "category": "Other income"
+  },
+  {
+   "id": "01040000",
+   "class": "income",
+   "category": "Other income"
+  },
+  {
+   "id": "01050000",
+   "class": "income",
+   "category": "Other income"
+  },
+  {
+   "id": "02000000",
+   "class": "spending",
+   "category": "Loans and Interest"
+  },
+  {
+   "id": "02010000",
+   "class": "spending",
+   "category": "Loans and Interest"
+  },
+  {
+   "id": "02020000",
+   "class": "spending",
+   "category": "Loans and Interest"
+  },
+  {
+   "id": "02030000",
+   "class": "spending",
+   "category": "Loans and Interest"
+  },
+  {
+   "id": "02030001",
+   "class": "spending",
+   "category": "Loans and Interest"
+  },
+  {
+   "id": "02030002",
+   "class": "spending",
+   "category": "Loans and Interest"
+  },
+  {
+   "id": "02030003",
+   "class": "spending",
+   "category": "Loans and Interest"
+  },
+  {
+   "id": "02040000",
+   "class": "spending",
+   "category": "Loans and Interest"
+  },
+  {
+   "id": "03000000",
+   "class": "investment_move",
+   "category": ""
+  },
+  {
+   "id": "03010000",
+   "class": "automatic_sweep",
+   "category": ""
+  },
+  {
+   "id": "03020000",
+   "class": "investment_move",
+   "category": ""
+  },
+  {
+   "id": "03030000",
+   "class": "investment_move",
+   "category": ""
+  },
+  {
+   "id": "03040000",
+   "class": "investment_move",
+   "category": ""
+  },
+  {
+   "id": "03050000",
+   "class": "investment_move",
+   "category": ""
+  },
+  {
+   "id": "03060000",
+   "class": "investment_income",
+   "category": ""
+  },
+  {
+   "id": "03070000",
+   "class": "investment_move",
+   "category": ""
+  },
+  {
+   "id": "04000000",
+   "class": "same_person_transfer",
+   "category": ""
+  },
+  {
+   "id": "04010000",
+   "class": "same_person_transfer",
+   "category": ""
+  },
+  {
+   "id": "04020000",
+   "class": "same_person_transfer",
+   "category": ""
+  },
+  {
+   "id": "04030000",
+   "class": "same_person_transfer",
+   "category": ""
+  },
+  {
+   "id": "05000000",
+   "class": "generic_transfer",
+   "category": ""
+  },
+  {
+   "id": "05010000",
+   "class": "generic_transfer",
+   "category": ""
+  },
+  {
+   "id": "05020000",
+   "class": "cash_transfer",
+   "category": ""
+  },
+  {
+   "id": "05030000",
+   "class": "generic_transfer",
+   "category": ""
+  },
+  {
+   "id": "05040000",
+   "class": "generic_transfer",
+   "category": ""
+  },
+  {
+   "id": "05050000",
+   "class": "exchange",
+   "category": ""
+  },
+  {
+   "id": "05060000",
+   "class": "generic_transfer",
+   "category": ""
+  },
+  {
+   "id": "05070000",
+   "class": "generic_transfer",
+   "category": ""
+  },
+  {
+   "id": "05080000",
+   "class": "generic_transfer",
+   "category": ""
+  },
+  {
+   "id": "05090000",
+   "class": "generic_transfer",
+   "category": ""
+  },
+  {
+   "id": "05090001",
+   "class": "generic_transfer",
+   "category": ""
+  },
+  {
+   "id": "05090002",
+   "class": "generic_transfer",
+   "category": ""
+  },
+  {
+   "id": "05090003",
+   "class": "generic_transfer",
+   "category": ""
+  },
+  {
+   "id": "05090004",
+   "class": "generic_transfer",
+   "category": ""
+  },
+  {
+   "id": "05090005",
+   "class": "generic_transfer",
+   "category": ""
+  },
+  {
+   "id": "05100000",
+   "class": "card_payment",
+   "category": ""
+  },
+  {
+   "id": "06000000",
+   "class": "spending",
+   "category": "Other"
+  },
+  {
+   "id": "06010000",
+   "class": "spending",
+   "category": "Other"
+  },
+  {
+   "id": "06020000",
+   "class": "spending",
+   "category": "Other"
+  },
+  {
+   "id": "07000000",
+   "class": "spending",
+   "category": "Services"
+  },
+  {
+   "id": "07010000",
+   "class": "spending",
+   "category": "Services"
+  },
+  {
+   "id": "07010001",
+   "class": "spending",
+   "category": "Services"
+  },
+  {
+   "id": "07010002",
+   "class": "spending",
+   "category": "Services"
+  },
+  {
+   "id": "07010003",
+   "class": "spending",
+   "category": "Services"
+  },
+  {
+   "id": "07020000",
+   "class": "spending",
+   "category": "Education"
+  },
+  {
+   "id": "07020001",
+   "class": "spending",
+   "category": "Education"
+  },
+  {
+   "id": "07020002",
+   "class": "spending",
+   "category": "Education"
+  },
+  {
+   "id": "07020003",
+   "class": "spending",
+   "category": "Education"
+  },
+  {
+   "id": "07020004",
+   "class": "spending",
+   "category": "Education"
+  },
+  {
+   "id": "07030000",
+   "class": "spending",
+   "category": "Leisure"
+  },
+  {
+   "id": "07030001",
+   "class": "spending",
+   "category": "Leisure"
+  },
+  {
+   "id": "07030002",
+   "class": "spending",
+   "category": "Leisure"
+  },
+  {
+   "id": "07030003",
+   "class": "spending",
+   "category": "Leisure"
+  },
+  {
+   "id": "07040000",
+   "class": "spending",
+   "category": "Leisure"
+  },
+  {
+   "id": "07040001",
+   "class": "spending",
+   "category": "Leisure"
+  },
+  {
+   "id": "07040002",
+   "class": "spending",
+   "category": "Leisure"
+  },
+  {
+   "id": "07040003",
+   "class": "spending",
+   "category": "Leisure"
+  },
+  {
+   "id": "08000000",
+   "class": "spending",
+   "category": "Shopping"
+  },
+  {
+   "id": "08010000",
+   "class": "spending",
+   "category": "Shopping"
+  },
+  {
+   "id": "08020000",
+   "class": "spending",
+   "category": "Shopping"
+  },
+  {
+   "id": "08030000",
+   "class": "spending",
+   "category": "Shopping"
+  },
+  {
+   "id": "08040000",
+   "class": "spending",
+   "category": "Shopping"
+  },
+  {
+   "id": "08050000",
+   "class": "spending",
+   "category": "Shopping"
+  },
+  {
+   "id": "08060000",
+   "class": "spending",
+   "category": "Shopping"
+  },
+  {
+   "id": "08070000",
+   "class": "spending",
+   "category": "Shopping"
+  },
+  {
+   "id": "08080000",
+   "class": "spending",
+   "category": "Shopping"
+  },
+  {
+   "id": "08090000",
+   "class": "spending",
+   "category": "Shopping"
+  },
+  {
+   "id": "09000000",
+   "class": "spending",
+   "category": "Subscriptions"
+  },
+  {
+   "id": "09010000",
+   "class": "spending",
+   "category": "Subscriptions"
+  },
+  {
+   "id": "09020000",
+   "class": "spending",
+   "category": "Subscriptions"
+  },
+  {
+   "id": "09030000",
+   "class": "spending",
+   "category": "Subscriptions"
+  },
+  {
+   "id": "10000000",
+   "class": "spending",
+   "category": "Groceries"
+  },
+  {
+   "id": "11000000",
+   "class": "spending",
+   "category": "Eating Out"
+  },
+  {
+   "id": "11010000",
+   "class": "spending",
+   "category": "Eating Out"
+  },
+  {
+   "id": "11020000",
+   "class": "spending",
+   "category": "Eating Out"
+  },
+  {
+   "id": "12000000",
+   "class": "spending",
+   "category": "Travel"
+  },
+  {
+   "id": "12010000",
+   "class": "spending",
+   "category": "Travel"
+  },
+  {
+   "id": "12020000",
+   "class": "spending",
+   "category": "Travel"
+  },
+  {
+   "id": "12030000",
+   "class": "spending",
+   "category": "Travel"
+  },
+  {
+   "id": "12040000",
+   "class": "spending",
+   "category": "Travel"
+  },
+  {
+   "id": "13000000",
+   "class": "spending",
+   "category": "Donations"
+  },
+  {
+   "id": "14000000",
+   "class": "spending",
+   "category": "Gambling"
+  },
+  {
+   "id": "14010000",
+   "class": "spending",
+   "category": "Gambling"
+  },
+  {
+   "id": "14020000",
+   "class": "spending",
+   "category": "Gambling"
+  },
+  {
+   "id": "15000000",
+   "class": "spending",
+   "category": "Taxes"
+  },
+  {
+   "id": "15010000",
+   "class": "investment_tax",
+   "category": ""
+  },
+  {
+   "id": "15020000",
+   "class": "investment_tax",
+   "category": ""
+  },
+  {
+   "id": "15030000",
+   "class": "spending",
+   "category": "Taxes"
+  },
+  {
+   "id": "16000000",
+   "class": "spending",
+   "category": "Bank Fees"
+  },
+  {
+   "id": "16010000",
+   "class": "spending",
+   "category": "Bank Fees"
+  },
+  {
+   "id": "16020000",
+   "class": "spending",
+   "category": "Bank Fees"
+  },
+  {
+   "id": "16030000",
+   "class": "spending",
+   "category": "Bank Fees"
+  },
+  {
+   "id": "17000000",
+   "class": "spending",
+   "category": "Housing"
+  },
+  {
+   "id": "17010000",
+   "class": "spending",
+   "category": "Housing"
+  },
+  {
+   "id": "17020000",
+   "class": "spending",
+   "category": "Housing"
+  },
+  {
+   "id": "17020001",
+   "class": "spending",
+   "category": "Housing"
+  },
+  {
+   "id": "17020002",
+   "class": "spending",
+   "category": "Housing"
+  },
+  {
+   "id": "17020003",
+   "class": "spending",
+   "category": "Housing"
+  },
+  {
+   "id": "17030000",
+   "class": "spending",
+   "category": "Housing"
+  },
+  {
+   "id": "17040000",
+   "class": "spending",
+   "category": "Housing"
+  },
+  {
+   "id": "18000000",
+   "class": "spending",
+   "category": "Healthcare"
+  },
+  {
+   "id": "18010000",
+   "class": "spending",
+   "category": "Healthcare"
+  },
+  {
+   "id": "18020000",
+   "class": "spending",
+   "category": "Healthcare"
+  },
+  {
+   "id": "18030000",
+   "class": "spending",
+   "category": "Healthcare"
+  },
+  {
+   "id": "18040000",
+   "class": "spending",
+   "category": "Healthcare"
+  },
+  {
+   "id": "19000000",
+   "class": "spending",
+   "category": "Transportation"
+  },
+  {
+   "id": "19010000",
+   "class": "spending",
+   "category": "Transportation"
+  },
+  {
+   "id": "19020000",
+   "class": "spending",
+   "category": "Transportation"
+  },
+  {
+   "id": "19030000",
+   "class": "spending",
+   "category": "Transportation"
+  },
+  {
+   "id": "19040000",
+   "class": "spending",
+   "category": "Transportation"
+  },
+  {
+   "id": "19050000",
+   "class": "spending",
+   "category": "Transportation"
+  },
+  {
+   "id": "19050001",
+   "class": "spending",
+   "category": "Transportation"
+  },
+  {
+   "id": "19050002",
+   "class": "spending",
+   "category": "Transportation"
+  },
+  {
+   "id": "19050003",
+   "class": "spending",
+   "category": "Transportation"
+  },
+  {
+   "id": "19050004",
+   "class": "spending",
+   "category": "Transportation"
+  },
+  {
+   "id": "19050005",
+   "class": "spending",
+   "category": "Transportation"
+  },
+  {
+   "id": "19050006",
+   "class": "spending",
+   "category": "Transportation"
+  },
+  {
+   "id": "20000000",
+   "class": "spending",
+   "category": "Insurance"
+  },
+  {
+   "id": "200100000",
+   "class": "spending",
+   "category": "Insurance"
+  },
+  {
+   "id": "200200000",
+   "class": "spending",
+   "category": "Insurance"
+  },
+  {
+   "id": "200300000",
+   "class": "spending",
+   "category": "Insurance"
+  },
+  {
+   "id": "200400000",
+   "class": "spending",
+   "category": "Insurance"
+  },
+  {
+   "id": "21000000",
+   "class": "spending",
+   "category": "Leisure"
+  },
+  {
+   "id": "99999999",
+   "class": "spending",
+   "category": "Other"
+  }
+ ]
 }
