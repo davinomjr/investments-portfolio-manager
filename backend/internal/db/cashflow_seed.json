@@ -1,0 +1,11 @@
+{
+  "categories": [
+    {"name": "Groceries", "kind": "spending"},
+    {"name": "Salary", "kind": "income"}
+  ],
+  "map": [
+    {"id": "placeholder-spending", "class": "spending", "category": "Groceries"},
+    {"id": "placeholder-income", "class": "income", "category": "Salary"},
+    {"id": "placeholder-card-payment", "class": "card_payment", "category": ""}
+  ]
+}

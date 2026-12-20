@@ -1,0 +1,159 @@
+package db
+
+import (
+	"database/sql"
+	_ "embed"
+	"encoding/json"
+	"fmt"
+	"log"
+)
+
+//go:embed cashflow_seed.json
+var cashflowSeedJSON []byte
+
+type cashflowSeedFile struct {
+	Categories []cashflowSeedCategory `json:"categories"`
+	Map        []cashflowSeedMapRow   `json:"map"`
+}
+
+type cashflowSeedCategory struct {
+	Name string `json:"name"`
+	Kind string `json:"kind"`
+}
+
+type cashflowSeedMapRow struct {
+	ID       string `json:"id"`
+	Class    string `json:"class"`
+	Category string `json:"category"`
+}
+
+// Must match the CHECK constraint on cashflow_category_map.class.
+var cashflowClasses = map[string]bool{
+	"spending":             true,
+	"income":               true,
+	"card_payment":         true,
+	"cash_transfer":        true,
+	"generic_transfer":     true,
+	"same_person_transfer": true,
+	"exchange":             true,
+	"investment_move":      true,
+	"automatic_sweep":      true,
+	"investment_income":    true,
+	"investment_tax":       true,
+}
+
+// validateCashflowSeed reports the first problem by index only. Messages never
+// include file values, so they are safe to log.
+func validateCashflowSeed(seed *cashflowSeedFile) error {
+	kinds := make(map[string]string, len(seed.Categories))
+	for i, c := range seed.Categories {
+		if c.Name == "" {
+			return fmt.Errorf("cashflow seed: categories[%d]: name is empty", i)
+		}
+		if _, dup := kinds[c.Name]; dup {
+			return fmt.Errorf("cashflow seed: categories[%d]: duplicate name", i)
+		}
+		if c.Kind != "spending" && c.Kind != "income" {
+			return fmt.Errorf("cashflow seed: categories[%d]: kind must be spending or income", i)
+		}
+		kinds[c.Name] = c.Kind
+	}
+
+	ids := make(map[string]bool, len(seed.Map))
+	for i, r := range seed.Map {
+		if r.ID == "" {
+			return fmt.Errorf("cashflow seed: map[%d]: id is empty", i)
+		}
+		if ids[r.ID] {
+			return fmt.Errorf("cashflow seed: map[%d]: duplicate id", i)
+		}
+		ids[r.ID] = true
+		if !cashflowClasses[r.Class] {
+			return fmt.Errorf("cashflow seed: map[%d]: unknown class", i)
+		}
+		switch r.Class {
+		case "spending":
+			if r.Category == "" {
+				return fmt.Errorf("cashflow seed: map[%d]: spending row needs a category", i)
+			}
+			if kinds[r.Category] != "spending" {
+				return fmt.Errorf("cashflow seed: map[%d]: spending row needs a spending category", i)
+			}
+		case "income":
+			if r.Category == "" {
+				return fmt.Errorf("cashflow seed: map[%d]: income row needs a category", i)
+			}
+			if kinds[r.Category] != "income" {
+				return fmt.Errorf("cashflow seed: map[%d]: income row needs an income category", i)
+			}
+		default:
+			if r.Category != "" {
+				return fmt.Errorf("cashflow seed: map[%d]: category must be empty for this class", i)
+			}
+		}
+	}
+	return nil
+}
+
+// loadCashflowSeed replaces the cashflow categories and class map with the
+// seed in one transaction. Validation runs before anything is written.
+func loadCashflowSeed(database *sql.DB, data []byte) error {
+	var seed cashflowSeedFile
+	if err := json.Unmarshal(data, &seed); err != nil {
+		return fmt.Errorf("cashflow seed: invalid JSON")
+	}
+	if err := validateCashflowSeed(&seed); err != nil {
+		return err
+	}
+
+	tx, err := database.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	// Non-nil slices: an empty JSON null would make NOT IN match nothing.
+	names := make([]string, 0, len(seed.Categories))
+	for _, c := range seed.Categories {
+		if _, err := tx.Exec(`INSERT INTO cashflow_categories(name, kind) VALUES(?, ?)
+			ON CONFLICT(name) DO UPDATE SET kind = excluded.kind`, c.Name, c.Kind); err != nil {
+			return err
+		}
+		names = append(names, c.Name)
+	}
+	ids := make([]string, 0, len(seed.Map))
+	for _, r := range seed.Map {
+		if _, err := tx.Exec(`INSERT INTO cashflow_category_map(pluggy_category_id, class, owner_category) VALUES(?, ?, ?)
+			ON CONFLICT(pluggy_category_id) DO UPDATE SET class = excluded.class, owner_category = excluded.owner_category`,
+			r.ID, r.Class, r.Category); err != nil {
+			return err
+		}
+		ids = append(ids, r.ID)
+	}
+
+	namesJSON, err := json.Marshal(names)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM cashflow_categories WHERE name NOT IN (SELECT value FROM json_each(?))`, string(namesJSON)); err != nil {
+		return err
+	}
+	idsJSON, err := json.Marshal(ids)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM cashflow_category_map WHERE pluggy_category_id NOT IN (SELECT value FROM json_each(?))`, string(idsJSON)); err != nil {
+		return err
+	}
+
+	var orphans int
+	if err := tx.QueryRow(`SELECT COUNT(*) FROM transaction_overrides
+		WHERE category <> '' AND category NOT IN (SELECT name FROM cashflow_categories)`).Scan(&orphans); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	log.Printf("cashflow: %d overrides name a category that is not in the seed", orphans)
+	return nil
+}

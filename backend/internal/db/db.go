@@ -312,5 +312,5 @@ func Migrate(database *sql.DB) error {
 			return err
 		}
 	}
-	return nil
+	return loadCashflowSeed(database, cashflowSeedJSON)
 }
