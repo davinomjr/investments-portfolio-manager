@@ -139,7 +139,8 @@ func (s *Service) syncPluggyAccountTransactions(ctx context.Context, client *htt
 		result.Deleted = int(deleted)
 
 		if result.FullHistory {
-			res, err := tx.ExecContext(writeCtx, `UPDATE accounts SET history_complete_at = ? WHERE id = ?`, runAt, accountID)
+			// COALESCE keeps the first completion stamp; a later full fetch only replaces history_complete_at.
+			res, err := tx.ExecContext(writeCtx, `UPDATE accounts SET history_complete_at = ?, history_first_complete_at = COALESCE(history_first_complete_at, ?) WHERE id = ?`, runAt, runAt, accountID)
 			if err != nil {
 				result.Processed = 0
 				result.Deleted = 0
