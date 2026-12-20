@@ -23,10 +23,18 @@ var fakeISPBs = []string{"77700001", "77700002", "77700003", "77700004", "777000
 // numbers match as literals. ISPBs match only as a bare 8-digit run, so
 // dates and ids cannot trigger them. There is no generic 8- or 14-digit detector.
 func cashflowPrivacyNeedles() []piiNeedle {
-	needles := []piiNeedle{
+	return append(cashflowCompanyNeedles(), cashflowISPBNeedles()...)
+}
+
+func cashflowCompanyNeedles() []piiNeedle {
+	return []piiNeedle{
 		{label: "company digits", match: literalNeedle(fakeCompanyDigits)},
 		{label: "company formatted", match: literalNeedle(fakeCompanyFormatted)},
 	}
+}
+
+func cashflowISPBNeedles() []piiNeedle {
+	needles := make([]piiNeedle, 0, len(fakeISPBs))
 	for i, ispb := range fakeISPBs {
 		run := regexp.MustCompile(`(?:^|\D)` + regexp.QuoteMeta(ispb) + `(?:\D|$)`)
 		needles = append(needles, piiNeedle{label: fmt.Sprintf("ispb%d", i+1), match: run.MatchString})
@@ -61,8 +69,7 @@ func TestCashflowPrivacyNeedlesFindPlantedValues(t *testing.T) {
 }
 
 func TestCashflowPrivacyNeedlesIgnoreNeighbouringDigits(t *testing.T) {
-	needles := cashflowPrivacyNeedles()
-	ispbNeedles := needles[2:]
+	ispbNeedles := cashflowISPBNeedles()
 	texts := []string{
 		"177700001",
 		"777000011",

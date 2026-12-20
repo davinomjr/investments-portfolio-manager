@@ -6,28 +6,29 @@ import (
 	"investments-portfolio-manager/backend/internal/config"
 )
 
-// classifySource derives the source class of one bank transaction. It is pure:
-// documents and ISPBs are compared in memory and never logged or returned.
-// An ISPB alone never decides a class, because a settlement bank is shared by
-// many payers.
+// classifySource derives the source class of one bank transaction. It is pure
+// and never logs or returns a document or ISPB. An ISPB alone never decides a
+// class: settlement banks are shared by many payers.
 func classifySource(txType, payerDoc, payerISPB, receiverDoc, receiverISPB string, own map[string]struct{}, cfg config.CashflowConfig) string {
-	var doc, ispb string
+	var doc, rawISPB string
 	switch txType {
 	case "CREDIT":
-		doc, ispb = payerDoc, payerISPB
+		doc, rawISPB = payerDoc, payerISPB
 		if companyID, ok := digitsOnlyCompany(payerDoc); ok && containsValue(cfg.ProviderCompanyIDs, companyID) {
 			return "rsu"
 		}
 	case "DEBIT":
-		doc, ispb = receiverDoc, receiverISPB
+		doc, rawISPB = receiverDoc, receiverISPB
 	default:
 		return ""
 	}
 
-	if ispb == "" || !isOwnDocument(doc, own) {
+	ispb, ok := validISPB(rawISPB)
+	if !ok || !isOwnDocument(doc, own) {
 		return ""
 	}
 
+	// Income rules win over the connected list on purpose.
 	if txType == "CREDIT" {
 		switch {
 		case containsValue(cfg.SalaryISPBs, ispb):
@@ -42,6 +43,21 @@ func classifySource(txType, payerDoc, payerISPB, receiverDoc, receiverISPB strin
 		return "own_connected"
 	}
 	return "own_elsewhere"
+}
+
+// validISPB trims spaces and accepts only exactly 8 ASCII digits, so masked,
+// blank and short ISPBs can never place a transaction.
+func validISPB(value string) (string, bool) {
+	trimmed := strings.TrimSpace(value)
+	if len(trimmed) != 8 {
+		return "", false
+	}
+	for i := 0; i < len(trimmed); i++ {
+		if trimmed[i] < '0' || trimmed[i] > '9' {
+			return "", false
+		}
+	}
+	return trimmed, true
 }
 
 // digitsOnlyCompany returns the digits of a company id when exactly 14 remain.

@@ -1,26 +1,33 @@
 package services
 
 import (
+	"strings"
 	"testing"
 
 	"investments-portfolio-manager/backend/internal/config"
 )
 
 const (
-	testOwnCPF     = "111.111.111-11"
-	testOtherCPF   = "222.222.222-22"
-	testProviderCo = "99.888.777/0001-66"
+	testOwnCPF   = "111.111.111-11"
+	testOtherCPF = "222.222.222-22"
 )
 
-var testOwnSet = map[string]struct{}{"11111111111": {}}
+var (
+	testOwnSet        = map[string]struct{}{"11111111111": {}}
+	testSalaryISPB    = fakeISPBs[0]
+	testProviderISPB  = fakeISPBs[1]
+	testMarketISPB    = fakeISPBs[2]
+	testConnectedISPB = fakeISPBs[3]
+	testUnlistedISPB  = fakeISPBs[4]
+)
 
 func testSourceConfig() config.CashflowConfig {
 	return config.CashflowConfig{
-		SalaryISPBs:        []string{"77700001"},
-		ProviderCompanyIDs: []string{"99888777000166"},
-		ProviderISPBs:      []string{"77700002"},
-		MarketplaceISPBs:   []string{"77700003"},
-		ConnectedISPBs:     []string{"77700004"},
+		SalaryISPBs:        []string{testSalaryISPB},
+		ProviderCompanyIDs: []string{fakeCompanyDigits},
+		ProviderISPBs:      []string{testProviderISPB},
+		MarketplaceISPBs:   []string{testMarketISPB},
+		ConnectedISPBs:     []string{testConnectedISPB},
 	}
 }
 
@@ -28,6 +35,9 @@ func TestClassifySource(t *testing.T) {
 	full := testSourceConfig()
 	noOwn := map[string]struct{}{}
 	noLists := config.CashflowConfig{}
+
+	salaryConnected := testSourceConfig()
+	salaryConnected.ConnectedISPBs = []string{testSalaryISPB}
 
 	tests := []struct {
 		name         string
@@ -44,7 +54,7 @@ func TestClassifySource(t *testing.T) {
 			name:      "salary credit from own cpf at salary ispb",
 			txType:    "CREDIT",
 			payerDoc:  testOwnCPF,
-			payerISPB: "77700001",
+			payerISPB: testSalaryISPB,
 			own:       testOwnSet,
 			cfg:       full,
 			want:      "salary",
@@ -53,7 +63,7 @@ func TestClassifySource(t *testing.T) {
 			name:         "salary ispb on debit is own_elsewhere",
 			txType:       "DEBIT",
 			receiverDoc:  testOwnCPF,
-			receiverISPB: "77700001",
+			receiverISPB: testSalaryISPB,
 			own:          testOwnSet,
 			cfg:          full,
 			want:         "own_elsewhere",
@@ -61,8 +71,8 @@ func TestClassifySource(t *testing.T) {
 		{
 			name:      "provider company formatted payer at any ispb",
 			txType:    "CREDIT",
-			payerDoc:  testProviderCo,
-			payerISPB: "77700002",
+			payerDoc:  fakeCompanyFormatted,
+			payerISPB: testProviderISPB,
 			own:       testOwnSet,
 			cfg:       full,
 			want:      "rsu",
@@ -70,7 +80,7 @@ func TestClassifySource(t *testing.T) {
 		{
 			name:      "provider company formatted payer with empty ispb",
 			txType:    "CREDIT",
-			payerDoc:  testProviderCo,
+			payerDoc:  fakeCompanyFormatted,
 			payerISPB: "",
 			own:       testOwnSet,
 			cfg:       full,
@@ -79,8 +89,8 @@ func TestClassifySource(t *testing.T) {
 		{
 			name:      "provider company formatted payer at unlisted ispb",
 			txType:    "CREDIT",
-			payerDoc:  testProviderCo,
-			payerISPB: "77700009",
+			payerDoc:  fakeCompanyFormatted,
+			payerISPB: testUnlistedISPB,
 			own:       testOwnSet,
 			cfg:       full,
 			want:      "rsu",
@@ -88,7 +98,7 @@ func TestClassifySource(t *testing.T) {
 		{
 			name:      "provider company digits-only payer",
 			txType:    "CREDIT",
-			payerDoc:  "99888777000166",
+			payerDoc:  fakeCompanyDigits,
 			payerISPB: "00000000",
 			own:       testOwnSet,
 			cfg:       full,
@@ -98,7 +108,7 @@ func TestClassifySource(t *testing.T) {
 			name:      "provider via own cpf at provider ispb",
 			txType:    "CREDIT",
 			payerDoc:  testOwnCPF,
-			payerISPB: "77700002",
+			payerISPB: testProviderISPB,
 			own:       testOwnSet,
 			cfg:       full,
 			want:      "rsu",
@@ -107,7 +117,7 @@ func TestClassifySource(t *testing.T) {
 			name:      "non-own payer at provider ispb is empty",
 			txType:    "CREDIT",
 			payerDoc:  testOtherCPF,
-			payerISPB: "77700002",
+			payerISPB: testProviderISPB,
 			own:       testOwnSet,
 			cfg:       full,
 			want:      "",
@@ -116,7 +126,7 @@ func TestClassifySource(t *testing.T) {
 			name:      "non-own payer at settlement ispb in no list is empty",
 			txType:    "CREDIT",
 			payerDoc:  testOtherCPF,
-			payerISPB: "77700009",
+			payerISPB: testUnlistedISPB,
 			own:       testOwnSet,
 			cfg:       full,
 			want:      "",
@@ -124,7 +134,7 @@ func TestClassifySource(t *testing.T) {
 		{
 			name:      "masked company payer never matches",
 			txType:    "CREDIT",
-			payerDoc:  "**.888.777/0001-66",
+			payerDoc:  "**" + fakeCompanyFormatted[2:],
 			payerISPB: "",
 			own:       testOwnSet,
 			cfg:       full,
@@ -133,8 +143,8 @@ func TestClassifySource(t *testing.T) {
 		{
 			name:      "masked company payer at provider ispb never matches",
 			txType:    "CREDIT",
-			payerDoc:  "**.888.777/0001-66",
-			payerISPB: "77700002",
+			payerDoc:  "**" + fakeCompanyFormatted[2:],
+			payerISPB: testProviderISPB,
 			own:       testOwnSet,
 			cfg:       full,
 			want:      "",
@@ -143,7 +153,7 @@ func TestClassifySource(t *testing.T) {
 			name:      "masked cpf payer at provider ispb never matches",
 			txType:    "CREDIT",
 			payerDoc:  "***.***.***-**",
-			payerISPB: "77700002",
+			payerISPB: testProviderISPB,
 			own:       testOwnSet,
 			cfg:       full,
 			want:      "",
@@ -152,7 +162,7 @@ func TestClassifySource(t *testing.T) {
 			name:      "masked cpf payer at salary ispb never matches",
 			txType:    "CREDIT",
 			payerDoc:  "***.***.***-**",
-			payerISPB: "77700001",
+			payerISPB: testSalaryISPB,
 			own:       testOwnSet,
 			cfg:       full,
 			want:      "",
@@ -161,7 +171,7 @@ func TestClassifySource(t *testing.T) {
 			name:      "marketplace credit from own cpf is other_income",
 			txType:    "CREDIT",
 			payerDoc:  testOwnCPF,
-			payerISPB: "77700003",
+			payerISPB: testMarketISPB,
 			own:       testOwnSet,
 			cfg:       full,
 			want:      "other_income",
@@ -170,7 +180,7 @@ func TestClassifySource(t *testing.T) {
 			name:      "connected credit from own cpf is own_connected",
 			txType:    "CREDIT",
 			payerDoc:  testOwnCPF,
-			payerISPB: "77700004",
+			payerISPB: testConnectedISPB,
 			own:       testOwnSet,
 			cfg:       full,
 			want:      "own_connected",
@@ -179,7 +189,7 @@ func TestClassifySource(t *testing.T) {
 			name:         "connected debit to own cpf is own_connected",
 			txType:       "DEBIT",
 			receiverDoc:  testOwnCPF,
-			receiverISPB: "77700004",
+			receiverISPB: testConnectedISPB,
 			own:          testOwnSet,
 			cfg:          full,
 			want:         "own_connected",
@@ -188,7 +198,7 @@ func TestClassifySource(t *testing.T) {
 			name:      "unknown ispb credit from own cpf is own_elsewhere",
 			txType:    "CREDIT",
 			payerDoc:  testOwnCPF,
-			payerISPB: "77700009",
+			payerISPB: testUnlistedISPB,
 			own:       testOwnSet,
 			cfg:       full,
 			want:      "own_elsewhere",
@@ -197,7 +207,7 @@ func TestClassifySource(t *testing.T) {
 			name:         "unknown ispb debit to own cpf is own_elsewhere",
 			txType:       "DEBIT",
 			receiverDoc:  testOwnCPF,
-			receiverISPB: "77700009",
+			receiverISPB: testUnlistedISPB,
 			own:          testOwnSet,
 			cfg:          full,
 			want:         "own_elsewhere",
@@ -221,9 +231,108 @@ func TestClassifySource(t *testing.T) {
 			want:         "",
 		},
 		{
+			name:      "padded salary ispb is trimmed before matching",
+			txType:    "CREDIT",
+			payerDoc:  testOwnCPF,
+			payerISPB: " " + testSalaryISPB + " ",
+			own:       testOwnSet,
+			cfg:       full,
+			want:      "salary",
+		},
+		{
+			name:      "masked ispb on own cpf credit is empty",
+			txType:    "CREDIT",
+			payerDoc:  testOwnCPF,
+			payerISPB: "****",
+			own:       testOwnSet,
+			cfg:       full,
+			want:      "",
+		},
+		{
+			name:         "masked ispb on own cpf debit is empty",
+			txType:       "DEBIT",
+			receiverDoc:  testOwnCPF,
+			receiverISPB: "****",
+			own:          testOwnSet,
+			cfg:          full,
+			want:         "",
+		},
+		{
+			name:      "partly masked ispb on own cpf credit is empty",
+			txType:    "CREDIT",
+			payerDoc:  testOwnCPF,
+			payerISPB: testSalaryISPB[:7] + "*",
+			own:       testOwnSet,
+			cfg:       full,
+			want:      "",
+		},
+		{
+			name:      "whitespace ispb on own cpf credit is empty",
+			txType:    "CREDIT",
+			payerDoc:  testOwnCPF,
+			payerISPB: "   ",
+			own:       testOwnSet,
+			cfg:       full,
+			want:      "",
+		},
+		{
+			name:         "whitespace ispb on own cpf debit is empty",
+			txType:       "DEBIT",
+			receiverDoc:  testOwnCPF,
+			receiverISPB: "   ",
+			own:          testOwnSet,
+			cfg:          full,
+			want:         "",
+		},
+		{
+			name:      "six digit ispb on own cpf credit is empty",
+			txType:    "CREDIT",
+			payerDoc:  testOwnCPF,
+			payerISPB: "360305",
+			own:       testOwnSet,
+			cfg:       full,
+			want:      "",
+		},
+		{
+			name:         "six digit ispb on own cpf debit is empty",
+			txType:       "DEBIT",
+			receiverDoc:  testOwnCPF,
+			receiverISPB: "360305",
+			own:          testOwnSet,
+			cfg:          full,
+			want:         "",
+		},
+		{
+			name:      "nine digit ispb on own cpf credit is empty",
+			txType:    "CREDIT",
+			payerDoc:  testOwnCPF,
+			payerISPB: testSalaryISPB + "1",
+			own:       testOwnSet,
+			cfg:       full,
+			want:      "",
+		},
+		{
+			name:      "salary ispb also in connected list is salary",
+			txType:    "CREDIT",
+			payerDoc:  testOwnCPF,
+			payerISPB: testSalaryISPB,
+			own:       testOwnSet,
+			cfg:       salaryConnected,
+			want:      "salary",
+		},
+		{
+			name:         "salary ispb also in connected list is own_connected on debit",
+			txType:       "DEBIT",
+			receiverDoc:  testOwnCPF,
+			receiverISPB: testSalaryISPB,
+			own:          testOwnSet,
+			cfg:          salaryConnected,
+			want:         "own_connected",
+		},
+		{
 			name:        "provider company as debit receiver is empty",
 			txType:      "DEBIT",
-			receiverDoc: testProviderCo,
+			receiverDoc: fakeCompanyFormatted,
 			own:         testOwnSet,
 			cfg:         full,
 			want:        "",
@@ -231,8 +340,8 @@ func TestClassifySource(t *testing.T) {
 		{
 			name:      "unknown tx type with provider company payer is empty",
 			txType:    "PIX",
-			payerDoc:  testProviderCo,
-			payerISPB: "77700002",
+			payerDoc:  fakeCompanyFormatted,
+			payerISPB: testProviderISPB,
 			own:       testOwnSet,
 			cfg:       full,
 			want:      "",
@@ -241,7 +350,7 @@ func TestClassifySource(t *testing.T) {
 			name:      "unknown tx type with own cpf payer is empty",
 			txType:    "",
 			payerDoc:  testOwnCPF,
-			payerISPB: "77700001",
+			payerISPB: testSalaryISPB,
 			own:       testOwnSet,
 			cfg:       full,
 			want:      "",
@@ -250,7 +359,7 @@ func TestClassifySource(t *testing.T) {
 			name:      "empty lists make salary rule inactive",
 			txType:    "CREDIT",
 			payerDoc:  testOwnCPF,
-			payerISPB: "77700001",
+			payerISPB: testSalaryISPB,
 			own:       testOwnSet,
 			cfg:       noLists,
 			want:      "own_elsewhere",
@@ -258,8 +367,8 @@ func TestClassifySource(t *testing.T) {
 		{
 			name:      "empty lists make company rule inactive",
 			txType:    "CREDIT",
-			payerDoc:  testProviderCo,
-			payerISPB: "77700002",
+			payerDoc:  fakeCompanyFormatted,
+			payerISPB: testProviderISPB,
 			own:       testOwnSet,
 			cfg:       noLists,
 			want:      "",
@@ -268,7 +377,7 @@ func TestClassifySource(t *testing.T) {
 			name:      "empty own set blocks own cpf salary",
 			txType:    "CREDIT",
 			payerDoc:  testOwnCPF,
-			payerISPB: "77700001",
+			payerISPB: testSalaryISPB,
 			own:       noOwn,
 			cfg:       full,
 			want:      "",
@@ -276,8 +385,8 @@ func TestClassifySource(t *testing.T) {
 		{
 			name:      "empty own set still allows company rule",
 			txType:    "CREDIT",
-			payerDoc:  testProviderCo,
-			payerISPB: "77700009",
+			payerDoc:  fakeCompanyFormatted,
+			payerISPB: testUnlistedISPB,
 			own:       noOwn,
 			cfg:       full,
 			want:      "rsu",
@@ -286,7 +395,7 @@ func TestClassifySource(t *testing.T) {
 			name:      "nil own set blocks own cpf rules",
 			txType:    "CREDIT",
 			payerDoc:  testOwnCPF,
-			payerISPB: "77700004",
+			payerISPB: testConnectedISPB,
 			own:       nil,
 			cfg:       full,
 			want:      "",
@@ -310,16 +419,16 @@ func TestDigitsOnlyCompany(t *testing.T) {
 		want   string
 		wantOK bool
 	}{
-		{name: "formatted company id", value: "99.888.777/0001-66", want: "99888777000166", wantOK: true},
-		{name: "digits only", value: "99888777000166", want: "99888777000166", wantOK: true},
-		{name: "surrounding spaces trimmed", value: "  99.888.777/0001-66 ", want: "99888777000166", wantOK: true},
-		{name: "inner spaces allowed", value: "99 888 777 0001 66", want: "99888777000166", wantOK: true},
-		{name: "thirteen digits", value: "9988877700016", want: "", wantOK: false},
-		{name: "fifteen digits", value: "998887770001661", want: "", wantOK: false},
-		{name: "masked prefix with fourteen digits", value: "**99888777000166", want: "", wantOK: false},
-		{name: "masked suffix with fourteen digits", value: "99888777000166*", want: "", wantOK: false},
-		{name: "masked middle", value: "99.888.777/000*-66", want: "", wantOK: false},
-		{name: "letter among digits", value: "99888777000166A", want: "", wantOK: false},
+		{name: "formatted company id", value: fakeCompanyFormatted, want: fakeCompanyDigits, wantOK: true},
+		{name: "digits only", value: fakeCompanyDigits, want: fakeCompanyDigits, wantOK: true},
+		{name: "surrounding spaces trimmed", value: "  " + fakeCompanyFormatted + " ", want: fakeCompanyDigits, wantOK: true},
+		{name: "inner spaces allowed", value: "99 888 777 0001 66", want: fakeCompanyDigits, wantOK: true},
+		{name: "thirteen digits", value: fakeCompanyDigits[:13], want: "", wantOK: false},
+		{name: "fifteen digits", value: fakeCompanyDigits + "1", want: "", wantOK: false},
+		{name: "masked prefix with fourteen digits", value: "**" + fakeCompanyDigits, want: "", wantOK: false},
+		{name: "masked suffix with fourteen digits", value: fakeCompanyDigits + "*", want: "", wantOK: false},
+		{name: "masked middle", value: fakeCompanyFormatted[:14] + "*" + fakeCompanyFormatted[15:], want: "", wantOK: false},
+		{name: "letter among digits", value: fakeCompanyDigits + "A", want: "", wantOK: false},
 		{name: "empty", value: "", want: "", wantOK: false},
 		{name: "whitespace only", value: "   ", want: "", wantOK: false},
 	}
@@ -335,8 +444,8 @@ func TestDigitsOnlyCompany(t *testing.T) {
 }
 
 func FuzzDigitsOnlyCompany(f *testing.F) {
-	f.Add("99.888.777/0001-66")
-	f.Add("**99888777000166")
+	f.Add(fakeCompanyFormatted)
+	f.Add("**" + fakeCompanyDigits)
 	f.Add("")
 	f.Fuzz(func(t *testing.T, value string) {
 		digits, ok := digitsOnlyCompany(value)
@@ -358,14 +467,36 @@ func FuzzDigitsOnlyCompany(f *testing.F) {
 }
 
 func FuzzClassifySourceValues(f *testing.F) {
-	f.Add("CREDIT", "111.111.111-11", "77700001", "", "", "11111111111")
-	f.Add("DEBIT", "", "", "99.888.777/0001-66", "77700002", "11111111111")
+	f.Add("CREDIT", testOwnCPF, testSalaryISPB, "", "", "11111111111")
+	f.Add("DEBIT", "", "", fakeCompanyFormatted, testProviderISPB, "11111111111")
+	f.Add("CREDIT", "**"+fakeCompanyFormatted[2:], testProviderISPB, "", "", "11111111111")
 	f.Fuzz(func(t *testing.T, txType, payerDoc, payerISPB, receiverDoc, receiverISPB, ownDigits string) {
 		allowed := map[string]bool{"": true, "salary": true, "rsu": true, "other_income": true, "own_connected": true, "own_elsewhere": true}
 		own := map[string]struct{}{ownDigits: {}}
-		got := classifySource(txType, payerDoc, payerISPB, receiverDoc, receiverISPB, own, testSourceConfig())
+		cfg := testSourceConfig()
+		got := classifySource(txType, payerDoc, payerISPB, receiverDoc, receiverISPB, own, cfg)
 		if !allowed[got] {
 			t.Fatalf("classifySource() returned unknown class %q", got)
+		}
+
+		counterparty := receiverDoc
+		if txType == "CREDIT" {
+			counterparty = payerDoc
+		}
+		if txType != "CREDIT" && txType != "DEBIT" {
+			if got != "" {
+				t.Fatalf("unknown tx type classified as %q", got)
+			}
+			return
+		}
+
+		companyID, isCompany := digitsOnlyCompany(counterparty)
+		isProvider := txType == "CREDIT" && isCompany && containsValue(cfg.ProviderCompanyIDs, companyID)
+		if !isOwnDocument(counterparty, own) && !isProvider && got != "" {
+			t.Fatalf("counterparty is neither own nor provider company but got %q", got)
+		}
+		if strings.Contains(counterparty, "*") && got != "" {
+			t.Fatalf("masked counterparty classified as %q", got)
 		}
 	})
 }
