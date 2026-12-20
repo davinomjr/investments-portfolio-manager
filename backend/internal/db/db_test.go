@@ -136,7 +136,7 @@ func TestPluggyAccountTablesHaveExactColumns(t *testing.T) {
 			"id", "item_id", "type", "subtype", "name", "marketing_name", "currency",
 			"balance", "credit_limit", "available_credit_limit", "balance_due_date",
 			"balance_close_date", "minimum_payment", "updated_at", "synced_at",
-			"history_complete_at",
+			"history_complete_at", "history_first_complete_at",
 		},
 	}
 	for table, cols := range want {
@@ -217,9 +217,9 @@ func TestMigrateTransactionTablesHaveExactColumns(t *testing.T) {
 			"amount_account_currency", "currency", "type", "status",
 			"pluggy_category", "pluggy_category_id", "installment_number",
 			"total_installments", "bill_id", "own_transfer", "payment_method",
-			"payee_mcc", "operation_type", "updated_at", "synced_at",
+			"payee_mcc", "operation_type", "updated_at", "synced_at", "source_class",
 		},
-		"transaction_overrides": {"transaction_id", "category", "updated_at"},
+		"transaction_overrides": {"transaction_id", "category", "updated_at", "month_offset", "kind", "reviewed"},
 		"credit_card_bills": {
 			"id", "account_id", "due_date", "closing_date", "total_amount",
 			"minimum_payment", "currency", "updated_at", "synced_at",
