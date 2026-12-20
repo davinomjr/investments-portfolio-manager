@@ -120,9 +120,17 @@ func classifyCashflow(in cashflowInput) cashflowResult {
 	}
 
 	res.Bucket = bucketSpending
-	res.Category = "Uncategorized"
+	res.Category = cashflowOverrideOrUncategorized(in)
 	res.ReviewReason = "uncategorized"
 	return res
+}
+
+// Transfers have no mapped category, so only the owner's override can name one.
+func cashflowOverrideOrUncategorized(in cashflowInput) string {
+	if in.Override != nil && in.Override.Category != "" {
+		return in.Override.Category
+	}
+	return "Uncategorized"
 }
 
 // cashflowBankClassRule applies only to BANK rows. Class rules must win over the own-transfer flag.
@@ -180,7 +188,7 @@ func cashflowBankRemainderRule(in cashflowInput, res *cashflowResult) bool {
 		res.Bucket, res.Category, res.ReviewReason = bucketNotCounted, "Uncategorized", reasonExchange
 		return true
 	case "generic_transfer", "cash_transfer":
-		res.Bucket, res.Category, res.ReviewReason = bucketSpending, "Uncategorized", reasonBankTransfers
+		res.Bucket, res.Category, res.ReviewReason = bucketSpending, cashflowOverrideOrUncategorized(in), reasonBankTransfers
 		return true
 	case "income":
 		if in.Row.Type == "CREDIT" && entry.Category != "" {
