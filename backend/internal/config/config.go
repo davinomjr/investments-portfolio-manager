@@ -41,6 +41,7 @@ type Config struct {
 	QuotesHTTPTimeout               time.Duration
 	QuotesConcurrency               int
 	TesouroDiretoTTL                time.Duration
+	Cashflow                        CashflowConfig
 }
 
 func Load() Config {
