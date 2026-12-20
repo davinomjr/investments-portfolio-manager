@@ -14,14 +14,15 @@ import (
 	"investments-portfolio-manager/backend/internal/testfixture"
 )
 
-// Overrides must survive every sync path byte for byte. Descriptions are fake
-// and come only from testfixture.Description, which keeps them out of real-looking text.
+// Overrides must stay identical in every column across every sync path.
+// Descriptions are fake and come only from testfixture.Description.
 
 const (
-	survivePostedID  = "tx-survive-posted"
-	survivePendingID = "tx-survive-pending"
-	surviveAccountID = "acc-survive"
-	surviveClock     = "2026-12-18T12:00:00Z"
+	survivePostedID      = "tx-survive-posted"
+	survivePendingID     = "tx-survive-pending"
+	survivePendingFullID = "tx-survive-pending-full"
+	surviveAccountID     = "acc-survive"
+	surviveClock         = "2026-12-18T12:00:00Z"
 )
 
 var surviveRunStamps = []string{
@@ -30,6 +31,7 @@ var surviveRunStamps = []string{
 	"2026-12-18T12:02:00Z",
 	"2026-12-18T12:03:00Z",
 	"2026-12-18T12:04:00Z",
+	"2026-12-18T12:05:00Z",
 }
 
 // surviveRaw builds one Pluggy transaction; the description is always a fake from testfixture.
@@ -90,19 +92,18 @@ func surviveSeedOverrides(t *testing.T, svc *Service) {
 	t.Helper()
 	ctx := context.Background()
 	const stamp = "2026-12-01T00:00:00Z"
-	// Posted row: all four fields set.
 	if _, err := svc.DB.ExecContext(ctx, `INSERT INTO transaction_overrides(transaction_id, category, updated_at, month_offset, kind, reviewed) VALUES(?, 'food', ?, 2, 'expense', 1)`, survivePostedID, stamp); err != nil {
 		t.Fatalf("seed posted override: %v", err)
 	}
-	// Only month_offset set, category empty: NULL kind and reviewed.
 	if _, err := svc.DB.ExecContext(ctx, `INSERT INTO transaction_overrides(transaction_id, category, updated_at, month_offset) VALUES('tx-survive-month-only', '', ?, -1)`, stamp); err != nil {
 		t.Fatalf("seed month-only override: %v", err)
 	}
-	// Pending row that the sync deletes in its PENDING cleanup.
 	if _, err := svc.DB.ExecContext(ctx, `INSERT INTO transaction_overrides(transaction_id, category, updated_at, month_offset, kind, reviewed) VALUES(?, 'travel', ?, 0, 'income', 0)`, survivePendingID, stamp); err != nil {
 		t.Fatalf("seed pending override: %v", err)
 	}
-	// Id that no transaction row has.
+	if _, err := svc.DB.ExecContext(ctx, `INSERT INTO transaction_overrides(transaction_id, category, updated_at, month_offset, kind, reviewed) VALUES(?, 'utilities', ?, 1, 'expense', 1)`, survivePendingFullID, stamp); err != nil {
+		t.Fatalf("seed full-refetch pending override: %v", err)
+	}
 	if _, err := svc.DB.ExecContext(ctx, `INSERT INTO transaction_overrides(transaction_id, category, updated_at) VALUES('tx-survive-missing', 'rent', ?)`, stamp); err != nil {
 		t.Fatalf("seed missing override: %v", err)
 	}
@@ -130,75 +131,83 @@ func TestOverridesSurviveEverySyncPath(t *testing.T) {
 	}
 	srv := newPluggyTxFakeServer(t, fake)
 	svc := newPluggyTxService(t, srv)
-	txWindowClock(svc, time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC))
+	clock, err := time.Parse(time.RFC3339, surviveClock)
+	if err != nil {
+		t.Fatalf("parse clock: %v", err)
+	}
+	txWindowClock(svc, clock)
 	seedTxWindowAccount(t, svc, surviveAccountID, nil)
 	surviveSeedOverrides(t, svc)
 
 	baseline := surviveOverrideSnapshot(t, svc)
-	if n := strings.Count(baseline, "\n") + 1; n != 4 {
-		t.Fatalf("seeded override rows=%d, want 4\n%s", n, baseline)
+	if n := strings.Count(baseline, "\n") + 1; n != 5 {
+		t.Fatalf("seeded override rows=%d, want 5\n%s", n, baseline)
 	}
 
 	type step struct {
-		name       string
-		clearHist  bool
-		respond    string
-		wantFull   bool
-		wantDate   string
-		wantDelete int
-		wantDesc   string
-		wantAmount float64
-		wantPend   bool
-		wantPendD  string
+		name        string
+		clearHist   bool
+		respond     string
+		wantFull    bool
+		wantDate    string
+		wantDelete  int
+		wantDesc    string
+		wantAmount  float64
+		wantPend    bool
+		wantPendD   string
+		wantPendFul bool
 	}
 	steps := []step{
 		{
-			name:       "first full fetch upserts",
-			respond:    surviveRaw(t, survivePostedID, "2026-12-15T15:00:00.000Z", "alpha", -10, "POSTED") + "," + surviveRaw(t, survivePendingID, "2026-12-16T15:00:00.000Z", "bravo", -20, "PENDING"),
-			wantFull:   true,
-			wantDate:   "",
-			wantDelete: 0,
-			wantDesc:   testfixture.Description("alpha"),
-			wantAmount: -10,
-			wantPend:   true,
-			wantPendD:  testfixture.Description("bravo"),
+			name:        "first full fetch upserts",
+			respond:     surviveRaw(t, survivePostedID, "2026-12-15T15:00:00.000Z", "alpha", -10, "POSTED") + "," + surviveRaw(t, survivePendingID, "2026-12-16T15:00:00.000Z", "bravo", -20, "PENDING") + "," + surviveRaw(t, survivePendingFullID, "2026-12-16T16:00:00.000Z", "hotel", -30, "PENDING"),
+			wantFull:    true,
+			wantDate:    "",
+			wantDelete:  0,
+			wantDesc:    testfixture.Description("alpha"),
+			wantAmount:  -10,
+			wantPend:    true,
+			wantPendD:   testfixture.Description("bravo"),
+			wantPendFul: true,
 		},
 		{
-			name:       "second run is a windowed fetch",
-			respond:    surviveRaw(t, survivePostedID, "2026-12-15T15:00:00.000Z", "charlie", -11, "POSTED") + "," + surviveRaw(t, survivePendingID, "2026-12-16T15:00:00.000Z", "bravo", -20, "PENDING"),
-			wantFull:   false,
-			wantDate:   "2026-10-19",
-			wantDelete: 0,
-			wantDesc:   testfixture.Description("charlie"),
-			wantAmount: -11,
-			wantPend:   true,
-			wantPendD:  testfixture.Description("bravo"),
+			name:        "second run is a windowed fetch",
+			respond:     surviveRaw(t, survivePostedID, "2026-12-15T15:00:00.000Z", "charlie", -11, "POSTED") + "," + surviveRaw(t, survivePendingID, "2026-12-16T15:00:00.000Z", "bravo", -20, "PENDING") + "," + surviveRaw(t, survivePendingFullID, "2026-12-16T16:00:00.000Z", "hotel", -30, "PENDING"),
+			wantFull:    false,
+			wantDate:    "2026-10-19",
+			wantDelete:  0,
+			wantDesc:    testfixture.Description("charlie"),
+			wantAmount:  -11,
+			wantPend:    true,
+			wantPendD:   testfixture.Description("bravo"),
+			wantPendFul: true,
 		},
 		{
-			name:       "rerun with changed amounts and descriptions",
-			respond:    surviveRaw(t, survivePostedID, "2026-12-15T15:00:00.000Z", "delta", -12, "POSTED") + "," + surviveRaw(t, survivePendingID, "2026-12-16T15:00:00.000Z", "echo", -21, "PENDING"),
-			wantFull:   false,
-			wantDate:   "2026-10-19",
-			wantDelete: 0,
-			wantDesc:   testfixture.Description("delta"),
-			wantAmount: -12,
-			wantPend:   true,
-			wantPendD:  testfixture.Description("echo"),
+			name:        "rerun with changed amounts and descriptions",
+			respond:     surviveRaw(t, survivePostedID, "2026-12-15T15:00:00.000Z", "delta", -12, "POSTED") + "," + surviveRaw(t, survivePendingID, "2026-12-16T15:00:00.000Z", "echo", -21, "PENDING") + "," + surviveRaw(t, survivePendingFullID, "2026-12-16T16:00:00.000Z", "india", -31, "PENDING"),
+			wantFull:    false,
+			wantDate:    "2026-10-19",
+			wantDelete:  0,
+			wantDesc:    testfixture.Description("delta"),
+			wantAmount:  -12,
+			wantPend:    true,
+			wantPendD:   testfixture.Description("echo"),
+			wantPendFul: true,
 		},
 		{
-			name:       "full refetch after history was cleared",
+			name:       "full refetch after history was cleared drops one pending row",
 			clearHist:  true,
 			respond:    surviveRaw(t, survivePostedID, "2026-12-15T15:00:00.000Z", "foxtrot", -13, "POSTED") + "," + surviveRaw(t, survivePendingID, "2026-12-16T15:00:00.000Z", "golf", -22, "PENDING"),
 			wantFull:   true,
 			wantDate:   "",
-			wantDelete: 0,
+			wantDelete: 1,
 			wantDesc:   testfixture.Description("foxtrot"),
 			wantAmount: -13,
 			wantPend:   true,
 			wantPendD:  testfixture.Description("golf"),
 		},
 		{
-			name:       "windowed run where the pending row is no longer returned",
+			name:       "windowed run where the remaining pending row is no longer returned",
 			respond:    surviveRaw(t, survivePostedID, "2026-12-15T15:00:00.000Z", "hotel", -14, "POSTED"),
 			wantFull:   false,
 			wantDate:   "2026-10-19",
@@ -210,7 +219,7 @@ func TestOverridesSurviveEverySyncPath(t *testing.T) {
 	}
 
 	for i, s := range steps {
-		t.Run(s.name, func(t *testing.T) {
+		ok := t.Run(s.name, func(t *testing.T) {
 			if s.clearHist {
 				if _, err := svc.DB.ExecContext(context.Background(), `UPDATE accounts SET history_complete_at = NULL WHERE id = ?`, surviveAccountID); err != nil {
 					t.Fatalf("clear history_complete_at: %v", err)
@@ -241,7 +250,7 @@ func TestOverridesSurviveEverySyncPath(t *testing.T) {
 				t.Errorf("posted row description=%q amount=%v, want %q amount=%v", desc, amount, s.wantDesc, s.wantAmount)
 			}
 
-			// The PENDING row exists only while it is still returned.
+			// A PENDING row exists only while it is still returned.
 			pendDesc, _, pendExists := surviveStored(t, svc, survivePendingID)
 			if pendExists != s.wantPend {
 				t.Errorf("pending transaction exists=%v, want %v", pendExists, s.wantPend)
@@ -249,10 +258,17 @@ func TestOverridesSurviveEverySyncPath(t *testing.T) {
 			if pendExists && pendDesc != s.wantPendD {
 				t.Errorf("pending row description=%q, want %q", pendDesc, s.wantPendD)
 			}
+			_, _, fullExists := surviveStored(t, svc, survivePendingFullID)
+			if fullExists != s.wantPendFul {
+				t.Errorf("full-refetch pending transaction exists=%v, want %v", fullExists, s.wantPendFul)
+			}
 
 			if got := surviveOverrideSnapshot(t, svc); got != baseline {
 				t.Errorf("transaction_overrides changed after sync\nwant:\n%s\ngot:\n%s", baseline, got)
 			}
 		})
+		if !ok {
+			break
+		}
 	}
 }
