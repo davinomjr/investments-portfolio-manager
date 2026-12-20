@@ -100,7 +100,7 @@ func (s *Service) syncPluggyAccountTransactions(ctx context.Context, client *htt
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return result, errPluggyTransactionsWindow
 	}
-	isBank := accountType == "BANK"
+	isBank := strings.EqualFold(accountType, "BANK")
 
 	skippedNoID, upsertErr := upsertPluggyTransactionsForAccount(writeCtx, tx, accountID, isBank, raws, own, s.Config.Cashflow, runAt)
 	result.SkippedNoID = skippedNoID

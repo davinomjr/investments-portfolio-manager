@@ -208,11 +208,41 @@ type pluggyTxDocumentNumber struct {
 	Value string `json:"value"`
 }
 
-// RoutingNumberISPB is only classified, never stored. It is flexible because
-// Pluggy may send it as a JSON number.
+// RoutingNumberISPB is only classified, never stored.
 type pluggyTxPaymentParty struct {
 	DocumentNumber    *pluggyTxDocumentNumber `json:"documentNumber"`
-	RoutingNumberISPB pluggyFlexString        `json:"routingNumberISPB"`
+	RoutingNumberISPB pluggyLenientISPB       `json:"routingNumberISPB"`
+}
+
+// pluggyLenientISPB never fails decoding: a wrong JSON type must not fail the batch.
+// A string is kept as sent. A plain digit number is left-padded to 8 digits, since
+// ISPBs can start with zeros. Anything else becomes "" and classifies as unknown.
+type pluggyLenientISPB string
+
+const pluggyISPBLen = 8
+
+func (s *pluggyLenientISPB) UnmarshalJSON(data []byte) error {
+	*s = ""
+	var text string
+	if err := json.Unmarshal(data, &text); err == nil {
+		*s = pluggyLenientISPB(text)
+		return nil
+	}
+	var number json.Number
+	if err := json.Unmarshal(data, &number); err != nil {
+		return nil
+	}
+	digits := number.String()
+	for i := 0; i < len(digits); i++ {
+		if !isASCIIDigit(digits[i]) {
+			return nil
+		}
+	}
+	if len(digits) < pluggyISPBLen {
+		digits = strings.Repeat("0", pluggyISPBLen-len(digits)) + digits
+	}
+	*s = pluggyLenientISPB(digits)
+	return nil
 }
 
 type pluggyTxPaymentData struct {
@@ -354,6 +384,7 @@ func mapPluggyTransactionForAccount(raw json.RawMessage, accountID string, bank 
 
 	sourceClass := ""
 	if bank {
+		// Classification only: a bad document or ISPB yields "" and never fails the record.
 		sourceClass = classifySource(payload.Type, payerDoc, payerISPB, receiverDoc, receiverISPB, own, cfg)
 	}
 
