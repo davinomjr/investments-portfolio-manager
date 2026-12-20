@@ -2,9 +2,9 @@ package config
 
 import (
 	"fmt"
-	"math/big"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -21,10 +21,9 @@ type CashflowConfig struct {
 	ReserveCents *int64
 }
 
-// reserveDecimal accepts plain dot-decimal numbers only, so NaN, Inf, signs and exponents are rejected.
-var reserveDecimal = regexp.MustCompile(`^(\d+\.?\d*|\.\d+)$`)
+// reserveDecimal allows at most two decimals: a thousands-separated value such as 50.000 would otherwise read as R$50.00.
+var reserveDecimal = regexp.MustCompile(`^(\d+(\.\d{1,2})?|\.\d{1,2})$`)
 
-// LoadCashflow reads the cash flow variables from the process environment.
 func LoadCashflow() (CashflowConfig, error) {
 	return LoadCashflowFrom(os.Getenv)
 }
@@ -63,7 +62,6 @@ func (c CashflowConfig) SourceComplete() bool {
 	return len(c.SalaryISPBs) > 0 && len(c.ProviderCompanyIDs) > 0 && len(c.ProviderISPBs) > 0
 }
 
-// splitList splits a comma-separated value, trims each entry and drops empty ones, keeping order.
 func splitList(raw string) []string {
 	var out []string
 	for _, part := range strings.Split(raw, ",") {
@@ -106,7 +104,6 @@ func isDigits(s string, width int) bool {
 	return true
 }
 
-// loadReserveCents parses the reserve exactly and rounds half up to centavos, so 12.345 becomes 1235.
 func loadReserveCents(getenv func(string) string) (*int64, error) {
 	const name = "CASHFLOW_RESERVE_BRL"
 	raw := strings.TrimSpace(getenv(name))
@@ -116,19 +113,11 @@ func loadReserveCents(getenv func(string) string) (*int64, error) {
 	if !reserveDecimal.MatchString(raw) {
 		return nil, fmt.Errorf("invalid %s", name)
 	}
-	value, ok := new(big.Rat).SetString(raw)
-	if !ok || value.Sign() <= 0 {
+	whole, frac, _ := strings.Cut(raw, ".")
+	frac = (frac + "00")[:2]
+	cents, err := strconv.ParseInt(whole+frac, 10, 64)
+	if err != nil || cents <= 0 {
 		return nil, fmt.Errorf("invalid %s", name)
 	}
-	// floor(value*100 + 1/2) for a positive rational, computed without floats.
-	scaled := new(big.Rat).Mul(value, big.NewRat(100, 1))
-	num := new(big.Int).Mul(scaled.Num(), big.NewInt(2))
-	num.Add(num, scaled.Denom())
-	den := new(big.Int).Mul(scaled.Denom(), big.NewInt(2))
-	cents := num.Quo(num, den)
-	if !cents.IsInt64() || cents.Sign() == 0 {
-		return nil, fmt.Errorf("invalid %s", name)
-	}
-	v := cents.Int64()
-	return &v, nil
+	return &cents, nil
 }

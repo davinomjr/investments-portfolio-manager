@@ -96,14 +96,19 @@ func TestLoadCashflowFromValid(t *testing.T) {
 			want: CashflowConfig{ReserveCents: int64Ptr(700)},
 		},
 		{
-			name: "reserve rounds half up to centavos",
-			env:  map[string]string{"CASHFLOW_RESERVE_BRL": "12.345"},
-			want: CashflowConfig{ReserveCents: int64Ptr(1235)},
+			name: "reserve integer",
+			env:  map[string]string{"CASHFLOW_RESERVE_BRL": "50000"},
+			want: CashflowConfig{ReserveCents: int64Ptr(5000000)},
 		},
 		{
-			name: "reserve rounds down below half a centavo",
-			env:  map[string]string{"CASHFLOW_RESERVE_BRL": "12.344"},
-			want: CashflowConfig{ReserveCents: int64Ptr(1234)},
+			name: "reserve with one decimal",
+			env:  map[string]string{"CASHFLOW_RESERVE_BRL": "50000.5"},
+			want: CashflowConfig{ReserveCents: int64Ptr(5000050)},
+		},
+		{
+			name: "reserve one centavo",
+			env:  map[string]string{"CASHFLOW_RESERVE_BRL": "0.01"},
+			want: CashflowConfig{ReserveCents: int64Ptr(1)},
 		},
 		{
 			name: "reserve with leading dot",
@@ -171,6 +176,9 @@ func TestLoadCashflowFromMalformed(t *testing.T) {
 		{name: "reserve NaN", key: "CASHFLOW_RESERVE_BRL", value: "NaN"},
 		{name: "reserve Inf", key: "CASHFLOW_RESERVE_BRL", value: "Inf"},
 		{name: "reserve comma decimal", key: "CASHFLOW_RESERVE_BRL", value: "1,5"},
+		{name: "reserve brazilian thousands separator", key: "CASHFLOW_RESERVE_BRL", value: "50.000"},
+		{name: "reserve brazilian thousands and decimal", key: "CASHFLOW_RESERVE_BRL", value: "50.000,00"},
+		{name: "reserve three decimals", key: "CASHFLOW_RESERVE_BRL", value: "12.345"},
 		{name: "reserve scientific notation", key: "CASHFLOW_RESERVE_BRL", value: "1e6"},
 		{name: "reserve rounds to zero centavos", key: "CASHFLOW_RESERVE_BRL", value: "0.001"},
 		{name: "reserve overflows int64 centavos", key: "CASHFLOW_RESERVE_BRL", value: "99999999999999999999"},
@@ -182,8 +190,8 @@ func TestLoadCashflowFromMalformed(t *testing.T) {
 			if err == nil {
 				t.Fatalf("expected error for %s", tt.key)
 			}
-			if !strings.Contains(err.Error(), tt.key) {
-				t.Fatalf("error %q does not name %s", err, tt.key)
+			if err.Error() != "invalid "+tt.key {
+				t.Fatalf("error %q, want %q", err, "invalid "+tt.key)
 			}
 			if strings.Contains(err.Error(), tt.value) {
 				t.Fatalf("error %q leaks the value", err)
