@@ -1,10 +1,12 @@
 package db
 
 import (
+	"bytes"
 	"database/sql"
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log"
 )
 
@@ -99,8 +101,16 @@ func validateCashflowSeed(seed *cashflowSeedFile) error {
 // seed in one transaction. Validation runs before anything is written.
 func loadCashflowSeed(database *sql.DB, data []byte) error {
 	var seed cashflowSeedFile
-	if err := json.Unmarshal(data, &seed); err != nil {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&seed); err != nil {
 		return fmt.Errorf("cashflow seed: invalid JSON")
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return fmt.Errorf("cashflow seed: invalid JSON")
+	}
+	if len(seed.Categories) == 0 || len(seed.Map) == 0 {
+		return fmt.Errorf("cashflow seed: categories and map must not be empty")
 	}
 	if err := validateCashflowSeed(&seed); err != nil {
 		return err
@@ -112,7 +122,7 @@ func loadCashflowSeed(database *sql.DB, data []byte) error {
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	// Non-nil slices: an empty JSON null would make NOT IN match nothing.
+	// A nil slice marshals to null, and NOT IN (NULL) deletes nothing.
 	names := make([]string, 0, len(seed.Categories))
 	for _, c := range seed.Categories {
 		if _, err := tx.Exec(`INSERT INTO cashflow_categories(name, kind) VALUES(?, ?)
