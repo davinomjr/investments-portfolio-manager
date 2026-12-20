@@ -7,7 +7,7 @@ import (
 )
 
 // cardClassifyClasses maps one Pluggy category id per class. Non-spending classes
-// carry a "Shopping" category on purpose: only the spending class may supply it to a card row.
+// carry a "Shopping" category on purpose: only a spending class may supply it to a card row.
 func cardClassifyClasses() map[string]cashflowClassEntry {
 	return map[string]cashflowClassEntry{
 		"cat-card-payment":        {Class: "card_payment", Category: "Shopping"},
@@ -25,7 +25,10 @@ func cardClassifyClasses() map[string]cashflowClassEntry {
 	}
 }
 
-func cardClassifyRow(id, typ, status, date string, amount float64, brl *float64) cashflowRow {
+// cardClassifyUnknownID is absent from cardClassifyClasses.
+const cardClassifyUnknownID = "cat-unknown"
+
+func cardClassifyRow(categoryID, typ, status, date string, amount float64, brl *float64) cashflowRow {
 	return cashflowRow{
 		ID:                    "cf-card-row",
 		AccountID:             "cf-card-account",
@@ -35,13 +38,85 @@ func cardClassifyRow(id, typ, status, date string, amount float64, brl *float64)
 		Status:                status,
 		Amount:                amount,
 		AmountAccountCurrency: brl,
-		PluggyCategoryID:      id,
+		PluggyCategoryID:      categoryID,
 	}
 }
 
-func cardClassifyF64(v float64) *float64 { return &v }
-
 func cardClassifyStr(v string) *string { return &v }
+
+func cardClassifyWithSource(row cashflowRow, sourceClass string, ownTransfer bool) cashflowRow {
+	row.SourceClass = sourceClass
+	row.OwnTransfer = ownTransfer
+	return row
+}
+
+// cardClassifyAllIDs returns every class key plus one id that has no mapping.
+func cardClassifyAllIDs() []string {
+	classes := cardClassifyClasses()
+	ids := make([]string, 0, len(classes)+1)
+	for id := range classes {
+		ids = append(ids, id)
+	}
+	return append(ids, cardClassifyUnknownID)
+}
+
+func TestCashflowCardRulesEveryClass(t *testing.T) {
+	classes := cardClassifyClasses()
+	const today = "2026-05-20"
+
+	for _, id := range cardClassifyAllIDs() {
+		entry, mapped := classes[id]
+		wantCategory, wantReason := "Uncategorized", "uncategorized"
+		if mapped && entry.Class == "spending" && entry.Category != "" {
+			wantCategory, wantReason = entry.Category, ""
+		}
+
+		t.Run(id+"/DEBIT", func(t *testing.T) {
+			got := classifyCashflow(cashflowInput{
+				Row:         cardClassifyRow(id, "DEBIT", "POSTED", "2026-05-15", 50, nil),
+				AccountType: "CREDIT",
+				Classes:     classes,
+				Today:       today,
+			})
+			if got.Bucket != bucketSpending || got.Sub != "" {
+				t.Fatalf("bucket = %q sub = %q, want spending", got.Bucket, got.Sub)
+			}
+			if got.Cents != -5000 {
+				t.Errorf("cents = %d, want -5000", got.Cents)
+			}
+			if got.Category != wantCategory || got.ReviewReason != wantReason {
+				t.Errorf("category = %q reason = %q, want %q %q", got.Category, got.ReviewReason, wantCategory, wantReason)
+			}
+		})
+
+		t.Run(id+"/CREDIT", func(t *testing.T) {
+			got := classifyCashflow(cashflowInput{
+				Row:         cardClassifyRow(id, "CREDIT", "POSTED", "2026-05-15", -80, nil),
+				AccountType: "CREDIT",
+				Classes:     classes,
+				Today:       today,
+			})
+			if mapped && (entry.Class == "card_payment" || entry.Class == "cash_transfer") {
+				if got.Bucket != bucketMove || got.Sub != "card_payment" {
+					t.Fatalf("bucket = %q sub = %q, want move card_payment", got.Bucket, got.Sub)
+				}
+				if got.Cents != 8000 {
+					t.Errorf("cents = %d, want 8000", got.Cents)
+				}
+				return
+			}
+			if got.Bucket != bucketSpending || got.Sub != "" {
+				t.Fatalf("bucket = %q sub = %q, want spending", got.Bucket, got.Sub)
+			}
+			if got.Cents != 8000 {
+				t.Errorf("cents = %d, want 8000", got.Cents)
+			}
+			if got.Category != wantCategory || got.ReviewReason != wantReason {
+				t.Errorf("category = %q reason = %q, want %q %q", got.Category, got.ReviewReason, wantCategory, wantReason)
+			}
+		})
+	}
+}
 
 func TestCashflowCardRules(t *testing.T) {
 	classes := cardClassifyClasses()
@@ -56,82 +131,38 @@ func TestCashflowCardRules(t *testing.T) {
 		reason string
 		cents  int64
 	}{
-		// Card debits (purchases) are spending for every class.
-		{
-			name:   "card debit with card_payment class is spending",
-			input:  cashflowInput{Row: cardClassifyRow("cat-card-payment", "DEBIT", "POSTED", "2026-05-15", 50, nil), AccountType: "CREDIT", Classes: classes, Today: today},
-			bucket: bucketSpending, cat: "Uncategorized", reason: "uncategorized", cents: -5000,
-		},
-		{
-			name:   "card debit with investment_tax class is spending",
-			input:  cashflowInput{Row: cardClassifyRow("cat-investment-tax", "DEBIT", "POSTED", "2026-05-15", 50, nil), AccountType: "CREDIT", Classes: classes, Today: today},
-			bucket: bucketSpending, cat: "Uncategorized", reason: "uncategorized", cents: -5000,
-		},
-		{
-			name:   "card debit with investment_income class is spending",
-			input:  cashflowInput{Row: cardClassifyRow("cat-investment-income", "DEBIT", "POSTED", "2026-05-15", 50, nil), AccountType: "CREDIT", Classes: classes, Today: today},
-			bucket: bucketSpending, cat: "Uncategorized", reason: "uncategorized", cents: -5000,
-		},
-		{
-			name:   "card debit with automatic_sweep class is spending",
-			input:  cashflowInput{Row: cardClassifyRow("cat-automatic-sweep", "DEBIT", "POSTED", "2026-05-15", 50, nil), AccountType: "CREDIT", Classes: classes, Today: today},
-			bucket: bucketSpending, cat: "Uncategorized", reason: "uncategorized", cents: -5000,
-		},
-		{
-			name:   "card debit with investment_move class is spending",
-			input:  cashflowInput{Row: cardClassifyRow("cat-investment-move", "DEBIT", "POSTED", "2026-05-15", 50, nil), AccountType: "CREDIT", Classes: classes, Today: today},
-			bucket: bucketSpending, cat: "Uncategorized", reason: "uncategorized", cents: -5000,
-		},
-		{
-			name:   "card debit with exchange class is spending",
-			input:  cashflowInput{Row: cardClassifyRow("cat-exchange", "DEBIT", "POSTED", "2026-05-15", 50, nil), AccountType: "CREDIT", Classes: classes, Today: today},
-			bucket: bucketSpending, cat: "Uncategorized", reason: "uncategorized", cents: -5000,
-		},
-		{
-			name:   "card debit with generic_transfer class is spending",
-			input:  cashflowInput{Row: cardClassifyRow("cat-generic-transfer", "DEBIT", "POSTED", "2026-05-15", 50, nil), AccountType: "CREDIT", Classes: classes, Today: today},
-			bucket: bucketSpending, cat: "Uncategorized", reason: "uncategorized", cents: -5000,
-		},
-		{
-			name:   "card debit with cash_transfer class is spending",
-			input:  cashflowInput{Row: cardClassifyRow("cat-cash-transfer", "DEBIT", "POSTED", "2026-05-15", 50, nil), AccountType: "CREDIT", Classes: classes, Today: today},
-			bucket: bucketSpending, cat: "Uncategorized", reason: "uncategorized", cents: -5000,
-		},
-		{
-			name:   "card debit with income class is spending",
-			input:  cashflowInput{Row: cardClassifyRow("cat-income", "DEBIT", "POSTED", "2026-05-15", 50, nil), AccountType: "CREDIT", Classes: classes, Today: today},
-			bucket: bucketSpending, cat: "Uncategorized", reason: "uncategorized", cents: -5000,
-		},
-		{
-			name:   "card debit with same_person_transfer class is spending",
-			input:  cashflowInput{Row: cardClassifyRow("cat-same-person", "DEBIT", "POSTED", "2026-05-15", 50, nil), AccountType: "CREDIT", Classes: classes, Today: today},
-			bucket: bucketSpending, cat: "Uncategorized", reason: "uncategorized", cents: -5000,
-		},
-		{
-			name:   "card debit with unknown category id is spending",
-			input:  cashflowInput{Row: cardClassifyRow("cat-unknown", "DEBIT", "POSTED", "2026-05-15", 50, nil), AccountType: "CREDIT", Classes: classes, Today: today},
-			bucket: bucketSpending, cat: "Uncategorized", reason: "uncategorized", cents: -5000,
-		},
-		{
-			name:   "card debit with spending class and mapped category takes that category",
-			input:  cashflowInput{Row: cardClassifyRow("cat-spending", "DEBIT", "POSTED", "2026-05-15", 50, nil), AccountType: "CREDIT", Classes: classes, Today: today},
-			bucket: bucketSpending, cat: "Shopping", reason: "", cents: -5000,
-		},
-		{
-			name:   "card debit with spending class and no mapped category is uncategorized",
-			input:  cashflowInput{Row: cardClassifyRow("cat-spending-no-mapping", "DEBIT", "POSTED", "2026-05-15", 50, nil), AccountType: "CREDIT", Classes: classes, Today: today},
-			bucket: bucketSpending, cat: "Uncategorized", reason: "uncategorized", cents: -5000,
-		},
 		{
 			name: "card debit with unmapped class and owner category takes the owner category",
 			input: cashflowInput{
-				Row:         cardClassifyRow("cat-unknown", "DEBIT", "POSTED", "2026-05-15", 50, nil),
+				Row:         cardClassifyRow(cardClassifyUnknownID, "DEBIT", "POSTED", "2026-05-15", 50, nil),
 				AccountType: "CREDIT",
 				Override:    &cashflowOverride{Category: "Travel"},
 				Classes:     classes,
 				Today:       today,
 			},
 			bucket: bucketSpending, cat: "Travel", reason: "uncategorized", cents: -5000,
+		},
+		{
+			name: "card debit with spending class and owner category takes the owner category",
+			input: cashflowInput{
+				Row:         cardClassifyRow("cat-spending", "DEBIT", "POSTED", "2026-05-15", 50, nil),
+				AccountType: "CREDIT",
+				Override:    &cashflowOverride{Category: "Travel"},
+				Classes:     classes,
+				Today:       today,
+			},
+			bucket: bucketSpending, cat: "Travel", reason: "", cents: -5000,
+		},
+		{
+			name: "card credit with spending class and owner category takes the owner category",
+			input: cashflowInput{
+				Row:         cardClassifyRow("cat-spending", "CREDIT", "POSTED", "2026-05-15", -80, nil),
+				AccountType: "CREDIT",
+				Override:    &cashflowOverride{Category: "Travel"},
+				Classes:     classes,
+				Today:       today,
+			},
+			bucket: bucketSpending, cat: "Travel", reason: "", cents: 8000,
 		},
 		{
 			name: "card debit with kind override move still wins",
@@ -168,81 +199,22 @@ func TestCashflowCardRules(t *testing.T) {
 		{
 			name: "foreign card purchase uses the account-currency amount",
 			input: cashflowInput{
-				Row:         cardClassifyRow("cat-spending", "DEBIT", "POSTED", "2026-05-15", 100, cardClassifyF64(512.34)),
+				Row:         cardClassifyRow("cat-spending", "DEBIT", "POSTED", "2026-05-15", 100, cashflowTestF64(512.34)),
 				AccountType: "CREDIT",
 				Classes:     classes,
 				Today:       today,
 			},
 			bucket: bucketSpending, cat: "Shopping", reason: "", cents: -51234,
 		},
-
-		// Card credits: payments move, refunds reduce spending, nothing is income.
-		{
-			name:   "card credit with card_payment class is a card_payment move",
-			input:  cashflowInput{Row: cardClassifyRow("cat-card-payment", "CREDIT", "POSTED", "2026-05-15", -500, nil), AccountType: "CREDIT", Classes: classes, Today: today},
-			bucket: bucketMove, sub: "card_payment", cents: 50000,
-		},
-		{
-			name:   "card credit with cash_transfer class is a card_payment move",
-			input:  cashflowInput{Row: cardClassifyRow("cat-cash-transfer", "CREDIT", "POSTED", "2026-05-15", -500, nil), AccountType: "CREDIT", Classes: classes, Today: today},
-			bucket: bucketMove, sub: "card_payment", cents: 50000,
-		},
-		{
-			name:   "card credit with spending class is a refund in the mapped category",
-			input:  cashflowInput{Row: cardClassifyRow("cat-spending", "CREDIT", "POSTED", "2026-05-15", -80, nil), AccountType: "CREDIT", Classes: classes, Today: today},
-			bucket: bucketSpending, cat: "Shopping", reason: "", cents: 8000,
-		},
-		{
-			name:   "card credit with income class is spending uncategorized, not income",
-			input:  cashflowInput{Row: cardClassifyRow("cat-income", "CREDIT", "POSTED", "2026-05-15", -80, nil), AccountType: "CREDIT", Classes: classes, Today: today},
-			bucket: bucketSpending, cat: "Uncategorized", reason: "uncategorized", cents: 8000,
-		},
-		{
-			name:   "card credit with investment_move class is spending uncategorized, not income",
-			input:  cashflowInput{Row: cardClassifyRow("cat-investment-move", "CREDIT", "POSTED", "2026-05-15", -80, nil), AccountType: "CREDIT", Classes: classes, Today: today},
-			bucket: bucketSpending, cat: "Uncategorized", reason: "uncategorized", cents: 8000,
-		},
-		{
-			name:   "card credit with exchange class is spending uncategorized, not income",
-			input:  cashflowInput{Row: cardClassifyRow("cat-exchange", "CREDIT", "POSTED", "2026-05-15", -80, nil), AccountType: "CREDIT", Classes: classes, Today: today},
-			bucket: bucketSpending, cat: "Uncategorized", reason: "uncategorized", cents: 8000,
-		},
-		{
-			name:   "card credit with unknown category id is spending uncategorized, not income",
-			input:  cashflowInput{Row: cardClassifyRow("cat-unknown", "CREDIT", "POSTED", "2026-05-15", -80, nil), AccountType: "CREDIT", Classes: classes, Today: today},
-			bucket: bucketSpending, cat: "Uncategorized", reason: "uncategorized", cents: 8000,
-		},
 		{
 			name: "foreign card refund uses the account-currency amount",
 			input: cashflowInput{
-				Row:         cardClassifyRow("cat-spending", "CREDIT", "POSTED", "2026-05-15", -80, cardClassifyF64(-401.50)),
+				Row:         cardClassifyRow("cat-spending", "CREDIT", "POSTED", "2026-05-15", -80, cashflowTestF64(-401.50)),
 				AccountType: "CREDIT",
 				Classes:     classes,
 				Today:       today,
 			},
 			bucket: bucketSpending, cat: "Shopping", reason: "", cents: 40150,
-		},
-
-		// Source classes and the own-transfer flag are bank-only.
-		{
-			name: "salary source class on a card row changes nothing",
-			input: cashflowInput{
-				Row:         withSourceAndOwn(cardClassifyRow("cat-spending", "DEBIT", "POSTED", "2026-05-15", 50, nil), "salary", false),
-				AccountType: "CREDIT",
-				Classes:     classes,
-				Today:       today,
-			},
-			bucket: bucketSpending, cat: "Shopping", reason: "", cents: -5000,
-		},
-		{
-			name: "own-transfer flag on a card row changes nothing",
-			input: cashflowInput{
-				Row:         withSourceAndOwn(cardClassifyRow("cat-spending", "CREDIT", "POSTED", "2026-05-15", -80, nil), "", true),
-				AccountType: "CREDIT",
-				Classes:     classes,
-				Today:       today,
-			},
-			bucket: bucketSpending, cat: "Shopping", reason: "", cents: 8000,
 		},
 	}
 
@@ -268,26 +240,22 @@ func TestCashflowCardRules(t *testing.T) {
 	}
 }
 
-// Same row with and without the bank-only fields must classify identically.
 func TestCashflowCardBankOnlyFieldsIgnored(t *testing.T) {
 	classes := cardClassifyClasses()
-	plain := cardClassifyRow("cat-same-person", "DEBIT", "POSTED", "2026-05-15", 50, nil)
-	base := classifyCashflow(cashflowInput{Row: plain, AccountType: "CREDIT", Classes: classes, Today: "2026-05-20"})
+	sources := []string{"salary", "rsu", "other_income", "own_connected", "own_elsewhere"}
 
-	for _, row := range []cashflowRow{
-		withSourceAndOwn(plain, "salary", false),
-		withSourceAndOwn(plain, "own_connected", true),
-		withSourceAndOwn(plain, "", true),
-	} {
-		got := classifyCashflow(cashflowInput{Row: row, AccountType: "CREDIT", Classes: classes, Today: "2026-05-20"})
-		if got != base {
-			t.Errorf("classification with bank-only fields = %+v, want %+v", got, base)
+	for _, id := range cardClassifyAllIDs() {
+		for _, typ := range []string{"DEBIT", "CREDIT"} {
+			plain := cardClassifyRow(id, typ, "POSTED", "2026-05-15", 50, nil)
+			base := classifyCashflow(cashflowInput{Row: plain, AccountType: "CREDIT", Classes: classes, Today: "2026-05-20"})
+
+			for _, source := range sources {
+				row := cardClassifyWithSource(plain, source, true)
+				got := classifyCashflow(cashflowInput{Row: row, AccountType: "CREDIT", Classes: classes, Today: "2026-05-20"})
+				if got != base {
+					t.Errorf("%s %s source %q with own transfer = %+v, want %+v", id, typ, source, got, base)
+				}
+			}
 		}
 	}
-}
-
-func withSourceAndOwn(row cashflowRow, sourceClass string, ownTransfer bool) cashflowRow {
-	row.SourceClass = sourceClass
-	row.OwnTransfer = ownTransfer
-	return row
 }

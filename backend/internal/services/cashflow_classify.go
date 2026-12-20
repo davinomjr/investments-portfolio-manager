@@ -152,7 +152,8 @@ func cashflowCardRule(in cashflowInput, res *cashflowResult) {
 	res.ReviewReason = "uncategorized"
 }
 
-// Transfers have no mapped category, so only the owner's override can name one.
+// A row whose class supplies no category (transfers, card purchases, refunds) can only
+// take the owner's override or fall back to Uncategorized.
 func cashflowOverrideOrUncategorized(in cashflowInput) string {
 	if in.Override != nil && in.Override.Category != "" {
 		return in.Override.Category
