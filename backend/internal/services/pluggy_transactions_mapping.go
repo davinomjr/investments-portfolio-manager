@@ -63,7 +63,10 @@ type pluggyTransactionRow struct {
 	UpdatedAt             string
 	SyncedAt              string
 	// SourceClass is "" for card accounts and for bank rows the classifier cannot place.
-	SourceClass      string
+	SourceClass string
+	// sourceKnown is false for a bank row when the config or own set is incomplete:
+	// the upsert then writes "" for a new row and keeps the stored source_class.
+	sourceKnown      bool
 	ownTransferKnown bool
 }
 
@@ -383,9 +386,11 @@ func mapPluggyTransactionForAccount(raw json.RawMessage, accountID string, bank 
 	}
 
 	sourceClass := ""
+	sourceKnown := true
 	if bank {
 		// Classification only: a bad document or ISPB yields "" and never fails the record.
 		sourceClass = classifySource(payload.Type, payerDoc, payerISPB, receiverDoc, receiverISPB, own, cfg)
+		sourceKnown = cfg.SourceComplete() && len(own) > 0
 	}
 
 	ownTransfer := 0
@@ -425,6 +430,7 @@ func mapPluggyTransactionForAccount(raw json.RawMessage, accountID string, bank 
 		UpdatedAt:             payload.UpdatedAt,
 		SyncedAt:              runAt,
 		SourceClass:           sourceClass,
+		sourceKnown:           sourceKnown,
 		ownTransferKnown:      ownKnown,
 	}, true, nil
 }
@@ -470,9 +476,18 @@ var pluggyTransactionUpdateAssignments = []string{
 }
 
 func buildPluggyTransactionUpsertSQL(includeOwnTransfer bool) string {
+	return buildPluggyTransactionUpsertSQLFor(includeOwnTransfer, true)
+}
+
+// buildPluggyTransactionUpsertSQLFor drops own_transfer and/or source_class from the
+// ON CONFLICT update. The INSERT column list always keeps both, so a new row binds them.
+func buildPluggyTransactionUpsertSQLFor(includeOwnTransfer, includeSource bool) string {
 	assignments := make([]string, 0, len(pluggyTransactionUpdateAssignments))
 	for _, assignment := range pluggyTransactionUpdateAssignments {
 		if !includeOwnTransfer && assignment == "own_transfer = excluded.own_transfer" {
+			continue
+		}
+		if !includeSource && assignment == "source_class = excluded.source_class" {
 			continue
 		}
 		assignments = append(assignments, assignment)
@@ -483,8 +498,23 @@ func buildPluggyTransactionUpsertSQL(includeOwnTransfer bool) string {
 		strings.Join(assignments, ", ")
 }
 
-var pluggyTransactionUpsertKnownSQL = buildPluggyTransactionUpsertSQL(true)
-var pluggyTransactionUpsertKeepOwnSQL = buildPluggyTransactionUpsertSQL(false)
+var pluggyTransactionUpsertKnownSQL = buildPluggyTransactionUpsertSQLFor(true, true)
+var pluggyTransactionUpsertKeepOwnSQL = buildPluggyTransactionUpsertSQLFor(false, true)
+var pluggyTransactionUpsertKeepSourceSQL = buildPluggyTransactionUpsertSQLFor(true, false)
+var pluggyTransactionUpsertKeepBothSQL = buildPluggyTransactionUpsertSQLFor(false, false)
+
+func pluggyTransactionUpsertStatement(ownTransferKnown, sourceKnown bool) string {
+	switch {
+	case ownTransferKnown && sourceKnown:
+		return pluggyTransactionUpsertKnownSQL
+	case sourceKnown:
+		return pluggyTransactionUpsertKeepOwnSQL
+	case ownTransferKnown:
+		return pluggyTransactionUpsertKeepSourceSQL
+	default:
+		return pluggyTransactionUpsertKeepBothSQL
+	}
+}
 
 // insertArgs binds one row in the column order of the upsert statements. Text columns
 // bind "" for absent or null, never NULL; updated_at is the exception and binds NULL
@@ -544,9 +574,10 @@ func upsertPluggyTransactionsForAccount(ctx context.Context, ex pluggyExecer, ac
 		rows = append(rows, row)
 	}
 	for _, row := range rows {
-		query := pluggyTransactionUpsertKnownSQL
-		if !row.ownTransferKnown {
-			query = pluggyTransactionUpsertKeepOwnSQL
+		query := pluggyTransactionUpsertStatement(row.ownTransferKnown, row.sourceKnown)
+		if !row.sourceKnown {
+			// A new row gets "" here; the keep-source statement leaves a stored class alone.
+			row.SourceClass = ""
 		}
 		if _, err := ex.ExecContext(ctx, query, row.insertArgs()...); err != nil {
 			// Return the sentinel only: never wrap the driver error or a bound value.
