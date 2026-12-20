@@ -65,7 +65,8 @@ var cfPropDescriptions = []cfPropDescription{
 	{Text: testfixture.Description("Aplicação Liquidez"), Marker: true},
 }
 
-var cfPropMarkerSets = [][]string{nil, {cfPropMarker}}
+// The whitespace-only set is a configured marker that matches nothing; it must behave like no marker.
+var cfPropMarkerSets = [][]string{nil, {cfPropMarker}, {" "}}
 
 // cfPropClasses returns the seed class map keyed by cfPropID.
 func cfPropClasses() map[string]cashflowClassEntry {

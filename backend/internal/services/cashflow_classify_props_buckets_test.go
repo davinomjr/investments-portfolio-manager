@@ -2,30 +2,72 @@ package services
 
 import (
 	"fmt"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
 
-// cfPropCheck reports each failing case and stops the test after five failures.
+// Measured counts on the full enumeration were 606528, 1916928, 63648, 73440, 29376, 155520 and 3032640.
+const (
+	cfPropFloorCommitted  = 300000
+	cfPropFloorKind       = 950000
+	cfPropFloorIncome     = 30000
+	cfPropFloorMove       = 35000
+	cfPropFloorLiquidity  = 14000
+	cfPropFloorNotCounted = 75000
+	cfPropFloorAll        = 1500000
+)
+
+// cfPropCheck counts the cases a property checks, reports each failing case, and
+// stops the test after five failures.
 type cfPropCheck struct {
 	t        *testing.T
 	property string
+	checked  int
 	failures int
 }
 
 func (k *cfPropCheck) failf(c cfPropCase, res cashflowResult, format string, args ...any) {
 	k.t.Helper()
 	k.failures++
-	kind := "none"
-	if c.In.Override != nil && c.In.Override.Kind != nil {
-		kind = *c.In.Override.Kind
-	}
-	k.t.Errorf("%s: class %q (id %q) account %s source %q kind %s status %s date %s: bucket %q sub %q: %s",
-		k.property, c.ClassName, c.In.Row.PluggyCategoryID, c.In.AccountType, c.In.Row.SourceClass,
-		kind, c.In.Row.Status, c.In.Row.Date, res.Bucket, res.Sub, fmt.Sprintf(format, args...))
+	k.t.Errorf("%s: %s: bucket %q sub %q category %q: %s",
+		k.property, cfPropDescribe(c), res.Bucket, res.Sub, res.Category, fmt.Sprintf(format, args...))
 	if k.failures == 5 {
 		k.t.Fatalf("%s: stopping after 5 failures", k.property)
 	}
+}
+
+// require fails when fewer cases were checked than floor, so a filter that matches nothing cannot pass.
+func (k *cfPropCheck) require(floor int) {
+	k.t.Helper()
+	if k.checked < floor {
+		k.t.Fatalf("%s: checked %d cases, want at least %d", k.property, k.checked, floor)
+	}
+}
+
+// cfPropDescribe names every field a failure depends on.
+func cfPropDescribe(c cfPropCase) string {
+	in := c.In
+	kind := "none"
+	if in.Override != nil && in.Override.Kind != nil {
+		kind = *in.Override.Kind
+	}
+	category, offset := "", "none"
+	if in.Override != nil {
+		category = in.Override.Category
+		if in.Override.MonthOffset != nil {
+			offset = strconv.Itoa(*in.Override.MonthOffset)
+		}
+	}
+	brl := "nil"
+	if in.Row.AmountAccountCurrency != nil {
+		brl = strconv.FormatFloat(*in.Row.AmountAccountCurrency, 'f', 2, 64)
+	}
+	return fmt.Sprintf("class %q (id %q) account %s source %q kind %s status %s date %s row type %s own transfer %t amount %.2f brl %s markers %q marker in description %t override category %q month offset %s",
+		c.ClassName, in.Row.PluggyCategoryID, in.AccountType, in.Row.SourceClass, kind,
+		in.Row.Status, in.Row.Date, in.Row.Type, in.Row.OwnTransfer, in.Row.Amount, brl,
+		in.Markers, c.MarkerInDescription, category, offset)
 }
 
 func cfPropKind(in cashflowInput) (string, bool) {
@@ -98,6 +140,16 @@ func cfPropNotCountedRow(in cashflowInput) bool {
 	return class == "exchange"
 }
 
+// cfPropRealMarker reports whether any configured marker is non-blank. A blank marker matches nothing.
+func cfPropRealMarker(markers []string) bool {
+	for _, m := range markers {
+		if strings.TrimSpace(m) != "" {
+			return true
+		}
+	}
+	return false
+}
+
 // cfPropSignedValue is the amount the classifier reads, with the stored sign.
 func cfPropSignedValue(in cashflowInput) float64 {
 	if in.Row.AmountAccountCurrency != nil {
@@ -111,17 +163,20 @@ func cfPropClassify(in cashflowInput) (res cashflowResult, panicked any) {
 	return classifyCashflow(in), nil
 }
 
+// Floors are about half of the counts measured on the full enumeration.
 func TestCfPropCommittedWhenPendingFuture(t *testing.T) {
 	k := cfPropCheck{t: t, property: "pending future row is committed"}
 	cfPropForEach(func(c cfPropCase) {
 		if !cfPropCommittedRow(c.In) {
 			return
 		}
+		k.checked++
 		res := classifyCashflow(c.In)
 		if res.Bucket != bucketCommitted {
 			k.failf(c, res, "want committed")
 		}
 	})
+	k.require(cfPropFloorCommitted)
 }
 
 func TestCfPropKindOverrideWins(t *testing.T) {
@@ -131,11 +186,13 @@ func TestCfPropKindOverrideWins(t *testing.T) {
 		if cfPropCommittedRow(c.In) || !set {
 			return
 		}
+		k.checked++
 		res := classifyCashflow(c.In)
 		if want := cfPropKindBucket[kind]; res.Bucket != want {
 			k.failf(c, res, "kind %q: want bucket %q", kind, want)
 		}
 	})
+	k.require(cfPropFloorKind)
 }
 
 func TestCfPropIncomeSourcesWin(t *testing.T) {
@@ -147,23 +204,24 @@ func TestCfPropIncomeSourcesWin(t *testing.T) {
 		if !cfPropIncomeSourceCredit(c.In) {
 			return
 		}
+		k.checked++
 		res := classifyCashflow(c.In)
 		want := cfPropSourceIncome[c.In.Row.SourceClass]
 		if res.Bucket != bucketIncome || res.Category != want {
 			k.failf(c, res, "want income with category %q", want)
 		}
 	})
+	k.require(cfPropFloorIncome)
 }
 
+// Only the income-source credit is excluded, so bank debits carrying an income source are checked too.
 func TestCfPropMoveClassesOnBank(t *testing.T) {
 	k := cfPropCheck{t: t, property: "bank move classes resolve outside spending and income"}
 	cfPropForEach(func(c cfPropCase) {
 		if _, set := cfPropKind(c.In); set || cfPropCommittedRow(c.In) || c.In.AccountType != "BANK" {
 			return
 		}
-		switch c.In.Row.SourceClass {
-		case "", "own_connected", "own_elsewhere":
-		default:
+		if cfPropIncomeSourceCredit(c.In) {
 			return
 		}
 		var want cashflowBucket
@@ -175,15 +233,18 @@ func TestCfPropMoveClassesOnBank(t *testing.T) {
 		default:
 			return
 		}
+		k.checked++
 		res := classifyCashflow(c.In)
 		if res.Bucket != want {
 			k.failf(c, res, "want bucket %q", want)
 		}
 	})
+	k.require(cfPropFloorMove)
 }
 
 func TestCfPropLiquidityVersusInvestment(t *testing.T) {
-	k := cfPropCheck{t: t, property: "investment move sub depends on the liquidity marker, sweep never does"}
+	k := cfPropCheck{t: t, property: "investment move sub depends on a real liquidity marker, sweep never does"}
+	subs := map[string]int{}
 	cfPropForEach(func(c cfPropCase) {
 		if _, set := cfPropKind(c.In); set || cfPropCommittedRow(c.In) || c.In.AccountType != "BANK" || cfPropIncomeSourceCredit(c.In) {
 			return
@@ -191,6 +252,7 @@ func TestCfPropLiquidityVersusInvestment(t *testing.T) {
 		if c.ClassName != "investment_move" && c.ClassName != "automatic_sweep" {
 			return
 		}
+		k.checked++
 		res := classifyCashflow(c.In)
 		if res.Bucket != bucketMove {
 			k.failf(c, res, "want bucket move")
@@ -202,7 +264,7 @@ func TestCfPropLiquidityVersusInvestment(t *testing.T) {
 			}
 			return
 		}
-		liquidity := len(c.In.Markers) > 0 && c.MarkerInDescription
+		liquidity := cfPropRealMarker(c.In.Markers) && c.MarkerInDescription
 		inbound := cfPropSignedValue(c.In) < 0
 		var want string
 		switch {
@@ -215,10 +277,17 @@ func TestCfPropLiquidityVersusInvestment(t *testing.T) {
 		default:
 			want = "investment_out"
 		}
+		subs[want]++
 		if res.Sub != want {
 			k.failf(c, res, "want sub %q", want)
 		}
 	})
+	k.require(cfPropFloorLiquidity)
+	for _, sub := range []string{"liquidity_in", "liquidity_out", "investment_in", "investment_out"} {
+		if subs[sub] == 0 {
+			t.Fatalf("%s: no case exercised sub %q", k.property, sub)
+		}
+	}
 }
 
 func TestCfPropNotCountedYet(t *testing.T) {
@@ -227,6 +296,7 @@ func TestCfPropNotCountedYet(t *testing.T) {
 		if !cfPropNotCountedRow(c.In) {
 			return
 		}
+		k.checked++
 		res := classifyCashflow(c.In)
 		kind, set := cfPropKind(c.In)
 		if !set {
@@ -239,6 +309,7 @@ func TestCfPropNotCountedYet(t *testing.T) {
 			k.failf(c, res, "kind %q overrides: want bucket %q", kind, cfPropKindBucket[kind])
 		}
 	})
+	k.require(cfPropFloorNotCounted)
 }
 
 func TestCfPropBucketAndMonthAlwaysValid(t *testing.T) {
@@ -252,6 +323,7 @@ func TestCfPropBucketAndMonthAlwaysValid(t *testing.T) {
 	}
 	k := cfPropCheck{t: t, property: "every case returns a known bucket and a YYYY-MM month without panicking"}
 	cfPropForEach(func(c cfPropCase) {
+		k.checked++
 		res, panicked := cfPropClassify(c.In)
 		if panicked != nil {
 			k.failf(c, res, "panic: %v", panicked)
@@ -264,4 +336,5 @@ func TestCfPropBucketAndMonthAlwaysValid(t *testing.T) {
 			k.failf(c, res, "effective month %q is not YYYY-MM", res.EffectiveMonth)
 		}
 	})
+	k.require(cfPropFloorAll)
 }
