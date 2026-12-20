@@ -303,8 +303,8 @@
   },
   {
    "id": "06010000",
-   "class": "spending",
-   "category": "Other"
+   "class": "generic_transfer",
+   "category": ""
   },
   {
    "id": "06020000",
