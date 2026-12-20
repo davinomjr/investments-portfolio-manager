@@ -67,14 +67,65 @@ func classifyCashflow(in cashflowInput) cashflowResult {
 	}
 
 	month, date := cashflowEffectiveDate(in.Row.Date, cashflowMonthOffset(in.Override))
-	return cashflowResult{
-		Bucket:         bucketSpending,
-		Category:       "Uncategorized",
-		ReviewReason:   "uncategorized",
-		EffectiveMonth: month,
-		EffectiveDate:  date,
-		Cents:          cents,
+	res := cashflowResult{EffectiveMonth: month, EffectiveDate: date, Cents: cents}
+
+	// Order matters: a future pending row stays committed even under a kind override.
+	if in.Today != "" && in.Row.Status == "PENDING" && in.Row.Date > in.Today {
+		res.Bucket = bucketCommitted
+		res.Category = cashflowCategoryFor(in)
+		return res
 	}
+	if in.Override != nil && in.Override.Kind != nil {
+		switch *in.Override.Kind {
+		case "spending":
+			res.Bucket, res.Category = bucketSpending, cashflowCategoryFor(in)
+			return res
+		case "income":
+			res.Bucket, res.Category = bucketIncome, cashflowCategoryFor(in)
+			return res
+		case "move":
+			res.Bucket, res.Sub = bucketMove, "other_manual"
+			return res
+		case "investment_income":
+			res.Bucket = bucketInvestmentIncome
+			return res
+		}
+	}
+	if in.AccountType == "BANK" && in.Row.Type == "CREDIT" {
+		if category, ok := cashflowSourceCategory(in.Row.SourceClass); ok {
+			res.Bucket, res.Category = bucketIncome, category
+			return res
+		}
+	}
+
+	res.Bucket = bucketSpending
+	res.Category = "Uncategorized"
+	res.ReviewReason = "uncategorized"
+	return res
+}
+
+// cashflowCategoryFor prefers the owner's category, then the mapped category
+// when its class is spending or income.
+func cashflowCategoryFor(in cashflowInput) string {
+	if in.Override != nil && in.Override.Category != "" {
+		return in.Override.Category
+	}
+	if entry, ok := in.Classes[in.Row.PluggyCategoryID]; ok && (entry.Class == "spending" || entry.Class == "income") && entry.Category != "" {
+		return entry.Category
+	}
+	return "Uncategorized"
+}
+
+func cashflowSourceCategory(sourceClass string) (string, bool) {
+	switch sourceClass {
+	case "salary":
+		return "Salary", true
+	case "rsu":
+		return "RSU", true
+	case "other_income":
+		return "Other income", true
+	}
+	return "", false
 }
 
 func cashflowMonthOffset(o *cashflowOverride) int {
