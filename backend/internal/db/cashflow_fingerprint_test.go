@@ -282,6 +282,17 @@ func TestResetHistoryOnSourceChangeRollsBackOnFailure(t *testing.T) {
 		if changed {
 			t.Error("failed reset: changed = true, want false")
 		}
+		if errors.Unwrap(err) == nil {
+			t.Errorf("error does not wrap the driver error: %v", err)
+		}
+		if !strings.Contains(err.Error(), "no such table") {
+			t.Errorf("error lost the SQLite cause: %v", err)
+		}
+		for _, entry := range fakeFingerprintEntries {
+			if strings.Contains(err.Error(), entry) {
+				t.Errorf("error contains a configuration entry")
+			}
+		}
 		if n := completedFingerprintAccounts(t, database); n != 2 {
 			t.Errorf("history_complete_at set on %d accounts, want 2 (untouched)", n)
 		}

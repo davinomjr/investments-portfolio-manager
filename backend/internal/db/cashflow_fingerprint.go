@@ -1,48 +1,69 @@
 package db
 
 import (
+	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"log"
 )
 
 const sourceFingerprintKey = "source_fingerprint"
 
-// ResetHistoryOnSourceChange clears history_complete_at on every account when
-// the stored source fingerprint differs from fingerprint, so the next sync
-// refetches full history. It does nothing when complete is false, so an
-// incomplete configuration never overwrites the stored fingerprint. Only the
-// completion stamp is cleared; history_first_complete_at, overrides and
-// transactions are left alone. It reports whether a reset happened.
+// ResetHistoryOnSourceChange clears every account's history_complete_at when the source fingerprint changes, so the next sync refetches full history.
+// An incomplete configuration changes nothing and stores nothing.
+// history_first_complete_at, overrides and transactions are never touched.
 func ResetHistoryOnSourceChange(database *sql.DB, complete bool, fingerprint string) (bool, error) {
 	if !complete {
 		return false, nil
 	}
-	tx, err := database.Begin()
+	ctx := context.Background()
+	conn, err := database.Conn(ctx)
 	if err != nil {
-		return false, errors.New("cashflow: begin history reset")
+		return false, fmt.Errorf("cashflow: open connection: %w", err)
 	}
-	defer func() { _ = tx.Rollback() }()
+	defer func() { _ = conn.Close() }()
 
+	// BEGIN IMMEDIATE takes the write lock before the first read, so a concurrent writer waits out busy_timeout instead of failing the upgrade.
+	if _, err := conn.ExecContext(ctx, `BEGIN IMMEDIATE`); err != nil {
+		return false, fmt.Errorf("cashflow: begin history reset: %w", err)
+	}
+	changed, err := resetHistoryLocked(ctx, conn, fingerprint)
+	if err != nil {
+		rollbackReset(conn)
+		return false, err
+	}
+	if _, err := conn.ExecContext(ctx, `COMMIT`); err != nil {
+		rollbackReset(conn)
+		return false, fmt.Errorf("cashflow: commit history reset: %w", err)
+	}
+	if changed {
+		log.Print("cashflow: source configuration changed, history will be refetched")
+	}
+	return changed, nil
+}
+
+// resetHistoryLocked runs inside the BEGIN IMMEDIATE transaction opened by the caller.
+func resetHistoryLocked(ctx context.Context, conn *sql.Conn, fingerprint string) (bool, error) {
 	var stored string
-	err = tx.QueryRow(`SELECT value FROM cashflow_meta WHERE key = ?`, sourceFingerprintKey).Scan(&stored)
+	err := conn.QueryRowContext(ctx, `SELECT value FROM cashflow_meta WHERE key = ?`, sourceFingerprintKey).Scan(&stored)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return false, errors.New("cashflow: read source fingerprint")
+		return false, fmt.Errorf("cashflow: read source fingerprint: %w", err)
 	}
 	if err == nil && stored == fingerprint {
 		return false, nil
 	}
-
-	if _, err := tx.Exec(`UPDATE accounts SET history_complete_at = NULL`); err != nil {
-		return false, errors.New("cashflow: clear history completion")
+	if _, err := conn.ExecContext(ctx, `UPDATE accounts SET history_complete_at = NULL`); err != nil {
+		return false, fmt.Errorf("cashflow: clear history completion: %w", err)
 	}
-	if _, err := tx.Exec(`INSERT INTO cashflow_meta(key, value) VALUES(?, ?)
+	if _, err := conn.ExecContext(ctx, `INSERT INTO cashflow_meta(key, value) VALUES(?, ?)
 		ON CONFLICT(key) DO UPDATE SET value = excluded.value`, sourceFingerprintKey, fingerprint); err != nil {
-		return false, errors.New("cashflow: store source fingerprint")
+		return false, fmt.Errorf("cashflow: store source fingerprint: %w", err)
 	}
-	if err := tx.Commit(); err != nil {
-		return false, errors.New("cashflow: commit history reset")
-	}
-	log.Print("cashflow: source configuration changed, history will be refetched")
 	return true, nil
+}
+
+// rollbackReset uses a background context so a cancelled caller cannot leave the write lock held.
+func rollbackReset(conn *sql.Conn) {
+	_, _ = conn.ExecContext(context.Background(), `ROLLBACK`)
 }
