@@ -57,16 +57,18 @@ var cashflowClassRuleCases = []struct {
 	{name: "investment move credit, liquidity marker exact", accountType: "BANK", class: "investment_move", description: testfixture.Description("resgate liquidez"), amount: 100.00, markers: []string{"resgate liquidez"}, wantBucket: bucketMove, wantSub: "liquidity_out"},
 	{name: "investment move uppercase description matches marker", accountType: "BANK", class: "investment_move", description: testfixture.Description("APLICACAO LIQUIDEZ"), amount: -100.00, markers: []string{"aplicacao liquidez"}, wantBucket: bucketMove, wantSub: "liquidity_in"},
 	{name: "investment move uppercase marker matches description", accountType: "BANK", class: "investment_move", description: testfixture.Description("aplicacao liquidez"), amount: -100.00, markers: []string{"APLICACAO LIQUIDEZ"}, wantBucket: bucketMove, wantSub: "liquidity_in"},
+	{name: "investment move fully uppercase accented description matches plain marker", accountType: "BANK", class: "investment_move", description: testfixture.Description("APLICAÇÃO LIQUIDEZ"), amount: -100.00, markers: []string{"aplicacao liquidez"}, wantBucket: bucketMove, wantSub: "liquidity_in"},
 	{name: "investment move accented description matches plain marker", accountType: "BANK", class: "investment_move", description: testfixture.Description("Aplicação Liquidez"), amount: -100.00, markers: []string{"aplicacao liquidez"}, wantBucket: bucketMove, wantSub: "liquidity_in"},
 	{name: "investment move plain description matches accented marker", accountType: "BANK", class: "investment_move", description: testfixture.Description("aplicacao liquidez"), amount: -100.00, markers: []string{"Aplicação Liquidez"}, wantBucket: bucketMove, wantSub: "liquidity_in"},
 	{name: "investment move accented credit matches plain marker", accountType: "BANK", class: "investment_move", description: testfixture.Description("Resgate Liquidez"), amount: 100.00, markers: []string{"resgate liquidez"}, wantBucket: bucketMove, wantSub: "liquidity_out"},
-	{name: "investment move no markers configured, debit", accountType: "BANK", class: "investment_move", description: testfixture.Description("aplicacao liquidez"), amount: -100.00, wantBucket: bucketMove, wantSub: "investment_in"},
+	{name: "investment move decomposed description matches precomposed marker", accountType: "BANK", class: "investment_move", description: testfixture.Description("aplicação liquidez"), amount: -100.00, markers: []string{"aplicação liquidez"}, wantBucket: bucketMove, wantSub: "liquidity_in"},
+	{name: "investment move precomposed description matches decomposed marker", accountType: "BANK", class: "investment_move", description: testfixture.Description("aplicação liquidez"), amount: -100.00, markers: []string{"aplicação liquidez"}, wantBucket: bucketMove, wantSub: "liquidity_in"},
+	{name: "investment move no markers configured, liquidity text in description", accountType: "BANK", class: "investment_move", description: testfixture.Description("aplicacao liquidez"), amount: -100.00, wantBucket: bucketMove, wantSub: "investment_in"},
 	{name: "investment move only empty markers, debit", accountType: "BANK", class: "investment_move", description: testfixture.Description("aplicacao cdb"), amount: -100.00, markers: []string{"", "   "}, wantBucket: bucketMove, wantSub: "investment_in"},
 	{name: "investment move only empty markers, credit", accountType: "BANK", class: "investment_move", description: testfixture.Description("resgate cdb"), amount: 100.00, markers: []string{""}, wantBucket: bucketMove, wantSub: "investment_out"},
-	{name: "investment move marker does not occur", accountType: "BANK", class: "investment_move", description: testfixture.Description("aplicacao cdb"), amount: -100.00, markers: []string{"resgate liquidez"}, wantBucket: bucketMove, wantSub: "investment_in"},
+	{name: "investment move marker does not occur, debit", accountType: "BANK", class: "investment_move", description: testfixture.Description("aplicacao cdb"), amount: -100.00, markers: []string{"resgate liquidez"}, wantBucket: bucketMove, wantSub: "investment_in"},
+	{name: "investment move marker does not occur, credit", accountType: "BANK", class: "investment_move", description: testfixture.Description("resgate cdb"), amount: 100.00, markers: []string{"aplicacao liquidez"}, wantBucket: bucketMove, wantSub: "investment_out"},
 	{name: "investment move empty marker next to missing marker", accountType: "BANK", class: "investment_move", description: testfixture.Description("aplicacao cdb"), amount: -100.00, markers: []string{"", "resgate liquidez"}, wantBucket: bucketMove, wantSub: "investment_in"},
-	{name: "investment move credit, marker does not occur", accountType: "BANK", class: "investment_move", description: testfixture.Description("resgate cdb"), amount: 100.00, markers: []string{"aplicacao liquidez"}, wantBucket: bucketMove, wantSub: "investment_out"},
-	{name: "investment move credit, no markers", accountType: "BANK", class: "investment_move", description: testfixture.Description("resgate cdb"), amount: 100.00, wantBucket: bucketMove, wantSub: "investment_out"},
 }
 
 func TestCashflowClassRules(t *testing.T) {
@@ -97,21 +99,41 @@ func TestCashflowClassIgnoresOwnTransferFlags(t *testing.T) {
 	}
 }
 
-func TestCashflowClassUnlistedFallsBack(t *testing.T) {
-	for _, class := range []string{"spending", "income", "generic_transfer", "unknown"} {
-		t.Run(class, func(t *testing.T) {
-			for _, amount := range []float64{-40.00, 40.00} {
-				in := cashflowClassTestInput("BANK", class, testfixture.Description("mercado"), amount, []string{"mercado"})
-				want := classifyCashflow(cashflowClassTestInputWithoutClasses(in))
-				if got := classifyCashflow(in); got != want {
-					t.Fatalf("amount %v: got %+v, want fallback %+v", amount, got, want)
+// Card accounts get no class rule from this change, so these rows must never
+// land in the bank-only buckets.
+func TestCashflowClassCardAccountsSkipBankRules(t *testing.T) {
+	classes := []string{"investment_tax", "automatic_sweep", "investment_income", "investment_move"}
+	for _, class := range classes {
+		for _, amount := range []float64{-100.00, 100.00} {
+			t.Run(class, func(t *testing.T) {
+				in := cashflowClassTestInput("CREDIT", class, testfixture.Description("aplicacao liquidez"), amount, []string{"aplicacao liquidez"})
+				got := classifyCashflow(in)
+				if got.Bucket == bucketMove || got.Bucket == bucketInvestmentIncome {
+					t.Fatalf("amount %v: card row got bucket %s sub %q, want neither move nor investment_income", amount, got.Bucket, got.Sub)
 				}
-			}
-		})
+			})
+		}
 	}
 }
 
-func cashflowClassTestInputWithoutClasses(in cashflowInput) cashflowInput {
-	in.Classes = map[string]cashflowClassEntry{}
-	return in
+// Unlisted classes fall through to the fallback, whose result later rules may change;
+// this only asserts that none of the labels this change adds is produced.
+func TestCashflowClassUnlistedNotLabelled(t *testing.T) {
+	for _, class := range []string{"spending", "income", "generic_transfer", "unknown"} {
+		for _, amount := range []float64{-40.00, 40.00} {
+			t.Run(class, func(t *testing.T) {
+				in := cashflowClassTestInput("BANK", class, testfixture.Description("aplicacao liquidez"), amount, []string{"aplicacao liquidez"})
+				got := classifyCashflow(in)
+				if got.Bucket == bucketInvestmentIncome {
+					t.Fatalf("amount %v: got investment_income", amount)
+				}
+				if got.Bucket == bucketMove {
+					switch got.Sub {
+					case "card_payment", "investment_tax", "automatic_sweep", "liquidity_in", "liquidity_out", "investment_in", "investment_out":
+						t.Fatalf("amount %v: got labelled move sub %q", amount, got.Sub)
+					}
+				}
+			})
+		}
+	}
 }

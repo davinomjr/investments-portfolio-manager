@@ -116,8 +116,7 @@ func classifyCashflow(in cashflowInput) cashflowResult {
 	return res
 }
 
-// cashflowBankClassRule runs before the own-transfer flag is considered, so a
-// classified bank row keeps its bucket even when it is also an own transfer.
+// cashflowBankClassRule applies only to BANK rows. Class rules must win over the own-transfer flag.
 func cashflowBankClassRule(in cashflowInput, cents int64) (cashflowBucket, string, bool) {
 	entry, ok := in.Classes[in.Row.PluggyCategoryID]
 	if !ok {
