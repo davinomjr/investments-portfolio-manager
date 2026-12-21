@@ -125,7 +125,7 @@ func TestCfPropOwnAccountOrdering(t *testing.T) {
 			return
 		}
 		k.checked++
-		seen[c.ClassName]++
+		seen[string(c.ClassName)]++
 		res := classifyCashflow(c.In)
 		switch c.ClassName {
 		case "investment_move":
@@ -133,7 +133,7 @@ func TestCfPropOwnAccountOrdering(t *testing.T) {
 				k.failf(c, res, "want bucket move with sub liquidity_* or investment_*")
 			}
 		case "card_payment", "investment_tax", "automatic_sweep":
-			if res.Bucket != bucketMove || res.Sub != c.ClassName {
+			if res.Bucket != bucketMove || res.Sub != string(c.ClassName) {
 				k.failf(c, res, "want bucket move with sub %q", c.ClassName)
 			}
 		case "investment_income":
@@ -170,7 +170,7 @@ func TestCfPropOwnFlagYieldsToClassRule(t *testing.T) {
 			return
 		}
 		k.checked++
-		seen[c.ClassName]++
+		seen[string(c.ClassName)]++
 		res := classifyCashflow(c.In)
 		switch c.ClassName {
 		case "investment_income":
@@ -182,7 +182,7 @@ func TestCfPropOwnFlagYieldsToClassRule(t *testing.T) {
 				k.failf(c, res, "want bucket move with sub liquidity_* or investment_*")
 			}
 		default:
-			if res.Bucket != bucketMove || res.Sub != c.ClassName {
+			if res.Bucket != bucketMove || res.Sub != string(c.ClassName) {
 				k.failf(c, res, "want bucket move with sub %q", c.ClassName)
 			}
 		}
