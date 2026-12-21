@@ -24,6 +24,8 @@ func cashflowMonthSummaries(rows []cashflowClassified) map[string]cashflowMonthS
 	out := map[string]cashflowMonthSummary{}
 	for _, r := range rows {
 		month := r.Result.EffectiveMonth
+		// An unparseable date has no month. Bucket totals keep such rows under the empty
+		// month on purpose; conservation is what covers them there.
 		if month == "" {
 			continue
 		}

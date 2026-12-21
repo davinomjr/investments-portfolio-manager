@@ -8,6 +8,7 @@ import (
 const (
 	cashflowSummaryMonth      = "2026-03"
 	cashflowSummaryOtherMonth = "2026-04"
+	cashflowSummaryDate       = cashflowSummaryMonth + "-10"
 	cashflowSummaryToday      = "2026-12-21"
 	cashflowSummaryMarker     = "liquidez"
 	cashflowSummaryGroceries  = "Groceries"
@@ -23,7 +24,7 @@ var (
 func cashflowSummaryRow(bucket cashflowBucket, sub, category string, cents int64) cashflowClassified {
 	return cashflowClassified{Result: cashflowResult{
 		Bucket: bucket, Sub: sub, Category: category,
-		EffectiveMonth: cashflowSummaryMonth, EffectiveDate: cashflowSummaryMonth + "-01",
+		EffectiveMonth: cashflowSummaryMonth, EffectiveDate: cashflowSummaryDate,
 		Cents: cents,
 	}}
 }
@@ -280,7 +281,7 @@ func TestCashflowMonthSummaryLineItems(t *testing.T) {
 func TestCashflowMonthSummaryProviderOutDebitIsInvested(t *testing.T) {
 	in := cashflowInput{
 		Row: cashflowRow{
-			ID: "fake-sum-provider-out", AccountID: "fake-sum-bank", Date: cashflowSummaryMonth + "-10",
+			ID: "fake-sum-provider-out", AccountID: "fake-sum-bank", Date: cashflowSummaryDate,
 			Description: cashflowSummaryDescr, Type: txTypeDebit, Status: txStatusPosted,
 			SourceClass: sourceProviderOut, Amount: -250.00,
 		},
@@ -347,6 +348,124 @@ func TestCashflowMonthSummariesSplitIdentityOnGeneratedDataset(t *testing.T) {
 		if income != s.IncomeCents {
 			t.Errorf("month %s: income by category sums to %d, want %d", month, income, s.IncomeCents)
 		}
+	}
+}
+
+// cashflowSummaryIndependentNets sums the move rows directly: applied is the negated cents of
+// the "in" subs, redeemed is the cents of the "out" subs, and net is applied minus redeemed.
+func cashflowSummaryIndependentNets(rows []cashflowClassified, inSub, outSub string) map[string]int64 {
+	applied, redeemed := map[string]int64{}, map[string]int64{}
+	for _, r := range rows {
+		if r.Result.Bucket != bucketMove {
+			continue
+		}
+		switch r.Result.Sub {
+		case inSub:
+			applied[r.Result.EffectiveMonth] -= r.Result.Cents
+		case outSub:
+			redeemed[r.Result.EffectiveMonth] += r.Result.Cents
+		}
+	}
+	net := map[string]int64{}
+	for m, v := range applied {
+		net[m] += v
+	}
+	for m, v := range redeemed {
+		net[m] -= v
+	}
+	return net
+}
+
+func TestCashflowMonthSummaryNetsMatchIndependentSumsOnGeneratedDataset(t *testing.T) {
+	svc := cashflowTotalsDataset(t)
+	classified := cashflowLoadMust(t, svc).classifyAll()
+	summaries := cashflowMonthSummaries(classified)
+	invested := cashflowSummaryIndependentNets(classified, subInvestmentIn, subInvestmentOut)
+	liquidity := cashflowSummaryIndependentNets(classified, subLiquidityIn, subLiquidityOut)
+	for month, s := range summaries {
+		if s.InvestedNetCents != invested[month] {
+			t.Errorf("month %s: InvestedNetCents = %d, independent sum %d", month, s.InvestedNetCents, invested[month])
+		}
+		if s.IntoLiquidityNetCents != liquidity[month] {
+			t.Errorf("month %s: IntoLiquidityNetCents = %d, independent sum %d", month, s.IntoLiquidityNetCents, liquidity[month])
+		}
+	}
+	for month := range invested {
+		if _, ok := summaries[month]; !ok {
+			t.Errorf("month %s has invested rows but no summary", month)
+		}
+	}
+	for month := range liquidity {
+		if _, ok := summaries[month]; !ok {
+			t.Errorf("month %s has liquidity rows but no summary", month)
+		}
+	}
+}
+
+// Hand-built set: a liquidity row and a sweep must each stay out of InvestedNet, and a
+// provider_out debit must stay out of IntoLiquidity even when its description has the marker.
+func TestCashflowMonthSummaryIndependentSplitHandBuilt(t *testing.T) {
+	classes := map[string]cashflowClassEntry{
+		"fake-sum-move":  {Class: classInvestmentMove},
+		"fake-sum-sweep": {Class: classAutomaticSweep},
+	}
+	bank := func(id, class, pluggyID, desc, typ string, amount float64) cashflowClassified {
+		in := cashflowInput{
+			Row: cashflowRow{
+				ID: id, AccountID: "fake-sum-bank", Date: cashflowSummaryDate, Description: desc,
+				Type: typ, Status: txStatusPosted, SourceClass: class, PluggyCategoryID: pluggyID, Amount: amount,
+			},
+			AccountType: accountTypeBank,
+			Classes:     classes,
+			Markers:     []string{cashflowSummaryMarker},
+			Today:       cashflowSummaryToday,
+		}
+		return cashflowClassified{Input: in, Result: classifyCashflow(in)}
+	}
+	rows := []cashflowClassified{
+		bank("fake-sum-1", "", "fake-sum-move", cashflowSummaryDescr, txTypeDebit, -2000),
+		bank("fake-sum-2", "", "fake-sum-move", cashflowSummaryDescr, txTypeCredit, 500),
+		bank("fake-sum-3", "", "fake-sum-move", "Compra fundo", txTypeDebit, -1000),
+		bank("fake-sum-4", "", "fake-sum-sweep", "Sweep", txTypeDebit, -700),
+		bank("fake-sum-5", sourceProviderOut, "", "Aplicacao liquidez", txTypeDebit, -300),
+		bank("fake-sum-6", "", "fake-sum-move", "Resgate", txTypeCredit, 400),
+	}
+	for _, r := range rows {
+		if r.Result.ReviewReason != "" {
+			t.Fatalf("row %s went to review: %q", r.Input.Row.ID, r.Result.ReviewReason)
+		}
+	}
+	s := cashflowMonthSummaries(rows)[cashflowSummaryMonth]
+	// Invested: 1000 (fund buy) + 300 (provider_out, marker ignored) applied, 400 redeemed.
+	// Liquidity: 2000 applied, 500 redeemed. The 700 sweep is in neither. Amounts above are reais.
+	const wantInvested, wantLiquidity = (1000 + 300 - 400) * 100, (2000 - 500) * 100
+	if s.InvestedNetCents != wantInvested {
+		t.Errorf("InvestedNetCents = %d, want %d", s.InvestedNetCents, wantInvested)
+	}
+	if s.IntoLiquidityNetCents != wantLiquidity {
+		t.Errorf("IntoLiquidityNetCents = %d, want %d", s.IntoLiquidityNetCents, wantLiquidity)
+	}
+	if want := int64(-wantInvested - wantLiquidity); s.LeftInAccountsCents != want {
+		t.Errorf("LeftInAccountsCents = %d, want %d (sweep must stay here)", s.LeftInAccountsCents, want)
+	}
+}
+
+// Rows with a date that cannot be parsed have no effective month, so they get no summary entry.
+// Bucket totals keep them under the empty month; that difference is intentional.
+func TestCashflowMonthSummarySkipsUnparsedDate(t *testing.T) {
+	rows := []cashflowClassified{
+		cashflowSummaryRow(bucketIncome, "", cashflowSummarySalary, 100000),
+		{Result: cashflowResult{Bucket: bucketIncome, Category: cashflowSummarySalary, Cents: 999}},
+	}
+	got := cashflowMonthSummaries(rows)
+	if len(got) != 1 {
+		t.Fatalf("len = %d, want 1 month", len(got))
+	}
+	if _, ok := got[""]; ok {
+		t.Fatal("unparseable date produced a summary under the empty month")
+	}
+	if got[cashflowSummaryMonth].IncomeCents != 100000 {
+		t.Fatalf("IncomeCents = %d, want 100000", got[cashflowSummaryMonth].IncomeCents)
 	}
 }
 
