@@ -8,6 +8,18 @@ const API_BASE = (process.env.NEXT_PUBLIC_BASE_PATH ?? "") + (process.env.NEXT_P
 
 type ImportMethod = "pluggy" | "ibkr";
 
+type RemoteSource = "ibkr" | "pluggy" | "pluggy-accounts";
+
+const JOB_SOURCE: Record<RemoteSource, string> = {
+  ibkr: "ibkr",
+  pluggy: "pluggy",
+  "pluggy-accounts": "pluggy_accounts",
+};
+
+const POLL_INTERVAL_MS = 5000;
+// The accounts job can run up to five minutes on a full history refetch; the others finish sooner.
+const MAX_POLLS: Record<RemoteSource, number> = { ibkr: 30, pluggy: 30, "pluggy-accounts": 66 };
+
 const TABS: { id: ImportMethod; label: string; shortLabel: string }[] = [
   { id: "pluggy", label: "Open Finance", shortLabel: "Pluggy" },
   { id: "ibkr", label: "IBKR sync", shortLabel: "IBKR" },
@@ -75,41 +87,65 @@ export function SyncPanel({
   const [pluggyResult, setPluggyResult] = useState<string | null>(null);
   const [isPluggySyncing, startPluggySyncTransition] = useTransition();
 
-  // Kicks off a background sync job and polls the latest job for that source.
-  const runRemoteSync = async (source: "ibkr" | "pluggy", label: string, setResult: (msg: string | null) => void) => {
+  // Kicks off a background sync job and polls the latest job for that source. ok is true only
+  // when the job completed, so a caller can chain the next sync; message is the last text shown.
+  const runRemoteSync = async (
+    source: RemoteSource,
+    label: string,
+    setShown: (msg: string | null) => void,
+  ): Promise<{ ok: boolean; message: string }> => {
+    let message = "";
+    const setResult = (msg: string | null) => {
+      message = msg ?? "";
+      setShown(msg);
+    };
     setResult(null);
     try {
       const response = await fetch(`${API_BASE}/portfolio/import-${source}`, { method: "POST" });
       if (!response.ok) {
         const payload = await response.json().catch(() => ({}));
         setResult(payload.detail ?? `${label} sync failed.`);
-        return;
+        return { ok: false, message };
       }
       setResult(`Syncing ${label}… this may take a moment.`);
-      for (let i = 0; i < 30; i++) {
-        await new Promise((r) => setTimeout(r, 5000));
-        const jobRes = await fetch(`${API_BASE}/portfolio/import-jobs/latest?source=${source}`).catch(() => null);
+      for (let i = 0; i < MAX_POLLS[source]; i++) {
+        await new Promise((r) => setTimeout(r, POLL_INTERVAL_MS));
+        const jobRes = await fetch(`${API_BASE}/portfolio/import-jobs/latest?source=${JOB_SOURCE[source]}`).catch(() => null);
         if (!jobRes?.ok) continue;
         const job = await jobRes.json().catch(() => null);
         if (!job) continue;
         if (job.status === "completed") {
           setResult(job.detail ?? `${label} sync complete.`);
           router.refresh();
-          return;
+          return { ok: true, message };
         }
         if (job.status === "failed") {
           setResult(job.detail ?? `${label} sync failed.`);
-          return;
+          return { ok: false, message };
         }
       }
       setResult(`${label} sync is taking longer than expected — check back shortly.`);
+      return { ok: false, message };
     } catch (error) {
       setResult(error instanceof Error ? error.message : `${label} sync failed.`);
+      return { ok: false, message };
     }
   };
 
-  const onSyncIBKR = () => startIbkrSyncTransition(() => runRemoteSync("ibkr", "IBKR", setIbkrResult));
-  const onSyncPluggy = () => startPluggySyncTransition(() => runRemoteSync("pluggy", "Open Finance", setPluggyResult));
+  const onSyncIBKR = () =>
+    startIbkrSyncTransition(async () => {
+      await runRemoteSync("ibkr", "IBKR", setIbkrResult);
+    });
+  // Positions first, then the accounts sync, the same order the scheduler uses. Both results
+  // stay on screen, one per line.
+  const onSyncPluggy = () =>
+    startPluggySyncTransition(async () => {
+      const positions = await runRemoteSync("pluggy", "Open Finance", setPluggyResult);
+      if (!positions.ok) return;
+      await runRemoteSync("pluggy-accounts", "Accounts", (msg) =>
+        setPluggyResult(msg ? `${positions.message}\n${msg}` : positions.message),
+      );
+    });
 
   return (
     <section className="rounded-[2rem] border border-white/15 bg-[#222530] p-5 shadow-[0_18px_60px_rgba(0,0,0,0.25)] md:p-6">
@@ -180,7 +216,7 @@ export function SyncPanel({
         )}
 
         {activeMethod === "ibkr" && ibkrResult ? <p className="mt-3 text-sm text-white/65">{ibkrResult}</p> : null}
-        {activeMethod === "pluggy" && pluggyResult ? <p className="mt-3 text-sm text-white/65">{pluggyResult}</p> : null}
+        {activeMethod === "pluggy" && pluggyResult ? <p className="mt-3 whitespace-pre-line text-sm text-white/65">{pluggyResult}</p> : null}
       </div>
     </section>
   );
