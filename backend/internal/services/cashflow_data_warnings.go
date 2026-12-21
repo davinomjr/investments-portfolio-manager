@@ -17,25 +17,26 @@ const (
 		WHERE category <> '' AND category NOT IN (SELECT name FROM cashflow_categories)`
 )
 
-// cashflowCreditWindowDays bounds how far back an unsourced bank credit still counts as a
-// warning; older ones are assumed to have been dealt with.
+// cashflowCreditWindowDays bounds the recent-credit counts. Older credits are not looked at.
 const cashflowCreditWindowDays = 60
 
 // cashflowRowWarnings is pure. The unsourced-credit check runs only with a complete source
-// configuration, because an incomplete one leaves every source class empty by design.
+// configuration: an incomplete one already carries its own warnings and leaves classes
+// partial on purpose.
 func cashflowRowWarnings(d cashflowData, rows []cashflowClassified, sourceComplete bool) []models.CashflowWarning {
 	out := []models.CashflowWarning{}
 	if sourceComplete {
-		if n, ok := cashflowUnsourcedCredits(d.Today, rows); ok && n > 0 {
+		if n, nothingSourced := cashflowUnsourcedCreditsOnly(d.Today, rows); nothingSourced {
 			out = append(out, models.CashflowWarning{
 				Code:    models.CashflowWarningCreditsWithoutSource,
-				Message: "Recent bank credits have no source, so they are not counted as income.",
+				Message: "No recent bank credit has a source class, so source classification may not be working.",
 				Count:   &n,
 			})
 		}
 	}
 	for _, a := range d.Accounts {
-		if a.FirstDate == "" || a.HistoryFirstCompleteAt != "" {
+		// An empty account and a first fetch still in progress look the same here, so both warn.
+		if a.HistoryFirstCompleteAt != "" {
 			continue
 		}
 		out = append(out, models.CashflowWarning{
@@ -53,30 +54,38 @@ func cashflowRowWarnings(d cashflowData, rows []cashflowClassified, sourceComple
 	return out
 }
 
-// cashflowUnsourcedCredits counts bank credits with no source class dated within the window.
-// ok is false when today does not parse, so the window cannot be placed.
-func cashflowUnsourcedCredits(today string, rows []cashflowClassified) (int, bool) {
+// cashflowRecentBankCredits counts bank credits in the window, split by whether the row has
+// a source class. ok is false when today does not parse, so the window cannot be placed.
+// Unreadable row dates are skipped: unparsed_dates reports them.
+func cashflowRecentBankCredits(today string, rows []cashflowClassified) (unsourced, sourced int, ok bool) {
 	t, err := time.Parse(cashflowDayLayout, today)
 	if err != nil {
-		return 0, false
+		return 0, 0, false
 	}
 	cutoff := t.AddDate(0, 0, -cashflowCreditWindowDays).Format(cashflowDayLayout)
-	n := 0
 	for _, r := range rows {
 		in := r.Input
-		if in.Row.SourceClass != "" || in.Row.Type != txTypeCredit || in.AccountType != accountTypeBank {
+		if in.Row.Type != txTypeCredit || in.AccountType != accountTypeBank {
 			continue
 		}
-		// Unreadable dates are reported by unparsed_dates; string order would count them as recent.
 		date, err := time.Parse(cashflowDayLayout, in.Row.Date)
-		if err != nil {
+		if err != nil || date.Format(cashflowDayLayout) < cutoff {
 			continue
 		}
-		if date.Format(cashflowDayLayout) >= cutoff {
-			n++
+		if in.Row.SourceClass == "" {
+			unsourced++
+		} else {
+			sourced++
 		}
 	}
-	return n, true
+	return unsourced, sourced, true
+}
+
+// cashflowUnsourcedCreditsOnly reports the recent credit count and whether there is at least
+// one recent credit and none of them has a source class: nothing is being classified at all.
+func cashflowUnsourcedCreditsOnly(today string, rows []cashflowClassified) (int, bool) {
+	unsourced, sourced, ok := cashflowRecentBankCredits(today, rows)
+	return unsourced, ok && unsourced > 0 && sourced == 0
 }
 
 func cashflowUnreadableDates(rows []cashflowClassified) int {
@@ -97,6 +106,9 @@ func cashflowObservabilityFromRows(d cashflowData, rows []cashflowClassified) mo
 		if r.Result.Category == categoryUncategorized {
 			out.UncategorizedRows++
 		}
+	}
+	if unsourced, _, ok := cashflowRecentBankCredits(d.Today, rows); ok {
+		out.RecentCreditsWithoutSource = unsourced
 	}
 	for _, a := range d.Accounts {
 		out.Accounts = append(out.Accounts, models.CashflowObservabilityAccount{

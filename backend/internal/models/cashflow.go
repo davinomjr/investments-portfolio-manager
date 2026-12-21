@@ -193,6 +193,7 @@ type CashflowObservability struct {
 	UncategorizedRows           int                            `json:"uncategorized_rows"`
 	OrphanOverrides             int                            `json:"orphan_overrides"`
 	OverrideCategoriesNotInSeed int                            `json:"override_categories_not_in_seed"`
+	RecentCreditsWithoutSource  int                            `json:"recent_credits_without_source"`
 	Accounts                    []CashflowObservabilityAccount `json:"accounts"`
 }
 

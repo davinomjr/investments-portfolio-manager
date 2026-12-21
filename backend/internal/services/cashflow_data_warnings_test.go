@@ -91,9 +91,13 @@ func TestCashflowCreditsWithoutSourceCountsOnlyBankCreditsInWindow(t *testing.T)
 	cfdTx(t, svc, "fake-cfd-debit", cfdBankID, cfdRecent, txTypeDebit, "", -40)
 	cfdTx(t, svc, "fake-cfd-salary", cfdBankID, cfdRecent, txTypeCredit, sourceSalary, 50)
 
-	got := cfdFind(cfSumMust(t, svc).Warnings, models.CashflowWarningCreditsWithoutSource)
-	if len(got) != 1 || got[0].Count == nil || *got[0].Count != 1 {
-		t.Fatalf("credits_without_source = %+v, want one warning with count 1", got)
+	// The salary-classed credit means something is being classified, so no warning.
+	summary := cfSumMust(t, svc)
+	if got := cfdFind(summary.Warnings, models.CashflowWarningCreditsWithoutSource); len(got) != 0 {
+		t.Fatalf("credits_without_source = %+v, want none when a recent credit is sourced", got)
+	}
+	if n := summary.Observability.RecentCreditsWithoutSource; n != 1 {
+		t.Fatalf("recent_credits_without_source = %d, want 1", n)
 	}
 }
 
@@ -117,16 +121,23 @@ func TestCashflowAccountNeverCompletedNamesOnlyTypeAndSubtype(t *testing.T) {
 	cfdTx(t, svc, "fake-cfd-never-tx", cfdNeverID, cfdRecent, txTypeDebit, "", -5)
 	cfdTx(t, svc, "fake-cfd-refetch-tx", cfdRefetchID, cfdRecent, txTypeDebit, "", -6)
 
+	// Ordered by account id: the empty account sorts before the one with a transaction.
 	got := cfdFind(cfSumMust(t, svc).Warnings, models.CashflowWarningAccountNeverCompleted)
-	if len(got) != 1 {
-		t.Fatalf("account_never_completed = %+v, want exactly one", got)
+	wantMsgs := []string{
+		"Account CREDIT/ has no completed history yet.",
+		"Account BANK/FAKESUBTYPE has no completed history yet.",
 	}
-	if want := "Account BANK/FAKESUBTYPE has no completed history yet."; got[0].Message != want {
-		t.Errorf("message = %q, want %q", got[0].Message, want)
+	if len(got) != len(wantMsgs) {
+		t.Fatalf("account_never_completed = %+v, want %d warnings", got, len(wantMsgs))
 	}
-	for _, id := range []string{cfdNeverID, cfdRefetchID, cfdEmptyID} {
-		if strings.Contains(got[0].Message, id) {
-			t.Errorf("message names account id %q", id)
+	for i, want := range wantMsgs {
+		if got[i].Message != want {
+			t.Errorf("message[%d] = %q, want %q", i, got[i].Message, want)
+		}
+		for _, id := range []string{cfdNeverID, cfdRefetchID, cfdEmptyID} {
+			if strings.Contains(got[i].Message, id) {
+				t.Errorf("message names account id %q", id)
+			}
 		}
 	}
 }
