@@ -2,7 +2,9 @@ package services
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -21,7 +23,7 @@ const (
 	flowOneTransfer = "tx-flow-one-transfer"
 	flowOneExchange = "tx-flow-one-exchange"
 	flowOneSpend    = "tx-flow-one-spend"
-	flowOneLimit    = 100
+	flowOneLimit    = 500
 )
 
 var flowOneToday = time.Date(2026, time.December, 15, 12, 0, 0, 0, snapshotLocation)
@@ -58,18 +60,27 @@ func flowOneQueue(t *testing.T, svc *Service) flowOneReview {
 	return flowOneReview{total: sum.Review.Total, byReason: sum.Review.ByReason}
 }
 
+// flowOneWant checks every known reason against its own queue listing, and the four together
+// against the total.
 func flowOneWant(t *testing.T, svc *Service, total, bank int) {
 	t.Helper()
 	got := flowOneQueue(t, svc)
 	if got.total != total || got.byReason[reasonBankTransfers] != bank {
 		t.Fatalf("queue total=%d bank_transfers=%d, want total=%d bank_transfers=%d", got.total, got.byReason[reasonBankTransfers], total, bank)
 	}
-	var sumReasons int
-	for _, n := range got.byReason {
-		sumReasons += n
+	var sum int
+	for _, reason := range cashflowKnownReviewReasons {
+		page, err := svc.CashflowReview(context.Background(), reason, 1, flowOneLimit)
+		if err != nil {
+			t.Fatalf("review queue %s: %v", reason, err)
+		}
+		if got.byReason[reason] != page.Total {
+			t.Fatalf("by_reason[%s]=%d, queue listing=%d", reason, got.byReason[reason], page.Total)
+		}
+		sum += got.byReason[reason]
 	}
-	if sumReasons > got.total {
-		t.Fatalf("by_reason sums to %d, above total %d", sumReasons, got.total)
+	if sum != got.total {
+		t.Fatalf("known reasons sum to %d, total is %d", sum, got.total)
 	}
 }
 
@@ -89,7 +100,7 @@ func flowOneWithoutReview(t *testing.T, svc *Service) string {
 	return string(raw)
 }
 
-func flowOneBucket(t *testing.T, svc *Service, id string) cashflowBucket {
+func flowOneResult(t *testing.T, svc *Service, id string) cashflowResult {
 	t.Helper()
 	data, err := svc.loadCashflow(context.Background())
 	if err != nil {
@@ -99,7 +110,23 @@ func flowOneBucket(t *testing.T, svc *Service, id string) cashflowBucket {
 	if !ok {
 		t.Fatalf("transaction %s not in scope", id)
 	}
-	return classifyCashflow(in).Bucket
+	return classifyCashflow(in)
+}
+
+// flowOneSpendingCents sums the cents of every row the classifier puts in spending.
+func flowOneSpendingCents(t *testing.T, svc *Service) int64 {
+	t.Helper()
+	data, err := svc.loadCashflow(context.Background())
+	if err != nil {
+		t.Fatalf("load cashflow: %v", err)
+	}
+	var sum int64
+	for _, c := range data.classifyAll() {
+		if c.Result.Bucket == bucketSpending {
+			sum += c.Result.Cents
+		}
+	}
+	return sum
 }
 
 func flowOnePatch(t *testing.T, svc *Service, id, body string) {
@@ -136,26 +163,34 @@ func TestFlowUnReviewReturnsRowToQueue(t *testing.T) {
 	})
 	t.Run("exchange row resolved to spending leaves the queue and enters spending", func(t *testing.T) {
 		svc, spend := flowOneSetup(t)
-		if got := flowOneBucket(t, svc, flowOneExchange); got == bucketSpending {
-			t.Fatalf("exchange row starts in spending")
+		if got := flowOneResult(t, svc, flowOneExchange).Bucket; got != bucketNotCounted {
+			t.Fatalf("exchange row starts in bucket %q, want %q", got, bucketNotCounted)
 		}
-		before := flowOneWithoutReview(t, svc)
+		spendBefore := flowOneSpendingCents(t, svc)
 		flowOnePatch(t, svc, flowOneExchange, fmt.Sprintf(`{"kind":%q,"category":%q}`, kindSpending, spend))
 		flowOneWant(t, svc, 1, 1)
-		if got := flowOneBucket(t, svc, flowOneExchange); got != bucketSpending {
-			t.Fatalf("resolved exchange bucket=%q, want %q", got, bucketSpending)
+		resolved := flowOneResult(t, svc, flowOneExchange)
+		if resolved.Bucket != bucketSpending {
+			t.Fatalf("resolved exchange bucket=%q, want %q", resolved.Bucket, bucketSpending)
 		}
-		if flowOneWithoutReview(t, svc) == before {
-			t.Fatalf("summary unchanged after moving exchange cents into spending")
+		if resolved.Cents == 0 {
+			t.Fatalf("resolved exchange row has zero cents")
+		}
+		if delta := flowOneSpendingCents(t, svc) - spendBefore; delta != resolved.Cents {
+			t.Fatalf("spending moved by %d cents, want the row's %d", delta, resolved.Cents)
 		}
 	})
 	t.Run("clearing kind and category puts the exchange row back", func(t *testing.T) {
 		svc, spend := flowOneSetup(t)
+		spendBefore := flowOneSpendingCents(t, svc)
 		flowOnePatch(t, svc, flowOneExchange, fmt.Sprintf(`{"kind":%q,"category":%q}`, kindSpending, spend))
 		flowOnePatch(t, svc, flowOneExchange, `{"kind":null,"category":null}`)
 		flowOneWant(t, svc, 2, 1)
-		if got := flowOneBucket(t, svc, flowOneExchange); got == bucketSpending {
-			t.Fatalf("cleared exchange row still in spending")
+		if got := flowOneResult(t, svc, flowOneExchange).Bucket; got != bucketNotCounted {
+			t.Fatalf("cleared exchange row bucket=%q, want %q", got, bucketNotCounted)
+		}
+		if got := flowOneSpendingCents(t, svc); got != spendBefore {
+			t.Fatalf("spending after clear=%d cents, want the pre-resolve %d", got, spendBefore)
 		}
 	})
 }
@@ -163,14 +198,18 @@ func TestFlowUnReviewReturnsRowToQueue(t *testing.T) {
 // Flow 2 uses its own raw payload so the exchange row maps to the exchange class through the sync.
 
 const (
-	flowTwoAccount = "acc-flow-two"
-	flowTwoA       = "tx-flow-two-a"
-	flowTwoB       = "tx-flow-two-b"
-	flowTwoC       = "tx-flow-two-c"
-	flowTwoD       = "tx-flow-two-d"
-	flowTwoE       = "tx-flow-two-e"
-	flowTwoClock   = "2026-12-18T12:00:00Z"
-	flowTwoRawSQL  = `SELECT date, amount, description, status FROM transactions WHERE id = ?`
+	flowTwoAccount      = "acc-flow-two"
+	flowTwoA            = "tx-flow-two-a"
+	flowTwoB            = "tx-flow-two-b"
+	flowTwoC            = "tx-flow-two-c"
+	flowTwoD            = "tx-flow-two-d"
+	flowTwoE            = "tx-flow-two-e"
+	flowTwoF            = "tx-flow-two-f"
+	flowTwoClock        = "2026-12-18T12:00:00Z"
+	flowTwoPostedDate   = "2026-12-15T15:00:00.000Z"
+	flowTwoPendingDate  = "2026-12-16T15:00:00.000Z"
+	flowTwoRawSQL       = `SELECT date, amount, description, status FROM transactions WHERE id = ?`
+	flowTwoClearHistSQL = `UPDATE accounts SET history_complete_at = NULL WHERE id = ?`
 )
 
 func flowTwoRaw(t *testing.T, id, date, description string, amount float64, status, categoryID string) string {
@@ -205,12 +244,15 @@ type flowTwoStep struct {
 func flowTwoRawTuples(t *testing.T, svc *Service) map[string]string {
 	t.Helper()
 	out := map[string]string{}
-	for _, id := range []string{flowTwoA, flowTwoB, flowTwoC, flowTwoD, flowTwoE} {
+	for _, id := range []string{flowTwoA, flowTwoB, flowTwoC, flowTwoD, flowTwoE, flowTwoF} {
 		var date, desc, status string
 		var amount float64
 		err := svc.DB.QueryRowContext(context.Background(), flowTwoRawSQL, id).Scan(&date, &amount, &desc, &status)
-		if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
 			continue
+		}
+		if err != nil {
+			t.Fatalf("scan raw tuple %s: %v", id, err)
 		}
 		out[id] = fmt.Sprintf("%s|%v|%s|%s", date, amount, desc, status)
 	}
@@ -255,12 +297,16 @@ func TestFlowOverridesSurviveSyncSequence(t *testing.T) {
 		body.Store(fmt.Sprintf(`{"results":[%s],"next":null}`, strings.Join(rows, ",")))
 		return svc.syncPluggyAccountTransactions(ctx, srv.Client(), "k", flowTwoAccount, nil, runAt)
 	}
-	seed, err := sync("2026-12-18T12:00:00Z",
-		flowTwoRaw(t, flowTwoA, "2026-12-15T15:00:00.000Z", "alpha", -10, "POSTED", spendID),
-		flowTwoRaw(t, flowTwoB, "2026-12-16T15:00:00.000Z", "bravo", -20, "PENDING", ""),
-		flowTwoRaw(t, flowTwoC, "2026-12-16T16:00:00.000Z", "charlie", -30, "PENDING", ""),
-		flowTwoRaw(t, flowTwoD, "2026-12-16T17:00:00.000Z", "delta", -40, "POSTED", exchangeID),
-		flowTwoRaw(t, flowTwoE, "2026-12-16T18:00:00.000Z", "echo", -50, "POSTED", ""),
+	rowF := func() string {
+		return flowTwoRaw(t, flowTwoF, flowTwoPostedDate, "foxtrot", -60, txStatusPosted, spendID)
+	}
+	seed, err := sync(flowTwoClock,
+		flowTwoRaw(t, flowTwoA, flowTwoPostedDate, "alpha", -10, txStatusPosted, spendID),
+		flowTwoRaw(t, flowTwoB, flowTwoPendingDate, "bravo", -20, txStatusPending, ""),
+		flowTwoRaw(t, flowTwoC, "2026-12-16T16:00:00.000Z", "charlie", -30, txStatusPending, ""),
+		flowTwoRaw(t, flowTwoD, "2026-12-16T17:00:00.000Z", "delta", -40, txStatusPosted, exchangeID),
+		flowTwoRaw(t, flowTwoE, "2026-12-16T18:00:00.000Z", "echo", -50, txStatusPosted, ""),
+		rowF(),
 	)
 	if err != nil {
 		t.Fatalf("seed sync: %v", err)
@@ -280,27 +326,46 @@ func TestFlowOverridesSurviveSyncSequence(t *testing.T) {
 	flowTwoPatch(flowTwoC, fmt.Sprintf(`{"kind":%q}`, kindMove))
 	flowTwoPatch(flowTwoD, fmt.Sprintf(`{"kind":%q,"category":%q}`, kindSpending, spend))
 	flowTwoPatch(flowTwoE, `{"reviewed":true}`)
+	flowTwoPatch(flowTwoF, fmt.Sprintf(`{"kind":%q,"category":%q,"month_offset":-1,"reviewed":true}`, kindSpending, spend))
 
 	baseline := surviveOverrideSnapshot(t, svc)
-	if n := strings.Count(baseline, "\n") + 1; n != 5 {
-		t.Fatalf("override rows=%d, want 5\n%s", n, baseline)
+	if n := strings.Count(baseline, "\n") + 1; n != 6 {
+		t.Fatalf("override rows=%d, want 6\n%s", n, baseline)
 	}
 
 	steps := []flowTwoStep{
 		{
-			name:     "windowed rerun with a changed posted description",
-			rows:     []string{flowTwoRaw(t, flowTwoA, "2026-12-15T15:00:00.000Z", "foxtrot", -11, "POSTED", spendID), flowTwoRaw(t, flowTwoB, "2026-12-16T15:00:00.000Z", "bravo", -20, "PENDING", ""), flowTwoRaw(t, flowTwoC, "2026-12-16T16:00:00.000Z", "charlie", -30, "PENDING", ""), flowTwoRaw(t, flowTwoD, "2026-12-16T17:00:00.000Z", "delta", -40, "POSTED", exchangeID), flowTwoRaw(t, flowTwoE, "2026-12-16T18:00:00.000Z", "echo", -50, "POSTED", "")},
+			name: "windowed rerun with a changed posted description",
+			rows: []string{
+				flowTwoRaw(t, flowTwoA, flowTwoPostedDate, "foxtrot", -11, txStatusPosted, spendID),
+				flowTwoRaw(t, flowTwoB, flowTwoPendingDate, "bravo", -20, txStatusPending, ""),
+				flowTwoRaw(t, flowTwoC, "2026-12-16T16:00:00.000Z", "charlie", -30, txStatusPending, ""),
+				flowTwoRaw(t, flowTwoD, "2026-12-16T17:00:00.000Z", "delta", -40, txStatusPosted, exchangeID),
+				flowTwoRaw(t, flowTwoE, "2026-12-16T18:00:00.000Z", "echo", -50, txStatusPosted, ""),
+				rowF(),
+			},
 			wantFull: false, wantB: true, wantC: true, wantDel: 0,
 		},
 		{
-			name:     "full refetch after history cleared drops one pending row",
-			clear:    true,
-			rows:     []string{flowTwoRaw(t, flowTwoA, "2026-12-15T15:00:00.000Z", "golf", -12, "POSTED", spendID), flowTwoRaw(t, flowTwoB, "2026-12-16T15:00:00.000Z", "bravo", -20, "PENDING", ""), flowTwoRaw(t, flowTwoD, "2026-12-16T17:00:00.000Z", "delta", -40, "POSTED", exchangeID), flowTwoRaw(t, flowTwoE, "2026-12-16T18:00:00.000Z", "echo", -50, "POSTED", "")},
+			name:  "full refetch after history cleared drops one pending row",
+			clear: true,
+			rows: []string{
+				flowTwoRaw(t, flowTwoA, flowTwoPostedDate, "golf", -12, txStatusPosted, spendID),
+				flowTwoRaw(t, flowTwoB, flowTwoPendingDate, "bravo", -20, txStatusPending, ""),
+				flowTwoRaw(t, flowTwoD, "2026-12-16T17:00:00.000Z", "delta", -40, txStatusPosted, exchangeID),
+				flowTwoRaw(t, flowTwoE, "2026-12-16T18:00:00.000Z", "echo", -50, txStatusPosted, ""),
+				rowF(),
+			},
 			wantFull: true, wantB: true, wantC: false, wantDel: 1,
 		},
 		{
-			name:     "windowed run where the last pending row is no longer returned",
-			rows:     []string{flowTwoRaw(t, flowTwoA, "2026-12-15T15:00:00.000Z", "hotel", -13, "POSTED", spendID), flowTwoRaw(t, flowTwoD, "2026-12-16T17:00:00.000Z", "delta", -40, "POSTED", exchangeID), flowTwoRaw(t, flowTwoE, "2026-12-16T18:00:00.000Z", "echo", -50, "POSTED", "")},
+			name: "windowed run where the last pending row is no longer returned",
+			rows: []string{
+				flowTwoRaw(t, flowTwoA, flowTwoPostedDate, "hotel", -13, txStatusPosted, spendID),
+				flowTwoRaw(t, flowTwoD, "2026-12-16T17:00:00.000Z", "delta", -40, txStatusPosted, exchangeID),
+				flowTwoRaw(t, flowTwoE, "2026-12-16T18:00:00.000Z", "echo", -50, txStatusPosted, ""),
+				rowF(),
+			},
 			wantFull: false, wantB: false, wantC: false, wantDel: 1,
 		},
 	}
@@ -308,7 +373,7 @@ func TestFlowOverridesSurviveSyncSequence(t *testing.T) {
 	for i, s := range steps {
 		t.Run(s.name, func(t *testing.T) {
 			if s.clear {
-				if _, err := svc.DB.ExecContext(ctx, `UPDATE accounts SET history_complete_at = NULL WHERE id = ?`, flowTwoAccount); err != nil {
+				if _, err := svc.DB.ExecContext(ctx, flowTwoClearHistSQL, flowTwoAccount); err != nil {
 					t.Fatalf("clear history_complete_at: %v", err)
 				}
 			}
