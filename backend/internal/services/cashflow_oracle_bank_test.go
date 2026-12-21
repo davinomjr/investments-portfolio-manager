@@ -42,7 +42,7 @@ var cashflowOracleBankRows = []cashflowOracleRow{
 	{ID: "B13", Account: "a", Date: "2026-11-17", Type: txTypeDebit, Cents: -70000, CategoryID: "03020000", Source: sourceOwnConnected},
 	{ID: "B14", Account: "a", Date: "2026-11-18", Type: txTypeDebit, Cents: -50000, CategoryID: "05100000", Source: sourceOwnConnected},
 	{ID: "B15", Account: "a", Date: "2026-11-19", Type: txTypeDebit, Cents: -20000, CategoryID: "04000000", Source: sourceOwnConnected},
-	{ID: "B16", Account: "b", Date: "2026-11-19", Type: txTypeCredit, Cents: 20000, CategoryID: "04000000", Source: sourceOwnConnected},
+	{ID: "B16", Account: "b", Date: "2026-11-19", Type: txTypeCredit, Cents: 20000, CategoryID: "05000000", Source: sourceOwnConnected},
 	{ID: "B17", Account: "a", Date: "2026-11-20", Type: txTypeDebit, Cents: -9000, CategoryID: "04000000", Source: sourceOwnElsewhere},
 	{ID: "B18", Account: "a", Date: "2026-11-21", Type: txTypeDebit, Cents: -5500, CategoryID: "05000000", OwnFlag: true},
 	{ID: "B19", Account: "a", Date: "2026-11-22", Type: txTypeCredit, Cents: 3300, CategoryID: "04000000"},
