@@ -35,6 +35,9 @@ func main() {
 	if err := db.Migrate(database); err != nil {
 		log.Fatalf("startup failed: migrate: %v", err)
 	}
+	if _, err := db.ResetHistoryOnSourceChange(database, cfg.Cashflow.SourceComplete(), cfg.Cashflow.SourceFingerprint()); err != nil {
+		log.Fatalf("startup failed: cashflow history reset: %v", err)
+	}
 
 	// Railway stops the previous deployment with SIGTERM once a new one is
 	// live. Exiting cleanly (status 0) keeps that from being reported as a
