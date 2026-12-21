@@ -219,7 +219,20 @@ func (s *Service) loadCashflowInputs(ctx context.Context, placeholders string, a
 func (d cashflowData) classifyAll() []cashflowClassified {
 	out := make([]cashflowClassified, 0, len(d.Inputs))
 	for _, in := range d.Inputs {
-		out = append(out, cashflowClassified{Input: in, Result: classifyCashflow(in)})
+		out = append(out, cashflowClassified{Input: in, Result: classifyCashflow(d.effectiveInput(in))})
 	}
 	return out
+}
+
+// effectiveInput drops an override category that left the seed, so the row falls back to
+// its mapped category. The stored input is kept as loaded: the queue still sees the stored
+// category. A nil seed (hand-built data) means no seed check, so nothing changes.
+func (d cashflowData) effectiveInput(in cashflowInput) cashflowInput {
+	if d.SeedCategories == nil || in.Override == nil || in.Override.Category == "" || d.SeedCategories[in.Override.Category] {
+		return in
+	}
+	o := *in.Override
+	o.Category = ""
+	in.Override = &o
+	return in
 }

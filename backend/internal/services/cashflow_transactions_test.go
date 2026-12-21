@@ -90,14 +90,14 @@ func cashflowTxRawIDs(t *testing.T, svc *Service) []string {
 func cashflowTxOracleRows() []cashflowOracleRow {
 	return []cashflowOracleRow{
 		{ID: "tx-a1", Account: "a", Date: "2026-11-10", Type: "DEBIT", Cents: -5000,
-			Override: &cashflowOracleOverride{Category: "Mercado", Kind: cashflowOracleKind(string(kindSpending))}},
+			Override: &cashflowOracleOverride{Category: "Groceries", Kind: cashflowOracleKind(string(kindSpending))}},
 		{ID: "tx-a2", Account: "a", Date: "2026-11-28", Type: "DEBIT", Cents: -7000,
-			Override: &cashflowOracleOverride{Category: "Mercado", MonthOffset: cashflowOracleOffset(1), Kind: cashflowOracleKind(string(kindSpending))}},
+			Override: &cashflowOracleOverride{Category: "Groceries", MonthOffset: cashflowOracleOffset(1), Kind: cashflowOracleKind(string(kindSpending))}},
 		{ID: "tx-b1", Account: "b", Date: "2026-11-15", Type: "CREDIT", Cents: 20000,
-			Override: &cashflowOracleOverride{Category: "Salario", Kind: cashflowOracleKind(string(kindIncome))}},
+			Override: &cashflowOracleOverride{Category: "Salary", Kind: cashflowOracleKind(string(kindIncome))}},
 		{ID: "tx-b2", Account: "b", Date: "2026-11-20", Type: "DEBIT", Cents: -3000},
 		{ID: "tx-c1", Account: "c", Date: "2026-11-05", Type: "DEBIT", Cents: 4000,
-			Override: &cashflowOracleOverride{Category: "Mercado", Kind: cashflowOracleKind(string(kindSpending))}},
+			Override: &cashflowOracleOverride{Category: "Groceries", Kind: cashflowOracleKind(string(kindSpending))}},
 	}
 }
 
@@ -156,10 +156,10 @@ func TestCashflowTransactionsFilters(t *testing.T) {
 	}{
 		{"month moved by offset", CashflowTransactionFilter{Month: "2026-12"}, []string{"tx-a2"}},
 		{"month without moved rows", CashflowTransactionFilter{Month: "2026-11"}, []string{"tx-b2", "tx-b1", "tx-a1", "tx-c1"}},
-		{"category", CashflowTransactionFilter{Category: "Mercado"}, []string{"tx-a2", "tx-a1", "tx-c1"}},
+		{"category", CashflowTransactionFilter{Category: "Groceries"}, []string{"tx-a2", "tx-a1", "tx-c1"}},
 		{"bucket income", CashflowTransactionFilter{Bucket: string(bucketIncome)}, []string{"tx-b1"}},
 		{"bucket spending", CashflowTransactionFilter{Bucket: string(bucketSpending)}, []string{"tx-a2", "tx-b2", "tx-a1", "tx-c1"}},
-		{"combined month and category", CashflowTransactionFilter{Month: "2026-11", Category: "Mercado"}, []string{"tx-a1", "tx-c1"}},
+		{"combined month and category", CashflowTransactionFilter{Month: "2026-11", Category: "Groceries"}, []string{"tx-a1", "tx-c1"}},
 		{"combined bucket and month", CashflowTransactionFilter{Month: "2026-12", Bucket: string(bucketIncome)}, nil},
 		{"unknown category", CashflowTransactionFilter{Category: "nope"}, nil},
 		{"unknown bucket", CashflowTransactionFilter{Bucket: "bogus"}, nil},
@@ -228,7 +228,7 @@ func TestCashflowTransactionsFieldsAndCents(t *testing.T) {
 	}
 
 	a2 := byID["tx-a2"]
-	if a2.Override == nil || a2.Override.Category != "Mercado" || a2.Override.MonthOffset == nil || *a2.Override.MonthOffset != 1 ||
+	if a2.Override == nil || a2.Override.Category != "Groceries" || a2.Override.MonthOffset == nil || *a2.Override.MonthOffset != 1 ||
 		a2.Override.Kind == nil || *a2.Override.Kind != string(kindSpending) || a2.Override.Reviewed == nil || *a2.Override.Reviewed {
 		t.Fatalf("tx-a2 override not carried: %+v", a2.Override)
 	}

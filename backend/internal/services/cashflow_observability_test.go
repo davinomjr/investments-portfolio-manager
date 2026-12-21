@@ -31,8 +31,10 @@ func TestCashflowObservabilityCounts(t *testing.T) {
 	}
 
 	obs := cfSumMust(t, svc).Observability
-	if obs.UncategorizedRows != 1 {
-		t.Errorf("uncategorized_rows = %d, want 1 (the override row carries its own category)", obs.UncategorizedRows)
+	// The "gone" row's override names a category that left the seed, so it reads as unset
+	// and counts as uncategorized along with the plain row.
+	if obs.UncategorizedRows != 2 {
+		t.Errorf("uncategorized_rows = %d, want 2 (an override category outside the seed reads as unset)", obs.UncategorizedRows)
 	}
 	if obs.OrphanOverrides != 1 {
 		t.Errorf("orphan_overrides = %d, want 1", obs.OrphanOverrides)
