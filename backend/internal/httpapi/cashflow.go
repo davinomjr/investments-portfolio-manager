@@ -1,6 +1,8 @@
 package httpapi
 
 import (
+	"errors"
+	"io"
 	"log"
 	"net/http"
 	"net/url"
@@ -9,6 +11,51 @@ import (
 
 	"investments-portfolio-manager/backend/internal/services"
 )
+
+// The override body is a few short fields, so 4 KiB is generous and keeps a flood out of memory.
+const (
+	cashflowOverrideMaxBodyBytes = 4 << 10
+	cashflowOverrideDetailBody   = "invalid override"
+	cashflowOverrideDetailMiss   = "transaction not found"
+	cashflowOverrideDetailSave   = "could not save override"
+)
+
+// handleCashflowOverride applies a partial update to one transaction's owner override. A
+// malformed body or a patch the rules reject answers 400 with a fixed detail that never echoes
+// the body or the id. A row that is not in scope answers 404; any other failure is logged
+// without its error text and answers 500.
+func (s *Server) handleCashflowOverride(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if id == "" {
+		writeErr(w, cashflowOverrideDetailMiss, http.StatusNotFound)
+		return
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, cashflowOverrideMaxBodyBytes))
+	if err != nil {
+		writeErr(w, cashflowOverrideDetailBody, http.StatusBadRequest)
+		return
+	}
+	patch, err := services.ParseCashflowOverridePatch(body)
+	if err != nil {
+		writeErr(w, cashflowOverrideDetailBody, http.StatusBadRequest)
+		return
+	}
+	item, err := s.Service.PatchCashflowOverride(r.Context(), id, patch)
+	if err == nil {
+		writeJSON(w, item, nil, http.StatusOK)
+		return
+	}
+	if errors.Is(err, services.ErrCashflowTransactionNotFound) {
+		writeErr(w, cashflowOverrideDetailMiss, http.StatusNotFound)
+		return
+	}
+	if detail, ok := services.CashflowOverrideRejection(err); ok {
+		writeErr(w, detail, http.StatusBadRequest)
+		return
+	}
+	log.Printf("cashflow: override save failed")
+	writeErr(w, cashflowOverrideDetailSave, http.StatusInternalServerError)
+}
 
 // Query parameter names and their fixed 400 details. A detail never echoes the value.
 const (
