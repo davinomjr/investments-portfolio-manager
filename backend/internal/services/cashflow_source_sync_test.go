@@ -139,6 +139,13 @@ func srcSyncCases() []srcSyncCase {
 			receiver: srcSyncParty("CPF", testOwnCPF, testSalaryISPB),
 			want:     "own_elsewhere",
 		},
+		{
+			name:     "debit to own cpf at provider ispb is provider_out",
+			txType:   "DEBIT",
+			payer:    srcSyncParty("CPF", testOtherCPF, testUnlistedISPB),
+			receiver: srcSyncParty("CPF", testOwnCPF, testProviderISPB),
+			want:     "provider_out",
+		},
 	}
 }
 
