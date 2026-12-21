@@ -85,6 +85,8 @@ type cashflowRow struct {
 	Amount                                                                        float64
 	AmountAccountCurrency                                                         *float64
 	OwnTransfer                                                                   bool
+	// Nil when Pluggy sends no installment plan for the row.
+	InstallmentNumber, TotalInstallments *int
 }
 
 // cashflowOverride is the owner's edit to one row. An empty Category is unset.
