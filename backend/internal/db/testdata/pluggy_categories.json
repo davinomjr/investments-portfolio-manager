@@ -1,0 +1,522 @@
+[
+ {
+  "id": "01000000",
+  "name": "Income"
+ },
+ {
+  "id": "01010000",
+  "name": "Salary"
+ },
+ {
+  "id": "01020000",
+  "name": "Retirement"
+ },
+ {
+  "id": "01030000",
+  "name": "Entrepreneurial activities"
+ },
+ {
+  "id": "01040000",
+  "name": "Government aid"
+ },
+ {
+  "id": "01050000",
+  "name": "Non-recurring income"
+ },
+ {
+  "id": "02000000",
+  "name": "Loans and financing"
+ },
+ {
+  "id": "02010000",
+  "name": "Late payment and overdraft costs"
+ },
+ {
+  "id": "02020000",
+  "name": "Interests charged"
+ },
+ {
+  "id": "02030000",
+  "name": "Financing"
+ },
+ {
+  "id": "02030001",
+  "name": "Real estate financing"
+ },
+ {
+  "id": "02030002",
+  "name": "Vehicle financing"
+ },
+ {
+  "id": "02030003",
+  "name": "Student loan"
+ },
+ {
+  "id": "02040000",
+  "name": "Loans"
+ },
+ {
+  "id": "03000000",
+  "name": "Investments"
+ },
+ {
+  "id": "03010000",
+  "name": "Automatic investment"
+ },
+ {
+  "id": "03020000",
+  "name": "Fixed income"
+ },
+ {
+  "id": "03030000",
+  "name": "Mutual funds"
+ },
+ {
+  "id": "03040000",
+  "name": "Variable income"
+ },
+ {
+  "id": "03050000",
+  "name": "Margin"
+ },
+ {
+  "id": "03060000",
+  "name": "Proceeds interests and dividends"
+ },
+ {
+  "id": "03070000",
+  "name": "Pension"
+ },
+ {
+  "id": "04000000",
+  "name": "Same person transfer"
+ },
+ {
+  "id": "04010000",
+  "name": "Same person transfer - CASH"
+ },
+ {
+  "id": "04020000",
+  "name": "Same person transfer - PIX"
+ },
+ {
+  "id": "04030000",
+  "name": "Same person transfer - TED"
+ },
+ {
+  "id": "05000000",
+  "name": "Transfers"
+ },
+ {
+  "id": "05010000",
+  "name": "Transfer - Bank Slip"
+ },
+ {
+  "id": "05020000",
+  "name": "Transfer - Cash"
+ },
+ {
+  "id": "05030000",
+  "name": "Transfer - Check"
+ },
+ {
+  "id": "05040000",
+  "name": "Transfer - DOC"
+ },
+ {
+  "id": "05050000",
+  "name": "Transfer - Foreign Exchange"
+ },
+ {
+  "id": "05060000",
+  "name": "Transfer - Internal"
+ },
+ {
+  "id": "05070000",
+  "name": "Transfer - PIX"
+ },
+ {
+  "id": "05080000",
+  "name": "Transfer - TED"
+ },
+ {
+  "id": "05090000",
+  "name": "Third party transfers"
+ },
+ {
+  "id": "05090001",
+  "name": "Third party transfer - Bank Slip"
+ },
+ {
+  "id": "05090002",
+  "name": "Third party transfer - Debit Card"
+ },
+ {
+  "id": "05090003",
+  "name": "Third party transfer - DOC"
+ },
+ {
+  "id": "05090004",
+  "name": "Third party transfer - PIX"
+ },
+ {
+  "id": "05090005",
+  "name": "Third party transfer - TED"
+ },
+ {
+  "id": "05100000",
+  "name": "Credit card payment"
+ },
+ {
+  "id": "06000000",
+  "name": "Legal obligations"
+ },
+ {
+  "id": "06010000",
+  "name": "Blocked balances"
+ },
+ {
+  "id": "06020000",
+  "name": "Alimony"
+ },
+ {
+  "id": "07000000",
+  "name": "Services"
+ },
+ {
+  "id": "07010000",
+  "name": "Telecommunications"
+ },
+ {
+  "id": "07010001",
+  "name": "Internet"
+ },
+ {
+  "id": "07010002",
+  "name": "Mobile"
+ },
+ {
+  "id": "07010003",
+  "name": "TV"
+ },
+ {
+  "id": "07020000",
+  "name": "Education"
+ },
+ {
+  "id": "07020001",
+  "name": "Online Courses"
+ },
+ {
+  "id": "07020002",
+  "name": "University"
+ },
+ {
+  "id": "07020003",
+  "name": "School"
+ },
+ {
+  "id": "07020004",
+  "name": "Kindergarten"
+ },
+ {
+  "id": "07030000",
+  "name": "Wellness and fitness"
+ },
+ {
+  "id": "07030001",
+  "name": "Gyms and fitness centers"
+ },
+ {
+  "id": "07030002",
+  "name": "Sports practice"
+ },
+ {
+  "id": "07030003",
+  "name": "Wellness"
+ },
+ {
+  "id": "07040000",
+  "name": "Tickets"
+ },
+ {
+  "id": "07040001",
+  "name": "Stadiums and arenas"
+ },
+ {
+  "id": "07040002",
+  "name": "Landmarks and museums"
+ },
+ {
+  "id": "07040003",
+  "name": "Cinema, theater and concerts"
+ },
+ {
+  "id": "08000000",
+  "name": "Shopping"
+ },
+ {
+  "id": "08010000",
+  "name": "Online shopping"
+ },
+ {
+  "id": "08020000",
+  "name": "Electronics"
+ },
+ {
+  "id": "08030000",
+  "name": "Pet supplies and vet"
+ },
+ {
+  "id": "08040000",
+  "name": "Clothing"
+ },
+ {
+  "id": "08050000",
+  "name": "Kids and toys"
+ },
+ {
+  "id": "08060000",
+  "name": "Bookstore"
+ },
+ {
+  "id": "08070000",
+  "name": "Sports goods"
+ },
+ {
+  "id": "08080000",
+  "name": "Office supplies"
+ },
+ {
+  "id": "08090000",
+  "name": "Cashback"
+ },
+ {
+  "id": "09000000",
+  "name": "Digital services"
+ },
+ {
+  "id": "09010000",
+  "name": "Gaming"
+ },
+ {
+  "id": "09020000",
+  "name": "Video streaming"
+ },
+ {
+  "id": "09030000",
+  "name": "Music streaming"
+ },
+ {
+  "id": "10000000",
+  "name": "Groceries"
+ },
+ {
+  "id": "11000000",
+  "name": "Food and drinks"
+ },
+ {
+  "id": "11010000",
+  "name": "Eating out"
+ },
+ {
+  "id": "11020000",
+  "name": "Food delivery"
+ },
+ {
+  "id": "12000000",
+  "name": "Travel"
+ },
+ {
+  "id": "12010000",
+  "name": "Airport and airlines"
+ },
+ {
+  "id": "12020000",
+  "name": "Accomodation"
+ },
+ {
+  "id": "12030000",
+  "name": "Mileage programs"
+ },
+ {
+  "id": "12040000",
+  "name": "Bus tickets"
+ },
+ {
+  "id": "13000000",
+  "name": "Donations"
+ },
+ {
+  "id": "14000000",
+  "name": "Gambling"
+ },
+ {
+  "id": "14010000",
+  "name": "Lottery"
+ },
+ {
+  "id": "14020000",
+  "name": "Online bet"
+ },
+ {
+  "id": "15000000",
+  "name": "Taxes"
+ },
+ {
+  "id": "15010000",
+  "name": "Income taxes"
+ },
+ {
+  "id": "15020000",
+  "name": "Taxes on investments"
+ },
+ {
+  "id": "15030000",
+  "name": "Tax on financial operations"
+ },
+ {
+  "id": "16000000",
+  "name": "Bank fees"
+ },
+ {
+  "id": "16010000",
+  "name": "Account fees"
+ },
+ {
+  "id": "16020000",
+  "name": "Wire transfer fees and ATM fees"
+ },
+ {
+  "id": "16030000",
+  "name": "Credit card fees"
+ },
+ {
+  "id": "17000000",
+  "name": "Housing"
+ },
+ {
+  "id": "17010000",
+  "name": "Rent"
+ },
+ {
+  "id": "17020000",
+  "name": "Utilities"
+ },
+ {
+  "id": "17020001",
+  "name": "Water"
+ },
+ {
+  "id": "17020002",
+  "name": "Electricity"
+ },
+ {
+  "id": "17020003",
+  "name": "Gas"
+ },
+ {
+  "id": "17030000",
+  "name": "Houseware"
+ },
+ {
+  "id": "17040000",
+  "name": "Urban land and building tax"
+ },
+ {
+  "id": "18000000",
+  "name": "Healthcare"
+ },
+ {
+  "id": "18010000",
+  "name": "Dentist"
+ },
+ {
+  "id": "18020000",
+  "name": "Pharmacy"
+ },
+ {
+  "id": "18030000",
+  "name": "Optometry"
+ },
+ {
+  "id": "18040000",
+  "name": "Hospital clinics and labs"
+ },
+ {
+  "id": "19000000",
+  "name": "Transportation"
+ },
+ {
+  "id": "19010000",
+  "name": "Taxi and ride-hailing"
+ },
+ {
+  "id": "19020000",
+  "name": "Public transportation"
+ },
+ {
+  "id": "19030000",
+  "name": "Car rental"
+ },
+ {
+  "id": "19040000",
+  "name": "Bicycle"
+ },
+ {
+  "id": "19050000",
+  "name": "Automotive"
+ },
+ {
+  "id": "19050001",
+  "name": "Gas stations"
+ },
+ {
+  "id": "19050002",
+  "name": "Parking"
+ },
+ {
+  "id": "19050003",
+  "name": "Tolls and in vehicle payment"
+ },
+ {
+  "id": "19050004",
+  "name": "Vehicle ownership taxes and fees"
+ },
+ {
+  "id": "19050005",
+  "name": "Vehicle maintenance"
+ },
+ {
+  "id": "19050006",
+  "name": "Traffic tickets"
+ },
+ {
+  "id": "20000000",
+  "name": "Insurance"
+ },
+ {
+  "id": "200100000",
+  "name": "Life insurance"
+ },
+ {
+  "id": "200200000",
+  "name": "Home insurance"
+ },
+ {
+  "id": "200300000",
+  "name": "Health insurance"
+ },
+ {
+  "id": "200400000",
+  "name": "Vehicle insurance"
+ },
+ {
+  "id": "21000000",
+  "name": "Leisure"
+ },
+ {
+  "id": "99999999",
+  "name": "Other"
+ }
+]
