@@ -14,7 +14,6 @@ const (
 	cashflowBillClosed = "closed"
 )
 
-// The IN list is filled in with placeholders at query time, as in the other cashflow loaders.
 const cashflowBillsSQL = `SELECT b.id, b.account_id, a.name, b.due_date, b.closing_date, b.total_amount
 	FROM credit_card_bills b
 	JOIN accounts a ON a.id = b.account_id
@@ -60,16 +59,19 @@ type cashflowBillRecord struct {
 	TotalCents                                *int64
 }
 
+// cashflowBillKey ties a row to a bill of its own account, so a same-id row elsewhere does not count.
+type cashflowBillKey struct{ BillID, AccountID string }
+
 // cashflowBillMatches compares each closed bill's statement total with the rows tagged to it.
-// Card payments are excluded because they settle the bill rather than make up its total.
+// Totals are compared as BRL: bills in another currency are not expected, so rows count at Result.Cents.
 // The classifier signs card rows as cash effect, so the expected total is the negated sum.
 func cashflowBillMatches(bills []cashflowBillRecord, rows []cashflowClassified, today string) []models.CashflowBill {
-	expected := map[string]int64{}
+	expected := map[cashflowBillKey]int64{}
 	for _, c := range rows {
-		if c.Input.Row.BillID == "" || (c.Result.Bucket == bucketMove && c.Result.Sub == subCardPayment) {
+		if c.Input.Row.BillID == "" || cashflowIsCardPayment(c.Input) {
 			continue
 		}
-		expected[c.Input.Row.BillID] -= c.Result.Cents
+		expected[cashflowBillKey{c.Input.Row.BillID, c.Input.Row.AccountID}] -= c.Result.Cents
 	}
 
 	out := make([]models.CashflowBill, 0, len(bills))
@@ -82,7 +84,7 @@ func cashflowBillMatches(bills []cashflowBillRecord, rows []cashflowClassified, 
 		if b.ClosingDate != "" && b.ClosingDate <= today {
 			item.Status = cashflowBillClosed
 			if b.TotalCents != nil {
-				diff := *b.TotalCents - expected[b.ID]
+				diff := *b.TotalCents - expected[cashflowBillKey{b.ID, b.AccountID}]
 				matches := diff == 0
 				item.Matches = &matches
 				item.DiffCents = &diff
@@ -98,4 +100,14 @@ func cashflowBillMatches(bills []cashflowBillRecord, rows []cashflowClassified, 
 		return out[i].BillID < out[j].BillID
 	})
 	return out
+}
+
+// cashflowIsCardPayment reads the stored row, not its classification: an owner override or a
+// pending status can move a payment out of the card-payment bucket, and it still settles the bill.
+func cashflowIsCardPayment(in cashflowInput) bool {
+	if in.AccountType != accountTypeCredit || in.Row.Type != txTypeCredit {
+		return false
+	}
+	class := in.Classes[in.Row.PluggyCategoryID].Class
+	return class == classCardPayment || class == classCashTransfer
 }

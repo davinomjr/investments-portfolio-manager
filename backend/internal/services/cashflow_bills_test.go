@@ -11,18 +11,26 @@ import (
 // Fake data only. Descriptions come from testfixture.Description.
 
 const (
-	cashflowBillFixtureBillID   = "fake-bill-1"
-	cashflowBillFixtureCardID   = "fake-acc-card"
-	cashflowBillFixtureBankID   = "fake-acc-bank"
-	cashflowBillFixtureCard     = "fake-card"
-	cashflowBillFixtureDueDate  = "2027-01-10"
-	cashflowBillFixtureClosing  = "2026-12-20"
-	cashflowBillFixtureToday    = "2026-12-21"
-	cashflowBillFixturePayCatID = "fake-cat-card-pay"
+	cashflowBillFixtureBillID    = "fake-bill-1"
+	cashflowBillFixtureCardID    = "fake-acc-card"
+	cashflowBillFixtureBankID    = "fake-acc-bank"
+	cashflowBillFixtureCard      = "fake-card"
+	cashflowBillFixtureDueDate   = "2027-01-10"
+	cashflowBillFixtureClosing   = "2026-12-20"
+	cashflowBillFixtureToday     = "2026-12-21"
+	cashflowBillFixturePayCatID  = "fake-cat-card-pay"
+	cashflowBillFixtureXferCatID = "fake-cat-cash-xfer"
+	cashflowBillFixtureCardLabel = "Fake Card"
+	cashflowBillFixtureSubtype   = "CREDIT_CARD"
 )
 
 var cashflowBillFixtureClasses = map[string]cashflowClassEntry{
-	cashflowBillFixturePayCatID: {Class: classCardPayment},
+	cashflowBillFixturePayCatID:  {Class: classCardPayment},
+	cashflowBillFixtureXferCatID: {Class: classCashTransfer},
+}
+
+func cashflowBillFixtureCardRowWithOverride(row cashflowRow, override cashflowOverride) cashflowClassified {
+	return cashflowBillFixtureClassify(cashflowInput{Row: row, AccountType: accountTypeCredit, Classes: cashflowBillFixtureClasses, Today: cashflowBillFixtureToday, Override: &override})
 }
 
 func cashflowBillFixtureInt(v int64) *int64 { return &v }
@@ -41,7 +49,7 @@ func cashflowBillFixtureRecord(closing string, total *int64) cashflowBillRecord 
 func cashflowBillFixtureRow(id string, amount float64, typ string) cashflowRow {
 	return cashflowRow{
 		ID: id, AccountID: cashflowBillFixtureCardID, Date: "2026-12-10",
-		Description: testfixture.Description(id), Amount: amount, Type: typ, Status: "POSTED",
+		Description: testfixture.Description(id), Amount: amount, Type: typ, Status: txStatusPosted,
 		BillID: cashflowBillFixtureBillID,
 	}
 }
@@ -80,6 +88,18 @@ func TestCashflowBillMatchesCompareClosedTotals(t *testing.T) {
 	unknown := cashflowBillFixtureRow("fake-tx-unknown", -5, txTypeDebit)
 	unknown.AccountID = cashflowBillFixtureBankID
 	unknown.BillID = "fake-bill-other"
+	otherAccount := cashflowBillFixtureRow("fake-tx-other-account", -5, txTypeDebit)
+	otherAccount.AccountID = cashflowBillFixtureBankID
+
+	kindMoveValue := kindMove
+	kindOverridePayment := cashflowBillFixtureRow("fake-tx-kind-payment", 500, txTypeCredit)
+	kindOverridePayment.PluggyCategoryID = cashflowBillFixturePayCatID
+	pendingPayment := cashflowBillFixtureRow("fake-tx-pending-payment", 300, txTypeCredit)
+	pendingPayment.PluggyCategoryID = cashflowBillFixturePayCatID
+	pendingPayment.Status = txStatusPending
+	pendingPayment.Date = "2026-12-30"
+	transferPayment := cashflowBillFixtureRow("fake-tx-transfer-payment", 200, txTypeCredit)
+	transferPayment.PluggyCategoryID = cashflowBillFixtureXferCatID
 
 	tests := []struct {
 		name  string
@@ -124,10 +144,39 @@ func TestCashflowBillMatchesCompareClosedTotals(t *testing.T) {
 		},
 		{
 			name:  "row with an unknown bill id is ignored",
-			bills: []cashflowBillRecord{cashflowBillFixtureRecord(cashflowBillFixtureClosing, cashflowBillFixtureInt(0))},
-			rows:  []cashflowClassified{cashflowBillFixtureBankRow(unknown)},
+			bills: []cashflowBillRecord{cashflowBillFixtureRecord(cashflowBillFixtureClosing, cashflowBillFixtureInt(7900))},
+			rows:  []cashflowClassified{cashflowBillFixtureBuy(), cashflowBillFixtureBankRow(unknown)},
 			want: []models.CashflowBill{cashflowBillFixtureWant(cashflowBillFixtureClosing, cashflowBillClosed,
-				cashflowBillFixtureInt(0), cashflowBillFixtureBool(true), cashflowBillFixtureInt(0))},
+				cashflowBillFixtureInt(7900), cashflowBillFixtureBool(true), cashflowBillFixtureInt(0))},
+		},
+		{
+			name:  "bank row with the bill id in another account is not counted",
+			bills: []cashflowBillRecord{cashflowBillFixtureRecord(cashflowBillFixtureClosing, cashflowBillFixtureInt(7900))},
+			rows:  []cashflowClassified{cashflowBillFixtureBuy(), cashflowBillFixtureBankRow(otherAccount)},
+			want: []models.CashflowBill{cashflowBillFixtureWant(cashflowBillFixtureClosing, cashflowBillClosed,
+				cashflowBillFixtureInt(7900), cashflowBillFixtureBool(true), cashflowBillFixtureInt(0))},
+		},
+		{
+			name:  "card payment with a kind override is not counted",
+			bills: []cashflowBillRecord{cashflowBillFixtureRecord(cashflowBillFixtureClosing, cashflowBillFixtureInt(7900))},
+			rows: []cashflowClassified{cashflowBillFixtureBuy(),
+				cashflowBillFixtureCardRowWithOverride(kindOverridePayment, cashflowOverride{Kind: &kindMoveValue})},
+			want: []models.CashflowBill{cashflowBillFixtureWant(cashflowBillFixtureClosing, cashflowBillClosed,
+				cashflowBillFixtureInt(7900), cashflowBillFixtureBool(true), cashflowBillFixtureInt(0))},
+		},
+		{
+			name:  "future pending card payment with the bill id is not counted",
+			bills: []cashflowBillRecord{cashflowBillFixtureRecord(cashflowBillFixtureClosing, cashflowBillFixtureInt(7900))},
+			rows:  []cashflowClassified{cashflowBillFixtureBuy(), cashflowBillFixtureCardRow(pendingPayment)},
+			want: []models.CashflowBill{cashflowBillFixtureWant(cashflowBillFixtureClosing, cashflowBillClosed,
+				cashflowBillFixtureInt(7900), cashflowBillFixtureBool(true), cashflowBillFixtureInt(0))},
+		},
+		{
+			name:  "cash_transfer class payment is not counted",
+			bills: []cashflowBillRecord{cashflowBillFixtureRecord(cashflowBillFixtureClosing, cashflowBillFixtureInt(7900))},
+			rows:  []cashflowClassified{cashflowBillFixtureBuy(), cashflowBillFixtureCardRow(transferPayment)},
+			want: []models.CashflowBill{cashflowBillFixtureWant(cashflowBillFixtureClosing, cashflowBillClosed,
+				cashflowBillFixtureInt(7900), cashflowBillFixtureBool(true), cashflowBillFixtureInt(0))},
 		},
 		{
 			name:  "closing date equal to today is closed",

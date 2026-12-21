@@ -3,6 +3,7 @@ package httpapi
 import (
 	"encoding/json"
 	"testing"
+	"time"
 
 	"investments-portfolio-manager/backend/internal/models"
 )
@@ -10,12 +11,17 @@ import (
 // Fake data only.
 
 const (
-	cashflowBillsHTTPCard    = "acc-cf-bills-card"
-	cashflowBillsHTTPBillID  = "fake-bill-cf-http"
-	cashflowBillsHTTPAccSQL  = `INSERT INTO accounts(id, item_id, type, subtype, name, synced_at) VALUES(?, ?, 'CREDIT', 'CREDIT_CARD', 'Fake Card', '2026-12-01T00:00:00Z')`
-	cashflowBillsHTTPBillSQL = `INSERT INTO credit_card_bills(id, account_id, due_date, closing_date, total_amount, synced_at) VALUES(?, ?, '2027-01-10', '2026-12-20', NULL, '2026-12-01T00:00:00Z')`
-	cashflowBillsHTTPEmpty   = `[]`
-	cashflowBillsHTTPClosed  = "closed"
+	cashflowBillsHTTPCard       = "acc-cf-bills-card"
+	cashflowBillsHTTPBillID     = "fake-bill-cf-http"
+	cashflowBillsHTTPCardName   = "Fake Card"
+	cashflowBillsHTTPCreditType = "CREDIT"
+	cashflowBillsHTTPSubtype    = "CREDIT_CARD"
+	cashflowBillsHTTPDue        = "2027-01-10"
+	cashflowBillsHTTPClosedAt   = -30
+	cashflowBillsHTTPEmpty      = `[]`
+	cashflowBillsHTTPClosed     = "closed"
+	cashflowBillsHTTPAccSQL     = `INSERT INTO accounts(id, item_id, type, subtype, name, synced_at) VALUES(?, ?, ?, ?, ?, '2026-12-01T00:00:00Z')`
+	cashflowBillsHTTPBillSQL    = `INSERT INTO credit_card_bills(id, account_id, due_date, closing_date, total_amount, synced_at) VALUES(?, ?, ?, ?, NULL, '2026-12-01T00:00:00Z')`
 )
 
 func TestCashflowSummaryBillsIsEmptyArrayWhenNone(t *testing.T) {
@@ -36,10 +42,12 @@ func TestCashflowSummaryBillsIsEmptyArrayWhenNone(t *testing.T) {
 func TestCashflowSummaryBillsListsInScopeBill(t *testing.T) {
 	database := newTestDB(t)
 	seedCashflowFixture(t, database)
-	if _, err := database.Exec(cashflowBillsHTTPAccSQL, cashflowBillsHTTPCard, cashflowHTTPItem); err != nil {
+	closing := time.Now().In(cashflowHTTPBRT).AddDate(0, 0, cashflowBillsHTTPClosedAt).Format(cashflowHTTPDateLayout)
+	if _, err := database.Exec(cashflowBillsHTTPAccSQL, cashflowBillsHTTPCard, cashflowHTTPItem,
+		cashflowBillsHTTPCreditType, cashflowBillsHTTPSubtype, cashflowBillsHTTPCardName); err != nil {
 		t.Fatalf("seed card account: %v", err)
 	}
-	if _, err := database.Exec(cashflowBillsHTTPBillSQL, cashflowBillsHTTPBillID, cashflowBillsHTTPCard); err != nil {
+	if _, err := database.Exec(cashflowBillsHTTPBillSQL, cashflowBillsHTTPBillID, cashflowBillsHTTPCard, cashflowBillsHTTPDue, closing); err != nil {
 		t.Fatalf("seed bill: %v", err)
 	}
 
@@ -49,8 +57,8 @@ func TestCashflowSummaryBillsListsInScopeBill(t *testing.T) {
 		t.Fatalf("len(bills) = %d, want 1", len(summary.Bills))
 	}
 	want := models.CashflowBill{
-		BillID: cashflowBillsHTTPBillID, AccountID: cashflowBillsHTTPCard, Card: "Fake Card",
-		DueDate: "2027-01-10", ClosingDate: "2026-12-20", Status: cashflowBillsHTTPClosed,
+		BillID: cashflowBillsHTTPBillID, AccountID: cashflowBillsHTTPCard, Card: cashflowBillsHTTPCardName,
+		DueDate: cashflowBillsHTTPDue, ClosingDate: closing, Status: cashflowBillsHTTPClosed,
 	}
 	got := summary.Bills[0]
 	if got.BillID != want.BillID || got.AccountID != want.AccountID || got.Card != want.Card ||

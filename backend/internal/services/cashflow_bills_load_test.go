@@ -10,15 +10,15 @@ const cashflowBillsLoadBillID = "fake-bill-1"
 
 func TestLoadCashflowReturnsBillID(t *testing.T) {
 	svc := cashflowLoadService(t, []string{cashflowLoadItem}, nil)
-	cashflowLoadAccount(t, svc, cashflowLoadCardID, cashflowLoadItem, "CREDIT", "CREDIT_CARD", nil, nil)
+	cashflowLoadAccount(t, svc, cashflowLoadCardID, cashflowLoadItem, accountTypeCredit, cashflowBillFixtureSubtype, nil, nil)
 	cashflowLoadTx(t, svc, testfixture.Row{
 		ID: "fake-tx-in-bill", AccountID: cashflowLoadCardID, Date: "2026-12-10",
-		Description: testfixture.Description("in bill"), Amount: 10, Type: "DEBIT", Status: "POSTED",
+		Description: testfixture.Description("in bill"), Amount: 10, Type: txTypeDebit, Status: txStatusPosted,
 		BillID: cashflowBillsLoadBillID,
 	}, "")
 	cashflowLoadTx(t, svc, testfixture.Row{
 		ID: "fake-tx-no-bill", AccountID: cashflowLoadCardID, Date: "2026-12-11",
-		Description: testfixture.Description("no bill"), Amount: 20, Type: "DEBIT", Status: "POSTED",
+		Description: testfixture.Description("no bill"), Amount: 20, Type: txTypeDebit, Status: txStatusPosted,
 	}, "")
 
 	data := cashflowLoadMust(t, svc)

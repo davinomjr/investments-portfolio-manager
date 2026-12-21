@@ -14,7 +14,6 @@ import (
 const (
 	cfBillsCardID      = "fake-acc-bills-card"
 	cfBillsOtherCardID = "fake-acc-bills-other"
-	cfBillsCardName    = "Fake Card"
 	cfBillsClosedID    = "fake-bill-closed"
 	cfBillsOpenID      = "fake-bill-open"
 	cfBillsNullID      = "fake-bill-null"
@@ -25,7 +24,7 @@ const (
 
 func cfBillsSeedAccount(t *testing.T, svc *Service, id, item, name string) {
 	t.Helper()
-	if _, err := svc.DB.ExecContext(context.Background(), cfBillsAccountSQL, id, item, accountTypeCredit, "CREDIT_CARD", name); err != nil {
+	if _, err := svc.DB.ExecContext(context.Background(), cfBillsAccountSQL, id, item, accountTypeCredit, cashflowBillFixtureSubtype, name); err != nil {
 		t.Fatalf("seed account %s: %v", id, err)
 	}
 }
@@ -49,7 +48,7 @@ func cfBillsCardPurchase(t *testing.T, svc *Service, id, bill string, amount flo
 func cfBillsFixture(t *testing.T) *Service {
 	t.Helper()
 	svc := cfSumService(t)
-	cfBillsSeedAccount(t, svc, cfBillsCardID, cashflowLoadItem, cfBillsCardName)
+	cfBillsSeedAccount(t, svc, cfBillsCardID, cashflowLoadItem, cashflowBillFixtureCardLabel)
 	cfBillsSeedAccount(t, svc, cfBillsOtherCardID, cashflowLoadOtherItem, "Other Card")
 	// total_amount is stored in reais, so 79.0 is 7900 centavos.
 	cfBillsSeedBill(t, svc, cfBillsClosedID, cfBillsCardID, "2027-01-10", "2026-12-20", 79.0)
@@ -79,7 +78,7 @@ func TestCashflowSummaryBillsFields(t *testing.T) {
 	yes := true
 	total12 := int64(1200)
 	wantClosed := models.CashflowBill{
-		BillID: cfBillsClosedID, AccountID: cfBillsCardID, Card: cfBillsCardName,
+		BillID: cfBillsClosedID, AccountID: cfBillsCardID, Card: cashflowBillFixtureCardLabel,
 		DueDate: "2027-01-10", ClosingDate: "2026-12-20", Status: cashflowBillClosed,
 		TotalCents: &total79, Matches: &yes, DiffCents: &zero,
 	}
