@@ -21,6 +21,9 @@ const (
 	cashflowTxDetailBucket   = "invalid bucket"
 	cashflowTxDetailPage     = "invalid page"
 	cashflowTxDetailPageSize = "invalid page_size"
+
+	cashflowReviewParamReason  = "reason"
+	cashflowReviewDetailReason = "invalid reason"
 )
 
 // handleCashflowSummary returns the cash flow summary for the configured items. Money is
@@ -79,20 +82,58 @@ func parseCashflowTransactionFilter(q url.Values) (services.CashflowTransactionF
 		}
 		f.Bucket = q.Get(cashflowTxParamBucket)
 	}
-	f.Page = 1
+	page, size, bad := parseCashflowPaging(q)
+	if bad != "" {
+		return f, bad
+	}
+	f.Page, f.PageSize = page, size
+	return f, ""
+}
+
+// parseCashflowPaging reads page and page_size. An absent parameter keeps its default (page 1,
+// size 0 for the service default); a present but invalid one returns its fixed detail.
+// Shared by the row-level endpoints.
+func parseCashflowPaging(q url.Values) (page, size int, bad string) {
+	page = 1
 	if q.Has(cashflowTxParamPage) {
 		n, ok := parseUnsigned(q.Get(cashflowTxParamPage))
 		if !ok || n < 1 {
-			return f, cashflowTxDetailPage
+			return 0, 0, cashflowTxDetailPage
 		}
-		f.Page = n
+		page = n
 	}
 	if q.Has(cashflowTxParamPageSize) {
 		n, ok := parseUnsigned(q.Get(cashflowTxParamPageSize))
 		if !ok || n < 1 {
-			return f, cashflowTxDetailPageSize
+			return 0, 0, cashflowTxDetailPageSize
 		}
-		f.PageSize = n
+		size = n
 	}
-	return f, ""
+	return page, size, ""
+}
+
+// handleCashflowReview returns one page of the To Review queue. An absent reason is the whole
+// queue; a present reason must name a known one, so an empty or unknown value is a 400.
+func (s *Server) handleCashflowReview(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	reason := ""
+	if q.Has(cashflowReviewParamReason) {
+		reason = q.Get(cashflowReviewParamReason)
+		if !services.ValidCashflowReason(reason) {
+			writeErr(w, cashflowReviewDetailReason, http.StatusBadRequest)
+			return
+		}
+	}
+	page, size, bad := parseCashflowPaging(q)
+	if bad != "" {
+		writeErr(w, bad, http.StatusBadRequest)
+		return
+	}
+	res, err := s.Service.CashflowReview(r.Context(), reason, page, size)
+	if err != nil {
+		log.Printf("cashflow: review failed")
+		writeErr(w, "could not load cash flow review", http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, res, nil, http.StatusOK)
 }
