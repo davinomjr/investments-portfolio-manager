@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	"investments-portfolio-manager/backend/internal/testfixture"
@@ -11,7 +12,7 @@ import (
 // Stored amounts are as Pluggy sends them on a card: purchases positive, payments and refunds negative.
 
 const (
-	cashflowOracleCardCount    = 24
+	cashflowOracleCardCount    = 26
 	cashflowOracleBillID       = "oracle-bill-1"
 	cashflowOracleBillAccount  = "oracle-card-c"
 	cashflowOracleBillDue      = "2026-12-05"
@@ -23,11 +24,25 @@ const (
 	cashflowOracleInstallTotal = 3
 	cashflowOracleBRLForeignA  = 110.00
 	cashflowOracleBRLForeignB  = -55.00
+	cashflowOracleTodayDay     = "2026-12-15"
+	cashflowOracleMonthOct     = "2026-10"
+	cashflowOracleUnseededCat  = "99999990"
+	cashflowOracleUnmapped     = "unmapped"
 	cashflowOracleCardBillSQL  = `INSERT INTO credit_card_bills(id, account_id, due_date, closing_date, total_amount, currency, synced_at) VALUES(?, ?, ?, ?, ?, 'BRL', ?)`
 	cashflowOracleBillIDSQL    = `UPDATE transactions SET bill_id = ? WHERE id = ?`
 	cashflowOracleBRLAmountSQL = `UPDATE transactions SET amount_account_currency = ? WHERE id = ?`
 	cashflowOracleInstallSQL   = `UPDATE transactions SET installment_number = ?, total_installments = ? WHERE id = ?`
 )
+
+// cashflowOracleCardBillRows are the card rows that carry cashflowOracleBillID.
+var cashflowOracleCardBillRows = []string{"C01", "C02", "C03", "C04", "C18", "C19"}
+
+// cashflowOracleCardForeignStored is the stored BRL amount of each foreign row, in cents.
+// Result.Cents must never equal these values.
+var cashflowOracleCardForeignStored = map[string]int64{"C18": 2000, "C19": -1000}
+
+// cashflowOracleSourceValues lists every source class value, including the empty one.
+var cashflowOracleSourceValues = []string{"", sourceSalary, sourceRSU, sourceOtherIncome, sourceProviderOut, sourceOwnConnected, sourceOwnElsewhere}
 
 // cashflowOracleCardRows lists the card transactions. Cents is the stored amount on the card account.
 var cashflowOracleCardRows = []cashflowOracleRow{
@@ -58,6 +73,8 @@ var cashflowOracleCardRows = []cashflowOracleRow{
 	{ID: "C23", Account: "c", Date: "2026-11-22", Type: txTypeDebit, Cents: 4000, CategoryID: "10000000",
 		Override: &cashflowOracleOverride{Kind: cashflowOracleKind(kindMove)}},
 	{ID: "C24", Account: "c", Date: "2026-11-23", Type: txTypeDebit, Cents: 2200, CategoryID: "10000000", Source: sourceOwnConnected, OwnFlag: true},
+	{ID: "C25", Account: "c", Date: "2026-10-20", Type: txTypeDebit, Cents: 1000, CategoryID: cashflowOracleUnseededCat},
+	{ID: "C26", Account: "c", Date: "2026-10-20", Type: txTypeCredit, Cents: -500, CategoryID: ""},
 }
 
 // cashflowOracleCardWant is keyed by row ID. Sub and Category are set only where asserted.
@@ -82,10 +99,12 @@ var cashflowOracleCardWant = map[string]cashflowOracleExpect{
 	"C18": {Bucket: bucketSpending, Category: cashflowOracleCatGroc, CategoryChecked: true, Month: cashflowOracleMonthNov, Cents: -11000},
 	"C19": {Bucket: bucketSpending, Category: cashflowOracleCatGroc, CategoryChecked: true, Month: cashflowOracleMonthNov, Cents: 5500},
 	"C20": {Bucket: bucketSpending, Category: cashflowOracleCatEat, CategoryChecked: true, Month: cashflowOracleMonthNov, Cents: -6000},
-	"C21": {Bucket: bucketCommitted, Month: cashflowOracleMonthDec, Cents: -9000},
+	"C21": {Bucket: bucketCommitted, Category: cashflowOracleCatGroc, CategoryChecked: true, Month: cashflowOracleMonthDec, Cents: -9000},
 	"C22": {Bucket: bucketSpending, Category: cashflowOracleCardCatShop, CategoryChecked: true, Month: cashflowOracleMonthNov, Cents: -3500},
 	"C23": {Bucket: bucketMove, Sub: subOtherManual, SubChecked: true, Month: cashflowOracleMonthNov, Cents: -4000},
 	"C24": {Bucket: bucketSpending, Category: cashflowOracleCatGroc, CategoryChecked: true, Month: cashflowOracleMonthNov, Cents: -2200},
+	"C25": {Bucket: bucketSpending, Category: cashflowOracleCatUncat, CategoryChecked: true, Reason: reasonUncategorized, Month: cashflowOracleMonthOct, Cents: -1000},
+	"C26": {Bucket: bucketSpending, Category: cashflowOracleCatUncat, CategoryChecked: true, Reason: reasonUncategorized, Month: cashflowOracleMonthOct, Cents: 500},
 }
 
 // cashflowOracleApplyCardExtras sets what the row builder cannot: bill ids, the bill row,
@@ -97,7 +116,7 @@ func cashflowOracleApplyCardExtras(t *testing.T, svc *Service) {
 		cashflowOracleBillDue, cashflowOracleBillClosing, cashflowOracleBillTotal, cashflowOracleBillStamp); err != nil {
 		t.Fatalf("seed oracle bill: %v", err)
 	}
-	for _, id := range []string{"C01", "C02", "C03", "C04", "C18", "C19"} {
+	for _, id := range cashflowOracleCardBillRows {
 		if _, err := svc.DB.ExecContext(ctx, cashflowOracleBillIDSQL, cashflowOracleBillID, id); err != nil {
 			t.Fatalf("set bill on %s: %v", id, err)
 		}
@@ -179,7 +198,9 @@ func TestCashflowOracleCardRowsAppearOnce(t *testing.T) {
 	}
 }
 
-func TestCashflowOracleCardCoversEverySeedClass(t *testing.T) {
+// Coverage is read from the rows' own category ids resolved through the seed.
+// An id absent from the seed, or an empty one, counts as unmapped.
+func TestCashflowOracleCardCoversEverySeedClassAndUnmapped(t *testing.T) {
 	svc := cashflowOracleCardSeed(t)
 	data, err := svc.loadCashflow(context.Background())
 	if err != nil {
@@ -189,53 +210,85 @@ func TestCashflowOracleCardCoversEverySeedClass(t *testing.T) {
 	for _, r := range cashflowOracleCardRows {
 		if entry, ok := data.Classes[r.CategoryID]; ok {
 			classSeen[entry.Class] = true
+		} else {
+			classSeen[cashflowOracleUnmapped] = true
 		}
 	}
 	for _, class := range []string{
 		classSpending, classIncome, classCardPayment, classCashTransfer, classGenericTransfer,
 		classSamePersonTransfer, classInvestmentMove, classAutomaticSweep, classExchange,
-		classInvestmentIncome, classInvestmentTax,
+		classInvestmentIncome, classInvestmentTax, cashflowOracleUnmapped,
 	} {
 		if !classSeen[class] {
-			t.Errorf("no card row uses seed class %q", class)
+			t.Errorf("no card row uses %q", class)
 		}
 	}
 }
 
-// Property over the card fixture: a card DEBIT is spending, except a future PENDING row (committed)
-// or a kind=move override. Rows are read from the fixture, not from the expectation table.
-func TestCashflowOracleCardDebitIsSpendingUnlessOverridden(t *testing.T) {
-	byID := map[string]cashflowClassified{}
-	for _, c := range cashflowOracleClassify(t, cashflowOracleCardSeed(t)) {
-		byID[c.Input.Row.ID] = c
+// Every seeded category, one unseeded id and the empty id, crossed with every source class and OwnFlag:
+// a card DEBIT is spending, whatever the row says.
+func TestCashflowOracleCardDebitIsSpendingForEveryClassSourceAndFlag(t *testing.T) {
+	svc := cashflowOracleSeed(t)
+	ctx := context.Background()
+	classes, err := svc.loadCashflowClasses(ctx)
+	if err != nil {
+		t.Fatalf("loadCashflowClasses: %v", err)
 	}
-	for _, r := range cashflowOracleCardRows {
-		if r.Type != txTypeDebit {
-			continue
-		}
-		if r.Override != nil && r.Override.Kind != nil {
-			continue
-		}
-		if r.Status == txStatusPending {
-			if got := byID[r.ID].Result.Bucket; got != bucketCommitted {
-				t.Errorf("pending card debit %s bucket = %q, want committed", r.ID, got)
+	ids := []string{cashflowOracleUnseededCat, ""}
+	for id := range classes {
+		ids = append(ids, id)
+	}
+	for _, id := range ids {
+		for _, src := range cashflowOracleSourceValues {
+			for _, own := range []bool{false, true} {
+				in := cashflowOracleCardInput(classes, id, src, own, txTypeDebit, 1000)
+				t.Run(fmt.Sprintf("debit/%s/%q/%v", id, src, own), func(t *testing.T) {
+					if got := classifyCashflow(in).Bucket; got != bucketSpending {
+						t.Errorf("bucket = %q, want %q", got, bucketSpending)
+					}
+				})
 			}
-			continue
-		}
-		if got := byID[r.ID].Result.Bucket; got != bucketSpending {
-			t.Errorf("card debit %s bucket = %q, want spending", r.ID, got)
 		}
 	}
 }
 
-func TestCashflowOracleCardCreditIsNeverIncome(t *testing.T) {
-	for _, c := range cashflowOracleClassify(t, cashflowOracleCardSeed(t)) {
-		if c.Input.AccountType != accountTypeCredit || c.Input.Row.Type != txTypeCredit {
-			continue
+// The same crossing for card credits: a credit is never income, whatever its class or source.
+func TestCashflowOracleCardCreditIsNeverIncomeForEveryClassSourceAndFlag(t *testing.T) {
+	svc := cashflowOracleSeed(t)
+	classes, err := svc.loadCashflowClasses(context.Background())
+	if err != nil {
+		t.Fatalf("loadCashflowClasses: %v", err)
+	}
+	ids := []string{cashflowOracleUnseededCat, ""}
+	for id := range classes {
+		ids = append(ids, id)
+	}
+	for _, id := range ids {
+		for _, src := range cashflowOracleSourceValues {
+			for _, own := range []bool{false, true} {
+				in := cashflowOracleCardInput(classes, id, src, own, txTypeCredit, -1000)
+				t.Run(fmt.Sprintf("credit/%s/%q/%v", id, src, own), func(t *testing.T) {
+					if got := classifyCashflow(in).Bucket; got == bucketIncome {
+						t.Errorf("card credit classified as income")
+					}
+				})
+			}
 		}
-		if c.Result.Bucket == bucketIncome {
-			t.Errorf("card credit %s classified as income", c.Input.Row.ID)
-		}
+	}
+}
+
+// cashflowOracleCardInput is a POSTED card row in the oracle world, with no override.
+func cashflowOracleCardInput(classes map[string]cashflowClassEntry, categoryID, source string, own bool, rowType string, cents int64) cashflowInput {
+	return cashflowInput{
+		Row: cashflowRow{
+			ID: "prop", AccountID: cashflowOracleAccounts["c"].ID, Date: "2026-11-15",
+			Description: testfixture.Description("property"), Type: rowType, Status: txStatusPosted,
+			PluggyCategoryID: categoryID, SourceClass: source, OwnTransfer: own, Amount: float64(cents) / 100,
+		},
+		AccountType: accountTypeCredit,
+		Classes:     classes,
+		Markers:     []string{cashflowOracleMarker},
+		Today:       cashflowOracleTodayDay,
 	}
 }
 
@@ -245,8 +298,7 @@ func TestCashflowOracleCardForeignRowsUseAccountCurrency(t *testing.T) {
 	for _, c := range cashflowOracleClassify(t, cashflowOracleCardSeed(t)) {
 		byID[c.Input.Row.ID] = c
 	}
-	storedCents := map[string]int64{"C18": 2000, "C19": -1000}
-	for id, stored := range storedCents {
+	for id, stored := range cashflowOracleCardForeignStored {
 		got := byID[id].Result.Cents
 		if got == stored || got == -stored {
 			t.Errorf("row %s Result.Cents = %d uses the stored BRL amount %d", id, got, stored)
@@ -264,7 +316,7 @@ func TestCashflowOracleCardLoaderReturnsBillAndInstallment(t *testing.T) {
 	for _, in := range data.Inputs {
 		byID[in.Row.ID] = in
 	}
-	for _, id := range []string{"C01", "C02", "C03", "C04", "C18", "C19"} {
+	for _, id := range cashflowOracleCardBillRows {
 		if byID[id].Row.BillID != cashflowOracleBillID {
 			t.Errorf("row %s bill id = %q, want %q", id, byID[id].Row.BillID, cashflowOracleBillID)
 		}
