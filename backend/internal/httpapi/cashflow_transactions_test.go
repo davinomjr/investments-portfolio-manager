@@ -249,15 +249,18 @@ func TestCashflowTransactionsUnionOverBucketsCoversRowsOnce(t *testing.T) {
 
 	var got []string
 	for _, b := range []string{"income", "spending", "move", "investment_income", "not_counted_yet", "committed"} {
+		// The stop check counts this bucket only, so earlier buckets cannot end the loop early.
+		var bucketIDs []string
 		for page := 1; ; page++ {
 			p := cashflowTxPageOK(t, getCashflowTransactions(t, h, true, fmt.Sprintf("?bucket=%s&page_size=%d&page=%d", b, cashflowTxHTTPPageSize, page)))
 			for _, it := range p.Items {
-				got = append(got, it.ID)
+				bucketIDs = append(bucketIDs, it.ID)
 			}
-			if len(p.Items) == 0 || len(got) >= p.Total {
+			if len(p.Items) == 0 || len(bucketIDs) >= p.Total {
 				break
 			}
 		}
+		got = append(got, bucketIDs...)
 	}
 	sort.Strings(got)
 	if strings.Join(got, ",") != strings.Join(want, ",") {

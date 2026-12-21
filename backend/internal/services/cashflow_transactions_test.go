@@ -9,7 +9,13 @@ import (
 )
 
 // Fake data only. Account names are fake labels set by the test.
-const cashflowTxFakeAccountName = "Fake checking"
+const (
+	cashflowTxFakeAccountName = "Fake checking"
+	cashflowTxRawIDsSQL       = `SELECT t.id FROM transactions t
+		JOIN accounts a ON a.id = t.account_id
+		WHERE a.item_id = ?`
+	cashflowTxSetNameSQL = `UPDATE accounts SET name = ? WHERE id = ?`
+)
 
 // cashflowTxRun loads the seeded rows through the real loader and applies the filter.
 func cashflowTxRun(t *testing.T, svc *Service, f CashflowTransactionFilter) ([]models.CashflowTransaction, int) {
@@ -62,10 +68,7 @@ func cashflowTxCollect(t *testing.T, svc *Service, f CashflowTransactionFilter) 
 
 func cashflowTxRawIDs(t *testing.T, svc *Service) []string {
 	t.Helper()
-	rows, err := svc.DB.QueryContext(context.Background(), `
-		SELECT t.id FROM transactions t
-		JOIN accounts a ON a.id = t.account_id
-		WHERE a.item_id = ?`, cashflowLoadItem)
+	rows, err := svc.DB.QueryContext(context.Background(), cashflowTxRawIDsSQL, cashflowLoadItem)
 	if err != nil {
 		t.Fatalf("query raw transaction ids: %v", err)
 	}
@@ -102,7 +105,7 @@ func cashflowTxOracleSeed(t *testing.T) *Service {
 	t.Helper()
 	svc := cashflowOracleSeed(t, cashflowTxOracleRows())
 	if _, err := svc.DB.ExecContext(context.Background(),
-		`UPDATE accounts SET name = ? WHERE id = ?`, cashflowTxFakeAccountName, cashflowOracleAccounts["a"].ID); err != nil {
+		cashflowTxSetNameSQL, cashflowTxFakeAccountName, cashflowOracleAccounts["a"].ID); err != nil {
 		t.Fatalf("set fake account name: %v", err)
 	}
 	return svc
@@ -119,7 +122,11 @@ func TestCashflowTransactionsUnionCoversGeneratedRowsOnce(t *testing.T) {
 	}
 	var byBucket []string
 	for _, b := range buckets {
-		byBucket = append(byBucket, cashflowTxCollect(t, svc, CashflowTransactionFilter{Bucket: b})...)
+		ids := cashflowTxCollect(t, svc, CashflowTransactionFilter{Bucket: b})
+		if len(ids) == 0 {
+			t.Fatalf("bucket %s has no rows in the generated dataset", b)
+		}
+		byBucket = append(byBucket, ids...)
 	}
 	sort.Strings(byBucket)
 	cashflowTxEqual(t, "union over buckets", byBucket, want)
@@ -266,8 +273,8 @@ func TestCashflowValidBucket(t *testing.T) {
 		"bogus":                 false,
 	}
 	for in, want := range cases {
-		if got := cashflowValidBucket(in); got != want {
-			t.Fatalf("cashflowValidBucket(%q) = %v, want %v", in, got, want)
+		if got := ValidCashflowBucket(in); got != want {
+			t.Fatalf("ValidCashflowBucket(%q) = %v, want %v", in, got, want)
 		}
 	}
 }

@@ -9,6 +9,20 @@ import (
 	"investments-portfolio-manager/backend/internal/services"
 )
 
+// Query parameter names and their fixed 400 details. A detail never echoes the value.
+const (
+	cashflowTxParamMonth     = "month"
+	cashflowTxParamCategory  = "category"
+	cashflowTxParamBucket    = "bucket"
+	cashflowTxParamPage      = "page"
+	cashflowTxParamPageSize  = "page_size"
+	cashflowTxDetailMonth    = "invalid month"
+	cashflowTxDetailCategory = "invalid category"
+	cashflowTxDetailBucket   = "invalid bucket"
+	cashflowTxDetailPage     = "invalid page"
+	cashflowTxDetailPageSize = "invalid page_size"
+)
+
 // handleCashflowSummary returns the cash flow summary for the configured items. Money is
 // integer centavos. A failed load or a conservation mismatch answers 500 with fixed text;
 // the log carries no error text either, so no SQL or amounts reach the client or the log.
@@ -47,36 +61,36 @@ func (s *Server) handleCashflowTransactions(w http.ResponseWriter, r *http.Reque
 // parameter. A parameter that is present but empty is bad.
 func parseCashflowTransactionFilter(q url.Values) (services.CashflowTransactionFilter, string) {
 	var f services.CashflowTransactionFilter
-	if q.Has("month") {
-		if !cashflowMonthPattern.MatchString(q.Get("month")) {
-			return f, "invalid month"
+	if q.Has(cashflowTxParamMonth) {
+		if !cashflowMonthPattern.MatchString(q.Get(cashflowTxParamMonth)) {
+			return f, cashflowTxDetailMonth
 		}
-		f.Month = q.Get("month")
+		f.Month = q.Get(cashflowTxParamMonth)
 	}
-	if q.Has("category") {
-		if q.Get("category") == "" {
-			return f, "invalid category"
+	if q.Has(cashflowTxParamCategory) {
+		if q.Get(cashflowTxParamCategory) == "" {
+			return f, cashflowTxDetailCategory
 		}
-		f.Category = q.Get("category")
+		f.Category = q.Get(cashflowTxParamCategory)
 	}
-	if q.Has("bucket") {
-		if !services.ValidCashflowBucket(q.Get("bucket")) {
-			return f, "invalid bucket"
+	if q.Has(cashflowTxParamBucket) {
+		if !services.ValidCashflowBucket(q.Get(cashflowTxParamBucket)) {
+			return f, cashflowTxDetailBucket
 		}
-		f.Bucket = q.Get("bucket")
+		f.Bucket = q.Get(cashflowTxParamBucket)
 	}
 	f.Page = 1
-	if q.Has("page") {
-		n, ok := parseUnsigned(q.Get("page"))
+	if q.Has(cashflowTxParamPage) {
+		n, ok := parseUnsigned(q.Get(cashflowTxParamPage))
 		if !ok || n < 1 {
-			return f, "invalid page"
+			return f, cashflowTxDetailPage
 		}
 		f.Page = n
 	}
-	if q.Has("page_size") {
-		n, ok := parseUnsigned(q.Get("page_size"))
+	if q.Has(cashflowTxParamPageSize) {
+		n, ok := parseUnsigned(q.Get(cashflowTxParamPageSize))
 		if !ok || n < 1 {
-			return f, "invalid page_size"
+			return f, cashflowTxDetailPageSize
 		}
 		f.PageSize = n
 	}

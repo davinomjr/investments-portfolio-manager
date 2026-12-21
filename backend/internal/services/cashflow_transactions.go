@@ -31,14 +31,9 @@ func (s *Service) CashflowTransactions(ctx context.Context, f CashflowTransactio
 	return models.CashflowTransactionsPage{Items: items, Total: total, Page: page, PageSize: size}, nil
 }
 
-// cashflowValidBucket reports whether a bucket name is one the classifier can return.
-func cashflowValidBucket(bucket string) bool {
-	return cashflowKnownBuckets[cashflowBucket(bucket)]
-}
-
-// ValidCashflowBucket lets the HTTP layer reject unknown buckets before querying.
+// ValidCashflowBucket reports whether a bucket name is one the classifier can return.
 func ValidCashflowBucket(bucket string) bool {
-	return cashflowValidBucket(bucket)
+	return cashflowKnownBuckets[cashflowBucket(bucket)]
 }
 
 // cashflowTransactionRows filters, orders and pages the classified rows. Filtering happens
@@ -67,6 +62,7 @@ func cashflowTransactionRows(d cashflowData, rows []cashflowClassified, f Cashfl
 		if a.Date != b.Date {
 			return a.Date > b.Date
 		}
+		// The id breaks date ties so a row never repeats or disappears across pages.
 		return a.ID < b.ID
 	})
 
