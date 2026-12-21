@@ -7,11 +7,11 @@ import (
 )
 
 // cashflowCommittedRow is one future-dated pending row. Cents is the spending magnitude,
-// so an outflow is positive.
+// so an outflow is positive. Kind is the owner's kind override, empty when there is none.
 type cashflowCommittedRow struct {
-	ID, AccountID, Date, Category, Sub   string
-	Cents                                int64
-	InstallmentNumber, TotalInstallments *int
+	ID, AccountID, Date, EffectiveDate, Category, Sub, Kind string
+	Cents                                                   int64
+	InstallmentNumber, TotalInstallments                    *int
 }
 
 type cashflowCommittedMonth struct {
@@ -29,12 +29,15 @@ type cashflowCommittedList struct {
 
 // committedList groups the committed rows by effective month. Rows whose month is the
 // current one or earlier share the DueNow group, because they stay committed until their
-// date passes.
+// date passes. A today that does not parse has no current month, so the list is empty.
 func (d cashflowData) committedList(rows []cashflowClassified) cashflowCommittedList {
 	current := cashflowMonthOf(d.Today)
+	if current == "" {
+		return cashflowCommittedList{}
+	}
 	groups := map[string]*cashflowCommittedMonth{}
 	for _, r := range rows {
-		if r.Result.Bucket != bucketCommitted {
+		if r.Result.Bucket != bucketCommitted || r.Result.EffectiveMonth == "" {
 			continue
 		}
 		month := r.Result.EffectiveMonth
@@ -68,12 +71,18 @@ func (d cashflowData) committedList(rows []cashflowClassified) cashflowCommitted
 }
 
 func cashflowCommittedRowOf(r cashflowClassified) cashflowCommittedRow {
+	kind := ""
+	if r.Input.Override != nil && r.Input.Override.Kind != nil {
+		kind = *r.Input.Override.Kind
+	}
 	return cashflowCommittedRow{
 		ID:                r.Input.Row.ID,
 		AccountID:         r.Input.Row.AccountID,
-		Date:              r.Result.EffectiveDate,
+		Date:              r.Input.Row.Date,
+		EffectiveDate:     r.Result.EffectiveDate,
 		Category:          r.Result.Category,
 		Sub:               r.Result.Sub,
+		Kind:              kind,
 		Cents:             -r.Result.Cents,
 		InstallmentNumber: r.Input.Row.InstallmentNumber,
 		TotalInstallments: r.Input.Row.TotalInstallments,
@@ -82,6 +91,6 @@ func cashflowCommittedRowOf(r cashflowClassified) cashflowCommittedRow {
 
 func sortCommittedRows(rows []cashflowCommittedRow) {
 	slices.SortFunc(rows, func(a, b cashflowCommittedRow) int {
-		return cmp.Or(cmp.Compare(a.Date, b.Date), cmp.Compare(a.ID, b.ID))
+		return cmp.Or(cmp.Compare(a.EffectiveDate, b.EffectiveDate), cmp.Compare(a.ID, b.ID))
 	})
 }
