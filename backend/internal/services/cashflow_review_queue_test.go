@@ -155,6 +155,15 @@ func TestCashflowReviewQueueSeedRemovalAddsRowToSummaryAndQueue(t *testing.T) {
 	if sum != cashflowQueueSeedTotal {
 		t.Errorf("summary by_reason sums to %d, want %d", sum, cashflowQueueSeedTotal)
 	}
+	for _, reason := range cashflowKnownReviewReasons {
+		page, err := svc.CashflowReview(ctx, reason, cashflowQueueDefaultPage, cashflowQueueWholePage)
+		if err != nil {
+			t.Fatalf("CashflowReview(%s): %v", reason, err)
+		}
+		if page.Total != summary.Review.ByReason[reason] {
+			t.Errorf("%s: queue total = %d, want by_reason %d", reason, page.Total, summary.Review.ByReason[reason])
+		}
+	}
 }
 
 func TestValidCashflowReason(t *testing.T) {

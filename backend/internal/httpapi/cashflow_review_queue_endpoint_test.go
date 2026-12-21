@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"database/sql"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -21,6 +22,9 @@ const (
 	cashflowQueueHTTPReviewSQL  = `INSERT INTO transaction_overrides(transaction_id, category, updated_at, reviewed) VALUES(?, ?, '2026-12-01T00:00:00Z', 1)`
 	cashflowQueueHTTPFlaggedID  = "fake-cfq-flagged"
 	cashflowQueueHTTPReviewedID = "fake-cfq-reviewed"
+	cashflowQueueHTTPOrphanID   = "fake-cfq-orphan"
+	cashflowQueueHTTPOrphanCat  = "fake-cfq-not-in-seed"
+	cashflowQueueHTTPOrphanSQL  = `INSERT INTO transaction_overrides(transaction_id, category, updated_at, reviewed) VALUES(?, ?, '2026-12-01T00:00:00Z', 1)`
 	cashflowQueueHTTPDetailKey  = "detail"
 	cashflowQueueHTTPDetail     = "invalid reason"
 	cashflowQueueHTTPPageDetail = "invalid page"
@@ -113,7 +117,23 @@ func TestCashflowReviewLeavesOutReviewedRows(t *testing.T) {
 	seedCashflowQueueFixture(t, database)
 	h := newTransactionsHandler(database, cashflowHTTPItem)
 
-	page := cashflowQueuePageOK(t, getCashflowReview(t, h, true, ""))
+	rec := getCashflowReview(t, h, true, "")
+	rawBody := append([]byte(nil), rec.Body.Bytes()...)
+	page := cashflowQueuePageOK(t, rec)
+	var raw struct {
+		Items []map[string]any `json:"items"`
+	}
+	if err := json.Unmarshal(rawBody, &raw); err != nil {
+		t.Fatalf("decode raw items: %v", err)
+	}
+	if len(raw.Items) == 0 {
+		t.Fatalf("queue has no items to check the keys on")
+	}
+	for _, key := range []string{"reason", "override", "description", "review_reason"} {
+		if _, ok := raw.Items[0][key]; !ok {
+			t.Errorf("item JSON lacks key %q: %v", key, raw.Items[0])
+		}
+	}
 	ids := cashflowQueueIDs(page.Items)
 	if !ids[cashflowQueueHTTPFlaggedID] {
 		t.Errorf("flagged row missing from the queue: %v", ids)
@@ -125,6 +145,28 @@ func TestCashflowReviewLeavesOutReviewedRows(t *testing.T) {
 		if it.Description == "" || it.Reason == "" {
 			t.Errorf("item %s lacks description or reason: %+v", it.ID, it)
 		}
+	}
+}
+
+// A reviewed row whose category is no longer in the seed goes back to the queue, so the HTTP
+// list and the summary must both include it.
+func TestCashflowReviewListsReviewedRowWithOrphanCategory(t *testing.T) {
+	database := newTestDB(t)
+	seedCashflowQueueFixture(t, database)
+	day := time.Date(2026, time.December, 12, 0, 0, 0, 0, cashflowHTTPBRT)
+	seedCashflowTx(t, database, cashflowQueueHTTPOrphanID, day, cashflowQueueHTTPAmount, "", "")
+	if _, err := database.Exec(cashflowQueueHTTPOrphanSQL, cashflowQueueHTTPOrphanID, cashflowQueueHTTPOrphanCat); err != nil {
+		t.Fatalf("seed orphan-category override: %v", err)
+	}
+	h := newTransactionsHandler(database, cashflowHTTPItem)
+
+	summary := mustDecodeJSON[models.CashflowSummary](t, getCashflowSummary(t, h, true).Body)
+	page := cashflowQueuePageOK(t, getCashflowReview(t, h, true, ""))
+	if !cashflowQueueIDs(page.Items)[cashflowQueueHTTPOrphanID] {
+		t.Errorf("reviewed row with a category outside the seed is missing from the queue")
+	}
+	if page.Total != summary.Review.Total {
+		t.Errorf("unfiltered total = %d, want review.total %d", page.Total, summary.Review.Total)
 	}
 }
 

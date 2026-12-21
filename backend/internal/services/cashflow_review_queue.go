@@ -42,10 +42,10 @@ type cashflowQueued struct {
 func cashflowReviewRows(d cashflowData, rows []cashflowClassified, reason string, page, size int) (items []models.CashflowReviewItem, total int) {
 	queued := make([]cashflowQueued, 0, len(rows))
 	for _, r := range rows {
-		if !cashflowInReview(r, d.SeedCategories) {
+		queueReason := cashflowReviewReason(r)
+		if !cashflowInQueue(r, queueReason, d.SeedCategories) {
 			continue
 		}
-		queueReason := cashflowReviewReason(r)
 		if reason != "" && queueReason != reason {
 			continue
 		}
