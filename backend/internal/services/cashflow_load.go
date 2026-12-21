@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"sort"
 	"strings"
 )
 
@@ -122,7 +121,6 @@ func (s *Service) loadCashflowAccounts(ctx context.Context, placeholders string,
 	return out, nil
 }
 
-// loadCashflowInputs fills each input's Classes, Markers and Today from data.
 func (s *Service) loadCashflowInputs(ctx context.Context, placeholders string, args []any, data cashflowData) ([]cashflowInput, error) {
 	rows, err := s.DB.QueryContext(ctx, fmt.Sprintf(cashflowTransactionsSQL, placeholders), args...)
 	if err != nil {
@@ -181,18 +179,12 @@ func (s *Service) loadCashflowInputs(ctx context.Context, placeholders string, a
 	return out, nil
 }
 
-// classifyAll runs the pure classifier over every input, ordered by date then id.
+// classifyAll runs the pure classifier over every input, keeping the input order.
+// The loader's SQL sets that order (date, then id).
 func (d cashflowData) classifyAll() []cashflowClassified {
 	out := make([]cashflowClassified, 0, len(d.Inputs))
 	for _, in := range d.Inputs {
 		out = append(out, cashflowClassified{Input: in, Result: classifyCashflow(in)})
 	}
-	sort.SliceStable(out, func(i, j int) bool {
-		a, b := out[i].Input.Row, out[j].Input.Row
-		if a.Date != b.Date {
-			return a.Date < b.Date
-		}
-		return a.ID < b.ID
-	})
 	return out
 }

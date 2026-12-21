@@ -148,6 +148,37 @@ func TestLoadCashflowScopeFollowsConfiguredItems(t *testing.T) {
 	}
 }
 
+func TestLoadCashflowTwoConfiguredItemsBothReturned(t *testing.T) {
+	svc := cashflowLoadService(t, []string{cashflowLoadItem, cashflowLoadOtherItem}, nil)
+	cashflowLoadAccount(t, svc, cashflowLoadBankID, cashflowLoadItem, "BANK", "", nil, nil)
+	cashflowLoadAccount(t, svc, "fake-acc-other", cashflowLoadOtherItem, "BANK", "", nil, nil)
+	cashflowLoadTx(t, svc, testfixture.Row{
+		ID: "fake-tx-first-item", AccountID: cashflowLoadBankID, Date: "2026-12-10",
+		Description: testfixture.Description("first item"), Amount: -1, Type: "DEBIT", Status: "POSTED",
+	}, "")
+	cashflowLoadTx(t, svc, testfixture.Row{
+		ID: "fake-tx-second-item", AccountID: "fake-acc-other", Date: "2026-12-11",
+		Description: testfixture.Description("second item"), Amount: -2, Type: "DEBIT", Status: "POSTED",
+	}, "")
+
+	data := cashflowLoadMust(t, svc)
+	if len(data.Accounts) != 2 {
+		t.Errorf("len(Accounts) = %d, want 2", len(data.Accounts))
+	}
+	seen := map[string]bool{}
+	for _, in := range data.Inputs {
+		seen[in.Row.ID] = true
+	}
+	for _, id := range []string{"fake-tx-first-item", "fake-tx-second-item"} {
+		if !seen[id] {
+			t.Errorf("transaction %s missing from Inputs", id)
+		}
+	}
+	if len(data.Inputs) != 2 {
+		t.Errorf("len(Inputs) = %d, want 2", len(data.Inputs))
+	}
+}
+
 func TestLoadCashflowOverrideFields(t *testing.T) {
 	svc := cashflowLoadService(t, []string{cashflowLoadItem}, nil)
 	cashflowLoadAccount(t, svc, cashflowLoadBankID, cashflowLoadItem, "BANK", "", nil, nil)
@@ -257,7 +288,10 @@ func TestLoadCashflowTodayIsBRTDay(t *testing.T) {
 			if data.Today != tt.want {
 				t.Errorf("Today = %q, want %q", data.Today, tt.want)
 			}
-			if len(data.Inputs) != 1 || data.Inputs[0].Today != tt.want {
+			if len(data.Inputs) != 1 {
+				t.Fatalf("len(Inputs) = %d, want 1", len(data.Inputs))
+			}
+			if data.Inputs[0].Today != tt.want {
 				t.Errorf("input Today = %q, want %q", data.Inputs[0].Today, tt.want)
 			}
 		})
