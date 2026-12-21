@@ -54,6 +54,8 @@ func (s *Service) CashflowSummary(ctx context.Context) (models.CashflowSummary, 
 		return models.CashflowSummary{}, err
 	}
 	summary.Bills = cashflowBillMatches(bills, rows, d.Today)
+	review := cashflowReviewCounts(rows, d.SeedCategories)
+	summary.Review = models.CashflowReview{Total: review.Total, ByReason: review.ByReason}
 	return summary, nil
 }
 

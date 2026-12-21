@@ -179,6 +179,13 @@ type CashflowSummary struct {
 	Liquidity   CashflowLiquidity              `json:"liquidity"`
 	Status      CashflowStatus                 `json:"status"`
 	Bills       []CashflowBill                 `json:"bills"`
+	Review      CashflowReview                 `json:"review"`
+}
+
+// CashflowReview counts the rows waiting for the owner. ByReason always has its four known keys.
+type CashflowReview struct {
+	Total    int            `json:"total"`
+	ByReason map[string]int `json:"by_reason"`
 }
 
 // CashflowStatus says how fresh the Open Finance data is and which items need attention.
