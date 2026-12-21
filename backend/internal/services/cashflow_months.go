@@ -15,10 +15,7 @@ type cashflowMonthCoverage struct {
 	AccountsCovered, AccountsInScope int
 }
 
-// monthCoverage marks a month full only when it is closed (before the current month),
-// at least one account covers it, and no covered account starts mid-month or has
-// never completed a first full fetch. HistoryCompleteAt is ignored on purpose: a
-// refetch in progress clears it while the history is still usable.
+// HistoryCompleteAt is ignored on purpose: a refetch in progress clears it while the history is still usable.
 func (d cashflowData) monthCoverage(month string) cashflowMonthCoverage {
 	first := month + "-01"
 	last := cashflowLastDay(month)
@@ -37,8 +34,6 @@ func (d cashflowData) monthCoverage(month string) cashflowMonthCoverage {
 	return out
 }
 
-// fullMonths lists every full month in ascending order, from the month of the earliest
-// transaction up to the month before the current one.
 func (d cashflowData) fullMonths() []string {
 	earliest := ""
 	for _, a := range d.Accounts {
@@ -46,12 +41,14 @@ func (d cashflowData) fullMonths() []string {
 			earliest = a.FirstDate
 		}
 	}
-	if earliest == "" {
+	start := cashflowMonthOf(earliest)
+	end := cashflowAddMonths(cashflowMonthOf(d.Today), -1)
+	// A malformed bound maps to "", which AddMonths keeps at "", so the loop would never end.
+	if start == "" || end == "" {
 		return nil
 	}
-	end := cashflowAddMonths(cashflowMonthOf(d.Today), -1)
 	var out []string
-	for m := cashflowMonthOf(earliest); m <= end; m = cashflowAddMonths(m, 1) {
+	for m := start; m <= end; m = cashflowAddMonths(m, 1) {
 		if d.monthCoverage(m).Full {
 			out = append(out, m)
 		}

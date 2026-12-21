@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"testing"
+	"time"
 )
 
 const cashflowMonthsToday = "2026-12-21"
@@ -53,6 +54,13 @@ func TestCashflowMonthCoverage(t *testing.T) {
 			today:    cashflowMonthsToday,
 			month:    "2026-05",
 			want:     cashflowMonthCoverage{Month: "2026-05", Full: true, AccountsCovered: 1, AccountsInScope: 1},
+		},
+		{
+			name:     "account starting on the last day of the month is partial",
+			accounts: []cashflowAccount{cashflowMonthsAcct("a", "2026-05-31", done)},
+			today:    cashflowMonthsToday,
+			month:    "2026-05",
+			want:     cashflowMonthCoverage{Month: "2026-05", Full: false, AccountsCovered: 1, AccountsInScope: 1},
 		},
 		{
 			name: "account with no transactions is ignored",
@@ -205,6 +213,67 @@ func TestCashflowFullMonths(t *testing.T) {
 			d := cashflowData{Today: cashflowMonthsToday, Accounts: tt.accounts}
 			if got := d.fullMonths(); !slices.Equal(got, tt.want) {
 				t.Fatalf("fullMonths() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestCashflowFullMonthsAcrossYearBoundary(t *testing.T) {
+	d := cashflowData{
+		Today:    "2026-02-10",
+		Accounts: []cashflowAccount{cashflowMonthsAcct("a", "2025-11-01", "2025-11-02T00:00:00Z")},
+	}
+	want := []string{"2025-11", "2025-12", "2026-01"}
+	if got := d.fullMonths(); !slices.Equal(got, want) {
+		t.Fatalf("fullMonths() = %v, want %v", got, want)
+	}
+}
+
+// Malformed input must not hang fullMonths: the loop only ends when the month string
+// it walks reaches the end month, which a malformed month never does.
+func TestCashflowFullMonthsMalformedInputReturns(t *testing.T) {
+	tests := []struct {
+		name  string
+		today string
+		acct  cashflowAccount
+	}{
+		{name: "garbage first date", today: cashflowMonthsToday, acct: cashflowMonthsAcct("a", "not-a-date", "2026-01-01T00:00:00Z")},
+		{name: "invalid today", today: "bad", acct: cashflowMonthsAcct("a", "2026-01-01", "2026-01-01T00:00:00Z")},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			d := cashflowData{Today: tt.today, Accounts: []cashflowAccount{tt.acct}}
+			done := make(chan []string, 1)
+			go func() { done <- d.fullMonths() }()
+			select {
+			case got := <-done:
+				if len(got) != 0 {
+					t.Fatalf("fullMonths() = %v, want empty", got)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("fullMonths() did not return")
+			}
+		})
+	}
+}
+
+func TestCashflowLastDay(t *testing.T) {
+	tests := []struct {
+		month, want string
+	}{
+		{"2024-02", "2024-02-29"},
+		{"2100-02", "2100-02-28"},
+		{"2026-02", "2026-02-28"},
+		{"2026-04", "2026-04-30"},
+		{"2026-12", "2026-12-31"},
+		{"bad", ""},
+		{"2026-13", ""},
+		{"", ""},
+	}
+	for _, tt := range tests {
+		t.Run(fmt.Sprintf("%q", tt.month), func(t *testing.T) {
+			if got := cashflowLastDay(tt.month); got != tt.want {
+				t.Fatalf("cashflowLastDay(%q) = %q, want %q", tt.month, got, tt.want)
 			}
 		})
 	}

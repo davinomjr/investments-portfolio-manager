@@ -367,7 +367,7 @@ func cashflowCentavos(amount float64) int64 {
 // cashflowEffectiveDate moves date by offset months, keeping the day and
 // clamping it to the target month's last day. An unparseable date gives "".
 func cashflowEffectiveDate(date string, offset int) (string, string) {
-	d, err := time.Parse("2006-01-02", date)
+	d, err := time.Parse(cashflowDayLayout, date)
 	if err != nil {
 		return "", ""
 	}
@@ -375,5 +375,5 @@ func cashflowEffectiveDate(date string, offset int) (string, string) {
 	lastDay := first.AddDate(0, 1, -1).Day()
 	day := min(d.Day(), lastDay)
 	eff := time.Date(first.Year(), first.Month(), day, 0, 0, 0, 0, time.UTC)
-	return eff.Format("2006-01"), eff.Format("2006-01-02")
+	return eff.Format(cashflowMonthLayout), eff.Format(cashflowDayLayout)
 }
