@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -16,24 +17,29 @@ import (
 // Fake data only. Descriptions come from testfixture.Description.
 
 const (
-	cfSumNowClock       = "2026-12-21T12:00:00Z"
-	cfSumCurrent        = "2026-12"
-	cfSumGroceries      = "fake-cat-groceries"
-	cfSumTransport      = "fake-cat-transport"
-	cfSumFirstDone      = "2026-01-01T00:00:00Z"
-	cfSumCommitDue      = "2026-12-30"
-	cfSumCommitNext     = "2027-01-10"
-	cfSumCategoryMapSQL = `INSERT INTO cashflow_category_map(pluggy_category_id, class, owner_category) VALUES
-		(?, 'spending', 'Groceries'), (?, 'spending', 'Transport')`
+	cfSumNowClock      = "2026-12-21T12:00:00Z"
+	cfSumCurrent       = "2026-12"
+	cfSumFirstDone     = "2026-01-01T00:00:00Z"
+	cfSumGroceriesCat  = "fake-cat-groceries"
+	cfSumGroceries     = "Groceries"
+	cfSumTransportCat  = "fake-cat-transport"
+	cfSumTransport     = "Transport"
+	cfSumInvestCat     = "fake-cat-invest"
+	cfSumInvtIncomeCat = "fake-cat-invtinc"
+	cfSumLiquidityTag  = "reserva"
+	cfSumLiquidityDesc = "Reserva emergencia"
+	cfSumInvestDesc    = "Aplicacao CDB"
+	cfSumCommitDue     = "2026-12-30"
+	cfSumCommitNext    = "2027-01-10"
+	cfSumMapSQL        = `INSERT INTO cashflow_category_map(pluggy_category_id, class, owner_category) VALUES (?, ?, ?)`
 )
-
-var cfSumFullMonths = []string{"2026-09", "2026-10", "2026-11"}
 
 func cfSumService(t *testing.T) *Service {
 	t.Helper()
 	svc := newTestServiceWithConfig(t, config.Config{
 		DefaultUserID: 1,
 		PluggyItemIDs: []string{cashflowLoadItem},
+		Cashflow:      config.CashflowConfig{LiquidityMarkers: []string{cfSumLiquidityTag}},
 	})
 	clock, err := time.Parse(time.RFC3339, cfSumNowClock)
 	if err != nil {
@@ -43,40 +49,67 @@ func cfSumService(t *testing.T) *Service {
 	return svc
 }
 
-// cfSumFixture has a bank account with full history from September 2026, a salary
-// and two spending categories in each full month, and two future pending rows.
+// cfSumRow is one fixture transaction. An empty desc uses the id as the description;
+// an empty source leaves source_class unset.
+type cfSumRow struct {
+	id, date, status, source, category, desc string
+	amount                                   float64
+}
+
+func cfSumTxType(amount float64) string {
+	if amount > 0 {
+		return txTypeCredit
+	}
+	return txTypeDebit
+}
+
+func cfSumMapCategory(t *testing.T, svc *Service, id, class, owner string) {
+	t.Helper()
+	if _, err := svc.DB.ExecContext(context.Background(), cfSumMapSQL, id, class, owner); err != nil {
+		t.Fatalf("seed category %s: %v", id, err)
+	}
+}
+
+// cfSumFixture: a bank account with full history from September 2026. Each full month has
+// a salary and two spending categories. October also has an RSU credit, an other-income
+// credit, an investment application, a liquidity application and redemption, and an
+// investment income credit. The current month has one spending row and two future pending rows.
 func cfSumFixture(t *testing.T) *Service {
 	t.Helper()
 	svc := cfSumService(t)
-	cashflowLoadAccount(t, svc, cashflowLoadBankID, cashflowLoadItem, "BANK", "", cfSumFirstDone, cfSumFirstDone)
-	if _, err := svc.DB.ExecContext(context.Background(), cfSumCategoryMapSQL, cfSumGroceries, cfSumTransport); err != nil {
-		t.Fatalf("seed category map: %v", err)
-	}
-	type fixtureRow struct {
-		id, date, status, source, category string
-		amount                             float64
-	}
-	rows := []fixtureRow{
-		{"fake-sal-09", "2026-09-01", txStatusPosted, sourceSalary, "", 3000},
-		{"fake-sal-10", "2026-10-01", txStatusPosted, sourceSalary, "", 3000},
-		{"fake-sal-11", "2026-11-01", txStatusPosted, sourceSalary, "", 3000},
-		{"fake-gro-09", "2026-09-10", txStatusPosted, "", cfSumGroceries, -100},
-		{"fake-tra-09", "2026-09-20", txStatusPosted, "", cfSumTransport, -50},
-		{"fake-gro-10", "2026-10-10", txStatusPosted, "", cfSumGroceries, -200},
-		{"fake-tra-10", "2026-10-20", txStatusPosted, "", cfSumTransport, -30},
-		{"fake-gro-11", "2026-11-10", txStatusPosted, "", cfSumGroceries, -90},
-		{"fake-tra-11", "2026-11-20", txStatusPosted, "", cfSumTransport, -60},
-		{"fake-pend-due", cfSumCommitDue, txStatusPending, "", cfSumGroceries, -40},
-		{"fake-pend-next", cfSumCommitNext, txStatusPending, "", cfSumGroceries, -25},
+	cashflowLoadAccount(t, svc, cashflowLoadBankID, cashflowLoadItem, accountTypeBank, "", cfSumFirstDone, cfSumFirstDone)
+	cfSumMapCategory(t, svc, cfSumGroceriesCat, classSpending, cfSumGroceries)
+	cfSumMapCategory(t, svc, cfSumTransportCat, classSpending, cfSumTransport)
+	cfSumMapCategory(t, svc, cfSumInvestCat, classInvestmentMove, "")
+	cfSumMapCategory(t, svc, cfSumInvtIncomeCat, classInvestmentIncome, "")
+	rows := []cfSumRow{
+		{id: "fake-sal-09", date: "2026-09-01", status: txStatusPosted, source: sourceSalary, amount: 3000},
+		{id: "fake-sal-10", date: "2026-10-01", status: txStatusPosted, source: sourceSalary, amount: 3000},
+		{id: "fake-sal-11", date: "2026-11-01", status: txStatusPosted, source: sourceSalary, amount: 3000},
+		{id: "fake-gro-09", date: "2026-09-10", status: txStatusPosted, category: cfSumGroceriesCat, amount: -100},
+		{id: "fake-tra-09", date: "2026-09-20", status: txStatusPosted, category: cfSumTransportCat, amount: -50},
+		{id: "fake-rsu-10", date: "2026-10-05", status: txStatusPosted, source: sourceRSU, amount: 500},
+		{id: "fake-oth-10", date: "2026-10-06", status: txStatusPosted, source: sourceOtherIncome, amount: 200},
+		{id: "fake-gro-10", date: "2026-10-10", status: txStatusPosted, category: cfSumGroceriesCat, amount: -200},
+		{id: "fake-tra-10", date: "2026-10-20", status: txStatusPosted, category: cfSumTransportCat, amount: -30},
+		{id: "fake-inv-10", date: "2026-10-07", status: txStatusPosted, category: cfSumInvestCat, desc: cfSumInvestDesc, amount: -400},
+		{id: "fake-liq-in-10", date: "2026-10-08", status: txStatusPosted, category: cfSumInvestCat, desc: cfSumLiquidityDesc, amount: -300},
+		{id: "fake-liq-out-10", date: "2026-10-09", status: txStatusPosted, category: cfSumInvestCat, desc: cfSumLiquidityDesc, amount: 100},
+		{id: "fake-invinc-10", date: "2026-10-10", status: txStatusPosted, category: cfSumInvtIncomeCat, amount: 25},
+		{id: "fake-gro-11", date: "2026-11-10", status: txStatusPosted, category: cfSumGroceriesCat, amount: -90},
+		{id: "fake-tra-11", date: "2026-11-20", status: txStatusPosted, category: cfSumTransportCat, amount: -60},
+		{id: "fake-gro-12", date: "2026-12-05", status: txStatusPosted, category: cfSumGroceriesCat, amount: -50},
+		{id: "fake-pend-due", date: cfSumCommitDue, status: txStatusPending, category: cfSumGroceriesCat, amount: -40},
+		{id: "fake-pend-next", date: cfSumCommitNext, status: txStatusPending, category: cfSumGroceriesCat, amount: -25},
 	}
 	for _, r := range rows {
-		typ := txTypeDebit
-		if r.amount > 0 {
-			typ = txTypeCredit
+		desc := r.desc
+		if desc == "" {
+			desc = r.id
 		}
 		cashflowLoadTx(t, svc, testfixture.Row{
 			ID: r.id, AccountID: cashflowLoadBankID, Date: r.date,
-			Description: testfixture.Description(r.id), Amount: r.amount, Type: typ, Status: r.status,
+			Description: testfixture.Description(desc), Amount: r.amount, Type: cfSumTxType(r.amount), Status: r.status,
 			PluggyCategoryID: r.category,
 		}, r.source)
 	}
@@ -102,6 +135,8 @@ func cfSumMonth(t *testing.T, s models.CashflowSummary, month string) models.Cas
 	t.Fatalf("no months entry for %s", month)
 	return models.CashflowMonth{}
 }
+
+var cfSumFullMonths = []string{"2026-09", "2026-10", "2026-11"}
 
 func TestCashflowSummaryMonthsWindow(t *testing.T) {
 	s := cfSumMust(t, cfSumFixture(t))
@@ -180,31 +215,106 @@ func TestCashflowSummaryCategoriesMatchSpending(t *testing.T) {
 	}
 }
 
-func TestCashflowSummaryFullMonthValues(t *testing.T) {
+// October by hand: income 3000 + 500 RSU + 200 other = 3700.00; spending 200 + 30 = 230.00;
+// surplus 3700 - 230 = 3470.00. Invested applied 400.00; liquidity applied 300.00, redeemed
+// 100.00, net 200.00; left 3470 - 400 - 200 = 2870.00; investment income 25.00.
+func TestCashflowSummaryOctoberExactValues(t *testing.T) {
 	s := cfSumMust(t, cfSumFixture(t))
-	sep := cfSumMonth(t, s, "2026-09")
-	if sep.IncomeCents != 300000 || sep.SalaryCents != 300000 || sep.SpendingCents != 15000 || sep.SurplusCents != 285000 {
-		t.Errorf("2026-09 = income %d salary %d spending %d surplus %d", sep.IncomeCents, sep.SalaryCents, sep.SpendingCents, sep.SurplusCents)
+	oct := cfSumMonth(t, s, "2026-10")
+	wantRate := float64(347000) / float64(370000)
+	if oct.SavingsRate == nil || *oct.SavingsRate != wantRate {
+		t.Errorf("2026-10 savings_rate = %v, want %v", oct.SavingsRate, wantRate)
 	}
-	if sep.SavingsRate == nil || *sep.SavingsRate != 0.95 {
-		t.Errorf("2026-09 savings_rate = %v, want 0.95", sep.SavingsRate)
+	oct.SavingsRate = nil
+	wantMonth := models.CashflowMonth{
+		Month: "2026-10", Full: true, AccountsCovered: 1, AccountsInScope: 1,
+		IncomeCents: 370000, SalaryCents: 300000, RSUCents: 50000, OtherIncomeCents: 20000,
+		SpendingCents: 23000, SurplusCents: 347000,
+		InvestedNetCents: 40000, IntoLiquidityNetCents: 20000, LeftInAccountsCents: 287000,
+		InvestmentIncomeCents: 2500,
 	}
-	if jan := cfSumMonth(t, s, "2026-01"); jan.SavingsRate != nil {
-		t.Errorf("2026-01 savings_rate = %v, want null without income", *jan.SavingsRate)
+	if oct != wantMonth {
+		t.Errorf("2026-10 months entry = %+v\nwant %+v", oct, wantMonth)
 	}
-	jan := cfSumMonth(t, s, "2026-01")
-	if jan.Full || jan.AccountsCovered != 0 || jan.IncomeCents != 0 || jan.SpendingCents != 0 || jan.SurplusCents != 0 {
-		t.Errorf("2026-01 should be empty and not full: %+v", jan)
+
+	review := s.MonthReview["2026-10"]
+	wantPct := float64(40000) * 100 / float64(347000)
+	if review.InvestedPctOfSurplus == nil || *review.InvestedPctOfSurplus != wantPct {
+		t.Errorf("invested_pct_of_surplus = %v, want %v", review.InvestedPctOfSurplus, wantPct)
 	}
-	review := s.MonthReview["2026-09"]
-	if review.SavingsRate == nil || *review.SavingsRate != 0.95 {
-		t.Errorf("2026-09 review savings_rate = %v, want 0.95", review.SavingsRate)
+	if review.SurplusCents != 347000 || review.InvestedNetCents != 40000 || review.InvestmentIncomeCents != 2500 {
+		t.Errorf("review totals = %+v", review)
 	}
-	if review.InvestedPctOfSurplus == nil || *review.InvestedPctOfSurplus != 0 {
-		t.Errorf("2026-09 invested_pct_of_surplus = %v, want 0", review.InvestedPctOfSurplus)
+	wantIncome := models.CashflowIncomeLines{SalaryCents: 300000, RSUCents: 50000, OtherIncomeCents: 20000, TotalCents: 370000}
+	if review.Income != wantIncome {
+		t.Errorf("review income = %+v, want %+v", review.Income, wantIncome)
 	}
-	if review.SavingsRate6m == nil || *review.SavingsRate6m != 0.95 {
-		t.Errorf("2026-09 savings_rate_6m = %v, want 0.95", review.SavingsRate6m)
+	wantSplit := models.CashflowMonthSplit{InvestedNetCents: 40000, IntoLiquidityNetCents: 20000, LeftInAccountsCents: 287000, SurplusCents: 347000}
+	if review.Split != wantSplit {
+		t.Errorf("review split = %+v, want %+v", review.Split, wantSplit)
+	}
+
+	var out models.CashflowOutputMonth
+	for _, o := range s.Outputs.Months {
+		if o.Month == "2026-10" {
+			out = o
+		}
+	}
+	wantOut := models.CashflowOutputMonth{
+		Month: "2026-10", SurplusCents: 347000,
+		InvestedNetCents: 40000, InvestedAppliedCents: 40000, InvestedRedeemedCents: 0,
+		IntoLiquidityNetCents: 20000, IntoLiquidityAppliedCents: 30000, IntoLiquidityRedeemedCents: 10000,
+		LeftInAccountsCents: 287000,
+	}
+	if out != wantOut {
+		t.Errorf("outputs 2026-10 = %+v\nwant %+v", out, wantOut)
+	}
+}
+
+// Full months are September, October and November. Income per month: 3000, 3700, 3000.
+// Surplus per month: 2850, 3470, 2850. Over the three months to November: 9170 / 9700.
+// Over the two to October: 6320 / 6700.
+func TestCashflowSummarySavingsRate6mOverSeveralFullMonths(t *testing.T) {
+	s := cfSumMust(t, cfSumFixture(t))
+	if got, want := s.MonthReview["2026-11"].SavingsRate6m, ptrFloat(float64(917000)/float64(970000)); got == nil || *got != *want {
+		t.Errorf("2026-11 savings_rate_6m = %v, want %v", got, *want)
+	}
+	if got, want := s.MonthReview["2026-10"].SavingsRate6m, ptrFloat(float64(632000)/float64(670000)); got == nil || *got != *want {
+		t.Errorf("2026-10 savings_rate_6m = %v, want %v", got, *want)
+	}
+}
+
+func ptrFloat(v float64) *float64 { return &v }
+
+func TestCashflowSummaryThisMonth(t *testing.T) {
+	s := cfSumMust(t, cfSumFixture(t))
+	tm := s.ThisMonth
+	if tm.Day != 21 || tm.Month != cfSumCurrent || tm.MonthsUsed != 3 {
+		t.Fatalf("this_month header = day %d month %q months_used %d", tm.Day, tm.Month, tm.MonthsUsed)
+	}
+	// Spending through day 21 of each full month: 150, 230, 150 (in whole reais) -> usual 176.67.
+	if tm.Spending.CurrentCents != 5000 || tm.Spending.UsualCents == nil || *tm.Spending.UsualCents != 17667 {
+		t.Errorf("spending card = %+v", tm.Spending)
+	}
+	if tm.Spending.Delta.Flag != "good" || tm.Spending.Delta.Pct == nil || *tm.Spending.Delta.Pct != float64(5000-17667)*100/float64(17667) {
+		t.Errorf("spending delta = %+v", tm.Spending.Delta)
+	}
+	// Income through day 21: 3000, 3700, 3000 -> usual 3233.33 with nothing received yet this month.
+	if tm.Income.CurrentCents != 0 || tm.Income.UsualCents == nil || *tm.Income.UsualCents != 323333 || tm.Income.Delta.Flag != "bad" {
+		t.Errorf("income card = %+v", tm.Income)
+	}
+	var groceries *models.CashflowThisMonthCategory
+	for i := range tm.Categories {
+		if tm.Categories[i].Category == cfSumGroceries {
+			groceries = &tm.Categories[i]
+		}
+	}
+	if groceries == nil {
+		t.Fatalf("this_month has no %s category: %+v", cfSumGroceries, tm.Categories)
+	}
+	// Groceries usual: (100 + 200 + 90) / 3 = 130.00.
+	if groceries.CurrentCents != 5000 || groceries.UsualCents == nil || *groceries.UsualCents != 13000 || groceries.Delta.Flag != "good" {
+		t.Errorf("groceries this_month = %+v", *groceries)
 	}
 }
 
@@ -218,7 +328,7 @@ func TestCashflowSummaryAverageAndMonthsUsed(t *testing.T) {
 		t.Errorf("average_monthly_spending_cents = %v, want 17667", s.Outputs.AverageMonthlySpendingCents)
 	}
 	for _, c := range s.Categories.Categories {
-		if c.Category == "Groceries" && c.AverageCents != 13000 {
+		if c.Category == cfSumGroceries && c.AverageCents != 13000 {
 			t.Errorf("Groceries average = %d, want 13000", c.AverageCents)
 		}
 	}
@@ -306,4 +416,54 @@ func TestCashflowSummaryGateFailsWithFixedText(t *testing.T) {
 	if err.Error() != cashflowSummaryUnavailableMsg {
 		t.Errorf("gate error text = %q, want %q", err.Error(), cashflowSummaryUnavailableMsg)
 	}
+}
+
+// Pure assembly with a partial month inside the history. July starts on the 15th, so it is
+// not full and its income must stay out of every window. The window for September is the
+// last six full months: March, April, May, June, August, September.
+func TestCashflowSummarySavingsRate6mSkipsPartialMonth(t *testing.T) {
+	d := cashflowData{Today: "2026-12-21", Accounts: []cashflowAccount{
+		{ID: "a", FirstDate: "2026-01-01", HistoryFirstCompleteAt: cfSumFirstDone, TxCount: 1},
+		{ID: "b", FirstDate: "2026-07-15", HistoryFirstCompleteAt: cfSumFirstDone, TxCount: 1},
+	}}
+	var rows []cashflowClassified
+	for m := 1; m <= 9; m++ {
+		month := fmt.Sprintf("2026-%02d", m)
+		income := int64(100000)
+		if m == 7 {
+			income = 999999
+		}
+		rows = append(rows,
+			cfSumPureRow(bucketIncome, month, "Salary", income),
+			cfSumPureRow(bucketSpending, month, cfSumGroceries, -int64(m)*10000),
+		)
+	}
+	s := assembleCashflowSummary(d, rows)
+	if _, ok := s.MonthReview["2026-07"]; ok {
+		t.Fatal("July is partial and must not be in month_review")
+	}
+	tests := []struct {
+		month string
+		want  float64
+	}{
+		// Jan..Jun: surplus 600000 - 210000 over income 600000.
+		{"2026-06", float64(390000) / float64(600000)},
+		// Feb..Jun plus August: surplus 600000 - 280000.
+		{"2026-08", float64(320000) / float64(600000)},
+		// Mar..Jun plus August and September: surplus 600000 - 350000.
+		{"2026-09", float64(250000) / float64(600000)},
+	}
+	for _, tt := range tests {
+		got := s.MonthReview[tt.month].SavingsRate6m
+		if got == nil || *got != tt.want {
+			t.Errorf("%s savings_rate_6m = %v, want %v", tt.month, got, tt.want)
+		}
+	}
+}
+
+func cfSumPureRow(bucket cashflowBucket, month, category string, cents int64) cashflowClassified {
+	return cashflowClassified{Result: cashflowResult{
+		Bucket: bucket, Category: category, Cents: cents,
+		EffectiveMonth: month, EffectiveDate: month + "-01",
+	}}
 }

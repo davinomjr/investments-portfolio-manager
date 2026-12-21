@@ -63,6 +63,8 @@ func assembleCashflowSummary(d cashflowData, rows []cashflowClassified) models.C
 	}
 }
 
+// The classifier calls the uncoloured flag "none", but the JSON contract is an empty
+// string: clients colour a card only when the flag is "good" or "bad".
 func cashflowDeltaModel(d cashflowDelta) models.CashflowDelta {
 	flag := string(d.Flag)
 	if d.Flag == cashflowFlagNone {
@@ -219,8 +221,6 @@ func cashflowCategoriesModel(summaries map[string]cashflowMonthSummary, averages
 		}
 		if n := len(trend.Months); n > 0 {
 			trend.LastMonthDelta = trend.Months[n-1].Delta
-		} else {
-			trend.LastMonthDelta = cashflowDeltaModel(cashflowCategoryDelta(0, avg))
 		}
 		out.Categories = append(out.Categories, trend)
 	}

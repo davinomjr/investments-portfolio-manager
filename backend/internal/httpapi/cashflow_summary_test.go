@@ -13,24 +13,38 @@ import (
 	"investments-portfolio-manager/backend/internal/models"
 )
 
-// GET /cashflow/summary. Fake data only. Dates are built from the BRT clock, so the
-// full months are the four months before the current one.
+// GET /cashflow/summary. Fake data only. The fixture is built from the BRT clock once; the
+// assertions read the window from the response, so they hold whatever month it is.
 
 const (
 	cashflowHTTPItem           = "item-cf"
 	cashflowHTTPBank           = "acc-cf-bank"
-	cashflowHTTPGroceries      = "fake-cat-cf-groceries"
-	cashflowHTTPTransport      = "fake-cat-cf-transport"
+	cashflowHTTPBankType       = "BANK"
+	cashflowHTTPBankSubtype    = "CHECKING_ACCOUNT"
+	cashflowHTTPGroceriesCat   = "fake-cat-cf-groceries"
+	cashflowHTTPTransportCat   = "fake-cat-cf-transport"
+	cashflowHTTPGroceries      = "Groceries"
+	cashflowHTTPTransport      = "Transport"
 	cashflowHTTPHistoryDone    = "2000-01-01T00:00:00Z"
 	cashflowHTTPFullMonths     = 4
 	cashflowHTTPWindowMonths   = 12
 	cashflowHTTPDateLayout     = "2006-01-02"
+	cashflowHTTPMonthLayout    = "2006-01"
 	cashflowHTTPBRTOffsetSecs  = -3 * 60 * 60
-	cashflowHTTPCategoryMapSQL = `INSERT INTO cashflow_category_map(pluggy_category_id, class, owner_category) VALUES
-		(?, 'spending', 'Groceries'), (?, 'spending', 'Transport')`
-	cashflowHTTPSetClassSQL   = `UPDATE transactions SET pluggy_category_id = ?, source_class = ? WHERE id = ?`
-	cashflowHTTPSetHistorySQL = `UPDATE accounts SET history_first_complete_at = ? WHERE id = ?`
-	cashflowHTTPSalary        = "salary"
+	cashflowHTTPSalaryClass    = "salary"
+	cashflowHTTPSpendingClass  = "spending"
+	cashflowHTTPTxCredit       = "CREDIT"
+	cashflowHTTPTxDebit        = "DEBIT"
+	cashflowHTTPFixtureSalary  = 3000
+	cashflowHTTPFixtureGro     = -100
+	cashflowHTTPFixtureTra     = -50
+	cashflowHTTPFixtureCurrent = -10
+	cashflowHTTPSpendingCents  = 15000
+	cashflowHTTPAverageCents   = 15000
+	cashflowHTTPDropTableSQL   = `DROP TABLE transactions`
+	cashflowHTTPMapSQL         = `INSERT INTO cashflow_category_map(pluggy_category_id, class, owner_category) VALUES (?, ?, ?)`
+	cashflowHTTPSetClassSQL    = `UPDATE transactions SET pluggy_category_id = ?, source_class = ? WHERE id = ?`
+	cashflowHTTPSetHistorySQL  = `UPDATE accounts SET history_first_complete_at = ? WHERE id = ?`
 )
 
 var cashflowHTTPBRT = time.FixedZone("BRT", cashflowHTTPBRTOffsetSecs)
@@ -38,40 +52,45 @@ var cashflowHTTPBRT = time.FixedZone("BRT", cashflowHTTPBRTOffsetSecs)
 // seedCashflowTx seeds a POSTED bank row and sets its category and source class.
 func seedCashflowTx(t *testing.T, database *sql.DB, id string, date time.Time, amount float64, categoryID, sourceClass string) {
 	t.Helper()
-	seedTransaction(t, database, txSeed{ID: id, AccountID: cashflowHTTPBank, Date: date.Format(cashflowHTTPDateLayout), Amount: amount, Type: cashflowTxType(amount)})
+	typ := cashflowHTTPTxDebit
+	if amount > 0 {
+		typ = cashflowHTTPTxCredit
+	}
+	seedTransaction(t, database, txSeed{ID: id, AccountID: cashflowHTTPBank, Date: date.Format(cashflowHTTPDateLayout), Amount: amount, Type: typ})
 	if _, err := database.Exec(cashflowHTTPSetClassSQL, categoryID, sourceClass, id); err != nil {
 		t.Fatalf("classify %s: %v", id, err)
 	}
 }
 
-func cashflowTxType(amount float64) string {
-	if amount > 0 {
-		return "CREDIT"
-	}
-	return "DEBIT"
-}
-
-// seedCashflowFixture gives the bank account full history from four months ago, a salary
-// and two spending categories in each full month, and spending in the current month.
+// seedCashflowFixture reads the clock once. The bank account has full history from four
+// months before the current month, a salary and two spending categories in each of those
+// months, and one spending row in the current month.
 func seedCashflowFixture(t *testing.T, database *sql.DB) {
 	t.Helper()
-	seedAccount(t, database, accountSeed{ID: cashflowHTTPBank, ItemID: cashflowHTTPItem, Type: "BANK", Subtype: "CHECKING_ACCOUNT", HistoryCompleteAt: cashflowHTTPHistoryDone})
+	seedAccount(t, database, accountSeed{ID: cashflowHTTPBank, ItemID: cashflowHTTPItem, Type: cashflowHTTPBankType, Subtype: cashflowHTTPBankSubtype, HistoryCompleteAt: cashflowHTTPHistoryDone})
 	if _, err := database.Exec(cashflowHTTPSetHistorySQL, cashflowHTTPHistoryDone, cashflowHTTPBank); err != nil {
 		t.Fatalf("set history_first_complete_at: %v", err)
 	}
-	if _, err := database.Exec(cashflowHTTPCategoryMapSQL, cashflowHTTPGroceries, cashflowHTTPTransport); err != nil {
-		t.Fatalf("seed category map: %v", err)
+	for _, m := range []struct {
+		id, class, owner string
+	}{
+		{cashflowHTTPGroceriesCat, cashflowHTTPSpendingClass, cashflowHTTPGroceries},
+		{cashflowHTTPTransportCat, cashflowHTTPSpendingClass, cashflowHTTPTransport},
+	} {
+		if _, err := database.Exec(cashflowHTTPMapSQL, m.id, m.class, m.owner); err != nil {
+			t.Fatalf("seed category %s: %v", m.id, err)
+		}
 	}
 	now := time.Now().In(cashflowHTTPBRT)
 	current := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, cashflowHTTPBRT)
 	for k := cashflowHTTPFullMonths; k >= 1; k-- {
 		start := current.AddDate(0, -k, 0)
 		day := func(d int) time.Time { return start.AddDate(0, 0, d-1) }
-		seedCashflowTx(t, database, fmt.Sprintf("fake-cf-sal-%d", k), day(1), 3000, "", cashflowHTTPSalary)
-		seedCashflowTx(t, database, fmt.Sprintf("fake-cf-gro-%d", k), day(10), -100, cashflowHTTPGroceries, "")
-		seedCashflowTx(t, database, fmt.Sprintf("fake-cf-tra-%d", k), day(20), -50, cashflowHTTPTransport, "")
+		seedCashflowTx(t, database, fmt.Sprintf("fake-cf-sal-%d", k), day(1), cashflowHTTPFixtureSalary, "", cashflowHTTPSalaryClass)
+		seedCashflowTx(t, database, fmt.Sprintf("fake-cf-gro-%d", k), day(10), cashflowHTTPFixtureGro, cashflowHTTPGroceriesCat, "")
+		seedCashflowTx(t, database, fmt.Sprintf("fake-cf-tra-%d", k), day(20), cashflowHTTPFixtureTra, cashflowHTTPTransportCat, "")
 	}
-	seedCashflowTx(t, database, "fake-cf-now", current, -10, cashflowHTTPGroceries, "")
+	seedCashflowTx(t, database, "fake-cf-now", current, cashflowHTTPFixtureCurrent, cashflowHTTPGroceriesCat, "")
 }
 
 func getCashflowSummary(t *testing.T, h http.Handler, authed bool) *httptest.ResponseRecorder {
@@ -85,18 +104,40 @@ func getCashflowSummary(t *testing.T, h http.Handler, authed bool) *httptest.Res
 	return rec
 }
 
-// cashflowSummaryOK decodes a 200 response into the typed summary.
+// cashflowSummaryOK decodes a 200 response. It unmarshals from Bytes so the recorder
+// body stays readable for the caller.
 func cashflowSummaryOK(t *testing.T, rec *httptest.ResponseRecorder) models.CashflowSummary {
 	t.Helper()
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
 	}
 	var out models.CashflowSummary
-	// Unmarshal from Bytes so the recorder body is still readable by the caller.
 	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
 		t.Fatalf("decode summary: %v", err)
 	}
 	return out
+}
+
+// cashflowFullMonthsOf returns the full months of the window in order, and checks that
+// the window ends at the current month and that the full months are the ones before it.
+func cashflowFullMonthsOf(t *testing.T, s models.CashflowSummary) []models.CashflowMonth {
+	t.Helper()
+	if len(s.Months) != cashflowHTTPWindowMonths {
+		t.Fatalf("len(months) = %d, want %d", len(s.Months), cashflowHTTPWindowMonths)
+	}
+	if last := s.Months[len(s.Months)-1]; !last.Current {
+		t.Fatalf("last month %q is not flagged current", last.Month)
+	}
+	var full []models.CashflowMonth
+	for _, m := range s.Months {
+		if m.Full {
+			full = append(full, m)
+		}
+	}
+	if len(full) != cashflowHTTPFullMonths {
+		t.Fatalf("full months = %d, want %d", len(full), cashflowHTTPFullMonths)
+	}
+	return full
 }
 
 func TestCashflowSummaryRequiresAuth401(t *testing.T) {
@@ -118,7 +159,7 @@ func TestCashflowSummaryRequiresAuth401(t *testing.T) {
 
 func TestCashflowSummaryDatabaseError500(t *testing.T) {
 	database := newTestDB(t)
-	if _, err := database.Exec(`DROP TABLE transactions`); err != nil {
+	if _, err := database.Exec(cashflowHTTPDropTableSQL); err != nil {
 		t.Fatalf("drop transactions: %v", err)
 	}
 	rec := getCashflowSummary(t, newTransactionsHandler(database, cashflowHTTPItem), true)
@@ -144,9 +185,7 @@ func TestCashflowSummaryTopLevelKeysAndNullReserves(t *testing.T) {
 
 	rec := getCashflowSummary(t, newTransactionsHandler(database, cashflowHTTPItem), true)
 	summary := cashflowSummaryOK(t, rec)
-	if len(summary.Months) != cashflowHTTPWindowMonths {
-		t.Fatalf("len(months) = %d, want %d", len(summary.Months), cashflowHTTPWindowMonths)
-	}
+	full := cashflowFullMonthsOf(t, summary)
 
 	var top map[string]json.RawMessage
 	if err := json.Unmarshal(rec.Body.Bytes(), &top); err != nil {
@@ -169,8 +208,13 @@ func TestCashflowSummaryTopLevelKeysAndNullReserves(t *testing.T) {
 	if summary.Outputs.MonthsUsed != cashflowHTTPFullMonths {
 		t.Errorf("outputs.months_used = %d, want %d", summary.Outputs.MonthsUsed, cashflowHTTPFullMonths)
 	}
-	if len(summary.MonthReview) != cashflowHTTPFullMonths {
-		t.Errorf("month_review has %d entries, want %d", len(summary.MonthReview), cashflowHTTPFullMonths)
+	if len(summary.MonthReview) != len(full) {
+		t.Errorf("month_review has %d entries, want %d", len(summary.MonthReview), len(full))
+	}
+	for _, m := range full {
+		if _, ok := summary.MonthReview[m.Month]; !ok {
+			t.Errorf("month_review lacks full month %s", m.Month)
+		}
 	}
 }
 
@@ -189,10 +233,7 @@ func TestCashflowSummarySplitIdentityAndCategorySums(t *testing.T) {
 			t.Errorf("outputs %s: split sums to %d, surplus %d", o.Month, got, o.SurplusCents)
 		}
 	}
-	for _, m := range summary.Months {
-		if !m.Full {
-			continue
-		}
+	for _, m := range cashflowFullMonthsOf(t, summary) {
 		var sum int64
 		for _, c := range summary.Categories.Categories {
 			for _, cm := range c.Months {
@@ -208,8 +249,8 @@ func TestCashflowSummarySplitIdentityAndCategorySums(t *testing.T) {
 	if got := len(summary.Outputs.Months); got != cashflowHTTPFullMonths {
 		t.Errorf("outputs.months has %d entries, want %d", got, cashflowHTTPFullMonths)
 	}
-	if avg := summary.Outputs.AverageMonthlySpendingCents; avg == nil || *avg != 15000 {
-		t.Errorf("average_monthly_spending_cents = %v, want 15000", avg)
+	if avg := summary.Outputs.AverageMonthlySpendingCents; avg == nil || *avg != cashflowHTTPAverageCents {
+		t.Errorf("average_monthly_spending_cents = %v, want %d", avg, cashflowHTTPAverageCents)
 	}
 }
 
