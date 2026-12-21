@@ -157,4 +157,27 @@ type CashflowSummary struct {
 	Categories  CashflowCategories             `json:"categories"`
 	Committed   CashflowCommitted              `json:"committed"`
 	Outputs     CashflowOutputs                `json:"outputs"`
+	Status      CashflowStatus                 `json:"status"`
+}
+
+// CashflowStatus says how fresh the Open Finance data is and which items need attention.
+type CashflowStatus struct {
+	Syncing         bool                    `json:"syncing"`
+	Stale           bool                    `json:"stale"`
+	Failed          bool                    `json:"failed"`
+	LastCompletedAt *string                 `json:"last_completed_at"`
+	LastTerminal    *CashflowLastTerminal   `json:"last_terminal"`
+	DataStopsAt     *string                 `json:"data_stops_at"`
+	UnhealthyItems  []CashflowUnhealthyItem `json:"unhealthy_items"`
+}
+
+type CashflowLastTerminal struct {
+	Status string `json:"status"`
+	Detail string `json:"detail"`
+	At     string `json:"at"`
+}
+
+type CashflowUnhealthyItem struct {
+	Name   string `json:"name"`
+	Reason string `json:"reason"`
 }
