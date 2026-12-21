@@ -14,10 +14,10 @@ import (
 type cashflowBucket string
 
 const (
-	bucketIncome           cashflowBucket = "income"
-	bucketSpending         cashflowBucket = "spending"
-	bucketMove             cashflowBucket = "move"
-	bucketInvestmentIncome cashflowBucket = "investment_income"
+	bucketIncome           cashflowBucket = classIncome
+	bucketSpending         cashflowBucket = classSpending
+	bucketMove             cashflowBucket = kindMove
+	bucketInvestmentIncome cashflowBucket = classInvestmentIncome
 	bucketNotCounted       cashflowBucket = "not_counted_yet"
 	bucketCommitted        cashflowBucket = "committed"
 )
@@ -25,6 +25,14 @@ const (
 const (
 	categoryUncategorized = "Uncategorized"
 	subOwnTransfer        = "own_transfer"
+	subOtherManual        = "other_manual"
+	subCardPayment        = classCardPayment
+	subInvestmentTax      = classInvestmentTax
+	subAutomaticSweep     = classAutomaticSweep
+	subLiquidityIn        = "liquidity_in"
+	subLiquidityOut       = "liquidity_out"
+	subInvestmentIn       = "investment_in"
+	subInvestmentOut      = "investment_out"
 	classExchange         = "exchange"
 )
 
@@ -32,6 +40,43 @@ const (
 	reasonOwnAccountElsewhere = "own_account_elsewhere"
 	reasonExchange            = classExchange
 	reasonBankTransfers       = "bank_transfers"
+	reasonUncategorized       = "uncategorized"
+)
+
+// Account types as the Pluggy API spells them. Matched exactly, not case-folded.
+const (
+	accountTypeBank   = "BANK"
+	accountTypeCredit = txTypeCredit
+)
+
+// Owner kind overrides, matched exactly.
+const (
+	kindSpending         = classSpending
+	kindIncome           = classIncome
+	kindMove             = "move"
+	kindInvestmentIncome = classInvestmentIncome
+)
+
+// Seed classes stored on Pluggy categories. They are compared against the stored text.
+const (
+	classSpending           = "spending"
+	classIncome             = "income"
+	classCardPayment        = "card_payment"
+	classCashTransfer       = "cash_transfer"
+	classGenericTransfer    = "generic_transfer"
+	classSamePersonTransfer = "same_person_transfer"
+	classInvestmentMove     = "investment_move"
+	classAutomaticSweep     = "automatic_sweep"
+	classInvestmentIncome   = "investment_income"
+	classInvestmentTax      = "investment_tax"
+)
+
+// Transaction types and statuses as Pluggy stores them.
+const (
+	txTypeCredit    = "CREDIT"
+	txTypeDebit     = "DEBIT"
+	txStatusPending = "PENDING"
+	txStatusPosted  = "POSTED"
 )
 
 // cashflowRow is one stored transaction. Date is the BRT calendar day.
@@ -79,7 +124,7 @@ func classifyCashflow(in cashflowInput) cashflowResult {
 		amount = *in.Row.AmountAccountCurrency
 	}
 	cents := cashflowCentavos(amount)
-	if in.AccountType == "CREDIT" {
+	if in.AccountType == accountTypeCredit {
 		cents = -cents
 	}
 
@@ -87,32 +132,32 @@ func classifyCashflow(in cashflowInput) cashflowResult {
 	res := cashflowResult{EffectiveMonth: month, EffectiveDate: date, Cents: cents}
 
 	// Order matters: a future pending row stays committed even under a kind override.
-	if in.Today != "" && in.Row.Status == "PENDING" && in.Row.Date > in.Today {
+	if in.Today != "" && in.Row.Status == txStatusPending && in.Row.Date > in.Today {
 		res.Bucket = bucketCommitted
 		res.Category = cashflowCategoryFor(in)
 		return res
 	}
 	if in.Override != nil && in.Override.Kind != nil {
 		switch *in.Override.Kind {
-		case "spending":
+		case kindSpending:
 			res.Bucket, res.Category = bucketSpending, cashflowCategoryFor(in)
 			return res
-		case "income":
+		case kindIncome:
 			res.Bucket, res.Category = bucketIncome, cashflowCategoryFor(in)
 			return res
-		case "move":
-			res.Bucket, res.Sub = bucketMove, "other_manual"
+		case kindMove:
+			res.Bucket, res.Sub = bucketMove, subOtherManual
 			return res
-		case "investment_income":
+		case kindInvestmentIncome:
 			res.Bucket = bucketInvestmentIncome
 			return res
 		}
 	}
-	if in.AccountType == "CREDIT" {
+	if in.AccountType == accountTypeCredit {
 		cashflowCardRule(in, &res)
 		return res
 	}
-	if in.AccountType == "BANK" && in.Row.Type == "CREDIT" {
+	if in.AccountType == accountTypeBank && in.Row.Type == txTypeCredit {
 		if category, ok := cashflowSourceCategory(in.Row.SourceClass); ok {
 			res.Bucket, res.Category = bucketIncome, category
 			return res
@@ -120,11 +165,11 @@ func classifyCashflow(in cashflowInput) cashflowResult {
 	}
 
 	// A provider_out debit is a real investment move, whatever its class, marker or own-transfer flag.
-	if in.AccountType == "BANK" && in.Row.Type == "DEBIT" && in.Row.SourceClass == "provider_out" {
+	if in.AccountType == accountTypeBank && in.Row.Type == txTypeDebit && in.Row.SourceClass == sourceProviderOut {
 		res.Bucket, res.Sub = bucketMove, cashflowInvestmentSub(cents)
 		return res
 	}
-	if in.AccountType == "BANK" {
+	if in.AccountType == accountTypeBank {
 		if bucket, sub, ok := cashflowBankClassRule(in, cents); ok {
 			res.Bucket, res.Sub = bucket, sub
 			return res
@@ -136,7 +181,7 @@ func classifyCashflow(in cashflowInput) cashflowResult {
 
 	res.Bucket = bucketSpending
 	res.Category = cashflowOverrideOrUncategorized(in)
-	res.ReviewReason = "uncategorized"
+	res.ReviewReason = reasonUncategorized
 	return res
 }
 
@@ -144,17 +189,17 @@ func classifyCashflow(in cashflowInput) cashflowResult {
 // a card payment is a move, and any other credit (refund, chargeback) reduces spending.
 func cashflowCardRule(in cashflowInput, res *cashflowResult) {
 	entry, mapped := in.Classes[in.Row.PluggyCategoryID]
-	if in.Row.Type == "CREDIT" && mapped && (entry.Class == "card_payment" || entry.Class == "cash_transfer") {
-		res.Bucket, res.Sub = bucketMove, "card_payment"
+	if in.Row.Type == txTypeCredit && mapped && (entry.Class == classCardPayment || entry.Class == classCashTransfer) {
+		res.Bucket, res.Sub = bucketMove, subCardPayment
 		return
 	}
 	res.Bucket = bucketSpending
-	if mapped && entry.Class == "spending" && entry.Category != "" {
+	if mapped && entry.Class == classSpending && entry.Category != "" {
 		res.Category = cashflowCategoryFor(in)
 		return
 	}
 	res.Category = cashflowOverrideOrUncategorized(in)
-	res.ReviewReason = "uncategorized"
+	res.ReviewReason = reasonUncategorized
 }
 
 // A row whose class supplies no category (transfers, card purchases, refunds) can only
@@ -173,21 +218,21 @@ func cashflowBankClassRule(in cashflowInput, cents int64) (cashflowBucket, strin
 		return "", "", false
 	}
 	switch entry.Class {
-	case "card_payment":
-		return bucketMove, "card_payment", true
-	case "investment_tax":
-		return bucketMove, "investment_tax", true
-	case "investment_income":
+	case classCardPayment:
+		return bucketMove, subCardPayment, true
+	case classInvestmentTax:
+		return bucketMove, subInvestmentTax, true
+	case classInvestmentIncome:
 		return bucketInvestmentIncome, "", true
-	case "automatic_sweep":
-		return bucketMove, "automatic_sweep", true
-	case "investment_move":
+	case classAutomaticSweep:
+		return bucketMove, subAutomaticSweep, true
+	case classInvestmentMove:
 		liquidity := cashflowHasMarker(in.Row.Description, in.Markers)
 		switch {
 		case liquidity && cents < 0:
-			return bucketMove, "liquidity_in", true
+			return bucketMove, subLiquidityIn, true
 		case liquidity:
-			return bucketMove, "liquidity_out", true
+			return bucketMove, subLiquidityOut, true
 		}
 		return bucketMove, cashflowInvestmentSub(cents), true
 	}
@@ -196,9 +241,9 @@ func cashflowBankClassRule(in cashflowInput, cents int64) (cashflowBucket, strin
 
 func cashflowInvestmentSub(cents int64) string {
 	if cents < 0 {
-		return "investment_in"
+		return subInvestmentIn
 	}
-	return "investment_out"
+	return subInvestmentOut
 }
 
 // cashflowBankRemainderRule runs after the class rules, so card payments, investment
@@ -206,14 +251,14 @@ func cashflowInvestmentSub(cents int64) string {
 func cashflowBankRemainderRule(in cashflowInput, res *cashflowResult) bool {
 	entry, mapped := in.Classes[in.Row.PluggyCategoryID]
 	switch in.Row.SourceClass {
-	case "own_connected":
+	case sourceOwnConnected:
 		res.Bucket, res.Sub = bucketMove, subOwnTransfer
 		return true
-	case "own_elsewhere":
+	case sourceOwnElsewhere:
 		res.Bucket, res.Category, res.ReviewReason = bucketNotCounted, categoryUncategorized, reasonOwnAccountElsewhere
 		return true
 	case "":
-		if in.Row.OwnTransfer || (mapped && entry.Class == "same_person_transfer") {
+		if in.Row.OwnTransfer || (mapped && entry.Class == classSamePersonTransfer) {
 			res.Bucket, res.Sub = bucketMove, subOwnTransfer
 			return true
 		}
@@ -225,15 +270,15 @@ func cashflowBankRemainderRule(in cashflowInput, res *cashflowResult) bool {
 	case classExchange:
 		res.Bucket, res.Category, res.ReviewReason = bucketNotCounted, categoryUncategorized, reasonExchange
 		return true
-	case "generic_transfer", "cash_transfer":
+	case classGenericTransfer, classCashTransfer:
 		res.Bucket, res.Category, res.ReviewReason = bucketSpending, cashflowOverrideOrUncategorized(in), reasonBankTransfers
 		return true
-	case "income":
-		if in.Row.Type == "CREDIT" && entry.Category != "" {
+	case classIncome:
+		if in.Row.Type == txTypeCredit && entry.Category != "" {
 			res.Bucket, res.Category = bucketIncome, cashflowCategoryFor(in)
 			return true
 		}
-	case "spending":
+	case classSpending:
 		if entry.Category != "" {
 			res.Bucket, res.Category = bucketSpending, cashflowCategoryFor(in)
 			return true
@@ -268,19 +313,19 @@ func cashflowCategoryFor(in cashflowInput) string {
 	if in.Override != nil && in.Override.Category != "" {
 		return in.Override.Category
 	}
-	if entry, ok := in.Classes[in.Row.PluggyCategoryID]; ok && (entry.Class == "spending" || entry.Class == "income") && entry.Category != "" {
+	if entry, ok := in.Classes[in.Row.PluggyCategoryID]; ok && (entry.Class == classSpending || entry.Class == classIncome) && entry.Category != "" {
 		return entry.Category
 	}
-	return "Uncategorized"
+	return categoryUncategorized
 }
 
 func cashflowSourceCategory(sourceClass string) (string, bool) {
 	switch sourceClass {
-	case "salary":
+	case sourceSalary:
 		return "Salary", true
-	case "rsu":
+	case sourceRSU:
 		return "RSU", true
-	case "other_income":
+	case sourceOtherIncome:
 		return "Other income", true
 	}
 	return "", false
