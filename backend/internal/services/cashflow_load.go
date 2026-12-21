@@ -226,9 +226,10 @@ func (d cashflowData) classifyAll() []cashflowClassified {
 
 // effectiveInput drops an override category that left the seed, so the row falls back to
 // its mapped category. The stored input is kept as loaded: the queue still sees the stored
-// category. A nil seed (hand-built data) means no seed check, so nothing changes.
+// category. An empty seed (hand-built data, or a database with no seed rows) means no seed
+// check, so nothing changes; without this an empty table would drop every override.
 func (d cashflowData) effectiveInput(in cashflowInput) cashflowInput {
-	if d.SeedCategories == nil || in.Override == nil || in.Override.Category == "" || d.SeedCategories[in.Override.Category] {
+	if len(d.SeedCategories) == 0 || in.Override == nil || in.Override.Category == "" || d.SeedCategories[in.Override.Category] {
 		return in
 	}
 	o := *in.Override

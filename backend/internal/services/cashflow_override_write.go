@@ -133,7 +133,7 @@ func (s *Service) patchCashflowOverride(ctx context.Context, id string, p Cashfl
 	}
 	// An empty patch is a read: it must not touch updated_at or the stored row.
 	if cashflowPatchEmpty(p) {
-		return cashflowTransactionView(cashflowClassified{Input: in, Result: classifyCashflow(in)}, cashflowAccountNames(data)[in.Row.AccountID]), nil
+		return cashflowTransactionView(cashflowClassified{Input: in, Result: classifyCashflow(data.effectiveInput(in))}, cashflowAccountNames(data)[in.Row.AccountID]), nil
 	}
 	ovCtx, err := s.cashflowOverrideContextFor(ctx, in)
 	if err != nil {
@@ -339,6 +339,6 @@ func (s *Service) cashflowTransactionByID(ctx context.Context, id string) (model
 	if !ok {
 		return models.CashflowTransaction{}, ErrCashflowTransactionNotFound
 	}
-	classified := cashflowClassified{Input: in, Result: classifyCashflow(in)}
+	classified := cashflowClassified{Input: in, Result: classifyCashflow(data.effectiveInput(in))}
 	return cashflowTransactionView(classified, cashflowAccountNames(data)[in.Row.AccountID]), nil
 }

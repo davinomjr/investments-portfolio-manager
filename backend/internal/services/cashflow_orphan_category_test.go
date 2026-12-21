@@ -1,6 +1,7 @@
 package services
 
 import (
+	"context"
 	"testing"
 
 	"investments-portfolio-manager/backend/internal/testfixture"
@@ -12,15 +13,9 @@ const (
 	cashflowOrphanCategoryID = "orphan-cat-id"
 	cashflowOrphanMapped     = "Groceries"
 	cashflowOrphanStale      = "Shopping"
-	cashflowOrphanFallback   = "Uncategorized"
-	cashflowOrphanCents      = -4000
 	cashflowOrphanAmount     = -40.0
 	cashflowOrphanDate       = "2026-05-10"
 	cashflowOrphanToday      = "2026-05-15"
-	cashflowOrphanKindSpend  = "spending"
-	cashflowOrphanClassSpend = "spending"
-	cashflowOrphanClassGen   = "transfer"
-	cashflowOrphanGenID      = "orphan-generic-id"
 )
 
 func cashflowOrphanSeed(names ...string) map[string]bool {
@@ -59,8 +54,8 @@ func cashflowOrphanData(seed map[string]bool, in ...cashflowInput) cashflowData 
 func cashflowOrphanKind(k string) *string { return &k }
 
 func TestCashflowOrphanOverrideFallsBackToMappedCategory(t *testing.T) {
-	seedWithoutStale := cashflowOrphanSeed(cashflowOrphanMapped, cashflowOrphanFallback)
-	seedWithStale := cashflowOrphanSeed(cashflowOrphanMapped, cashflowOrphanStale, cashflowOrphanFallback)
+	seedWithoutStale := cashflowOrphanSeed(cashflowOrphanMapped, categoryUncategorized)
+	seedWithStale := cashflowOrphanSeed(cashflowOrphanMapped, cashflowOrphanStale, categoryUncategorized)
 
 	tests := []struct {
 		name    string
@@ -71,20 +66,20 @@ func TestCashflowOrphanOverrideFallsBackToMappedCategory(t *testing.T) {
 		{
 			name:    "seed still has the override: override wins",
 			seed:    seedWithStale,
-			input:   cashflowOrphanInput(cashflowOrphanClassSpend, cashflowOrphanMapped, &cashflowOverride{Category: cashflowOrphanStale}),
+			input:   cashflowOrphanInput(classSpending, cashflowOrphanMapped, &cashflowOverride{Category: cashflowOrphanStale}),
 			wantCat: cashflowOrphanStale,
 		},
 		{
 			name:    "orphan override on a spending row reads the mapped category",
 			seed:    seedWithoutStale,
-			input:   cashflowOrphanInput(cashflowOrphanClassSpend, cashflowOrphanMapped, &cashflowOverride{Category: cashflowOrphanStale, Kind: cashflowOrphanKind(cashflowOrphanKindSpend)}),
+			input:   cashflowOrphanInput(classSpending, cashflowOrphanMapped, &cashflowOverride{Category: cashflowOrphanStale, Kind: cashflowOrphanKind(kindSpending)}),
 			wantCat: cashflowOrphanMapped,
 		},
 		{
 			name:    "orphan override with no owner category on the mapping reads Uncategorized",
 			seed:    seedWithoutStale,
-			input:   cashflowOrphanInput(cashflowOrphanClassGen, "", &cashflowOverride{Category: cashflowOrphanStale}),
-			wantCat: cashflowOrphanFallback,
+			input:   cashflowOrphanInput(classGenericTransfer, "", &cashflowOverride{Category: cashflowOrphanStale}),
+			wantCat: categoryUncategorized,
 		},
 	}
 	for _, tt := range tests {
@@ -101,8 +96,8 @@ func TestCashflowOrphanOverrideFallsBackToMappedCategory(t *testing.T) {
 }
 
 func TestCashflowOrphanOverrideKeepsStoredInput(t *testing.T) {
-	seed := cashflowOrphanSeed(cashflowOrphanMapped, cashflowOrphanFallback)
-	in := cashflowOrphanInput(cashflowOrphanClassSpend, cashflowOrphanMapped, &cashflowOverride{Category: cashflowOrphanStale})
+	seed := cashflowOrphanSeed(cashflowOrphanMapped, categoryUncategorized)
+	in := cashflowOrphanInput(classSpending, cashflowOrphanMapped, &cashflowOverride{Category: cashflowOrphanStale})
 	data := cashflowOrphanData(seed, in)
 
 	got := data.classifyAll()
@@ -115,11 +110,11 @@ func TestCashflowOrphanOverrideKeepsStoredInput(t *testing.T) {
 }
 
 func TestCashflowOrphanOverrideQueueMembership(t *testing.T) {
-	seed := cashflowOrphanSeed(cashflowOrphanMapped, cashflowOrphanFallback)
+	seed := cashflowOrphanSeed(cashflowOrphanMapped, categoryUncategorized)
 	reviewed := true
 
 	flagged := cashflowOrphanInput("", "", &cashflowOverride{Category: cashflowOrphanStale, Reviewed: &reviewed})
-	plain := cashflowOrphanInput(cashflowOrphanClassSpend, cashflowOrphanMapped, &cashflowOverride{Category: cashflowOrphanStale})
+	plain := cashflowOrphanInput(classSpending, cashflowOrphanMapped, &cashflowOverride{Category: cashflowOrphanStale})
 
 	rows := cashflowOrphanData(seed, flagged, plain).classifyAll()
 	if !cashflowInReview(rows[0], seed) {
@@ -130,8 +125,63 @@ func TestCashflowOrphanOverrideQueueMembership(t *testing.T) {
 	}
 }
 
+func TestCashflowOrphanOverrideEmptySeedChangesNothing(t *testing.T) {
+	in := cashflowOrphanInput(classSpending, cashflowOrphanMapped, &cashflowOverride{Category: cashflowOrphanStale})
+	got := cashflowOrphanData(map[string]bool{}, in).classifyAll()
+	if got[0].Result.Category != cashflowOrphanStale {
+		t.Errorf("with empty seed Result.Category = %q, want stored %q", got[0].Result.Category, cashflowOrphanStale)
+	}
+}
+
+// Every read path must agree with the list: the PATCH response, an empty PATCH and the
+// single-row read all show the effective category, while the stored override stays visible.
+func TestCashflowOrphanOverrideReadPathsAgreeWithList(t *testing.T) {
+	svc, _ := cashflowWriteSetup(t)
+	ctx := context.Background()
+	const stale = "fake-orphan-stale-category"
+	if _, err := svc.DB.ExecContext(ctx, cashflowReviewInsertSQL, cashflowWriteSpendID, stale, cashflowWriteStamp, nil, nil, nil); err != nil {
+		t.Fatalf("insert orphan override: %v", err)
+	}
+
+	page, err := svc.CashflowTransactions(ctx, CashflowTransactionFilter{})
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	var want string
+	for _, it := range page.Items {
+		if it.ID == cashflowWriteSpendID {
+			want = it.Category
+		}
+	}
+	if want == "" || want == stale {
+		t.Fatalf("list category for the row = %q, want the effective category (not %q)", want, stale)
+	}
+
+	patched, err := svc.PatchCashflowOverride(ctx, cashflowWriteSpendID, cashflowWriteParse(t, `{}`))
+	if err != nil {
+		t.Fatalf("empty patch: %v", err)
+	}
+	if patched.Category != want {
+		t.Errorf("empty PATCH Category = %q, want effective %q", patched.Category, want)
+	}
+	if patched.Override == nil || patched.Override.Category != stale {
+		t.Errorf("empty PATCH Override = %+v, want stored category %q", patched.Override, stale)
+	}
+
+	read, err := svc.cashflowTransactionByID(ctx, cashflowWriteSpendID)
+	if err != nil {
+		t.Fatalf("read by id: %v", err)
+	}
+	if read.Category != want {
+		t.Errorf("read by id Category = %q, want effective %q", read.Category, want)
+	}
+	if read.Override == nil || read.Override.Category != stale {
+		t.Errorf("read by id Override = %+v, want stored category %q", read.Override, stale)
+	}
+}
+
 func TestCashflowOrphanOverrideNilSeedChangesNothing(t *testing.T) {
-	in := cashflowOrphanInput(cashflowOrphanClassSpend, cashflowOrphanMapped, &cashflowOverride{Category: cashflowOrphanStale})
+	in := cashflowOrphanInput(classSpending, cashflowOrphanMapped, &cashflowOverride{Category: cashflowOrphanStale})
 	got := cashflowOrphanData(nil, in).classifyAll()
 	if got[0].Result.Category != cashflowOrphanStale {
 		t.Errorf("with nil seed Result.Category = %q, want stored %q", got[0].Result.Category, cashflowOrphanStale)
