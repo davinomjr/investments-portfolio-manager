@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 // Credentials the fake accepts. They are fake on purpose: no real key may
@@ -16,25 +17,46 @@ const (
 	FakePluggyClientID     = "fake-client-id"
 	FakePluggyClientSecret = "fake-client-secret"
 	FakePluggyAPIKey       = "fake-api-key"
+)
 
-	fakePluggyAPIKeyHeader = "X-API-KEY"
-	fakePluggyCursorPrefix = "fake-cursor-"
-	fakePluggyDocumentNull = `{"document":null}`
-	fakePluggyNoPaging     = 0
+// Paths and query keys the accounts sync calls.
+const (
+	fakePathAuth         = "/auth"
+	fakePathItemPrefix   = "/items/"
+	fakePathAccounts     = "/accounts"
+	fakePathBills        = "/bills"
+	fakePathTransactions = "/v2/transactions"
+	fakePathIdentity     = "/identity"
+
+	fakeQueryItemID    = "itemId"
+	fakeQueryAccountID = "accountId"
+	fakeQueryPage      = "page"
+	fakeQueryCursor    = "cursor"
+	fakeQueryDateFrom  = "dateFrom"
+
+	fakeHeaderAPIKey = "X-API-KEY"
+	fakeCursorPrefix = "fake-cursor-"
+	fakeDocumentNull = `{"document":null}`
+	fakeNoPaging     = 0
+	fakeDayLen       = len(time.DateOnly)
+	fakeFirstPage    = "1"
 )
 
 // FakePluggyHelper is the testing surface NewFakePluggy needs. *testing.T
-// satisfies it; the server is closed through Cleanup.
+// satisfies it. Cleanup closes the server.
 type FakePluggyHelper interface {
 	Helper()
 	Fatalf(format string, args ...any)
 	Cleanup(func())
 }
 
-// FakePluggy serves the Pluggy endpoints the accounts sync calls, from data
-// set by the Set methods. Set methods and requests may run concurrently.
+// FakePluggy serves the Pluggy endpoints the accounts sync calls (auth, items,
+// accounts, bills, transactions and identity). It covers only that sync: the
+// positions endpoints are not served and answer 404 on purpose.
+// Set methods and requests may run concurrently.
 type FakePluggy struct {
 	srv *httptest.Server
+	t   FakePluggyHelper
 
 	mu           sync.Mutex
 	items        map[string]json.RawMessage
@@ -44,19 +66,22 @@ type FakePluggy struct {
 	identity     json.RawMessage
 	pageSize     int
 	requests     map[string]int
+	lastQuery    map[string]string
 }
 
 // NewFakePluggy starts the fake server and closes it when the test ends.
 func NewFakePluggy(t FakePluggyHelper) *FakePluggy {
 	t.Helper()
 	f := &FakePluggy{
+		t:            t,
 		items:        map[string]json.RawMessage{},
 		accounts:     map[string][]json.RawMessage{},
 		transactions: map[string][]json.RawMessage{},
 		bills:        map[string][]json.RawMessage{},
-		identity:     json.RawMessage(fakePluggyDocumentNull),
-		pageSize:     fakePluggyNoPaging,
+		identity:     json.RawMessage(fakeDocumentNull),
+		pageSize:     fakeNoPaging,
 		requests:     map[string]int{},
+		lastQuery:    map[string]string{},
 	}
 	f.srv = httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(f.srv.Close)
@@ -66,30 +91,52 @@ func NewFakePluggy(t FakePluggyHelper) *FakePluggy {
 // URL is the base URL to set as the Pluggy base URL.
 func (f *FakePluggy) URL() string { return f.srv.URL }
 
-// SetItems replaces every item. The map is item id to the raw item JSON.
+// SetItems replaces every item. The map is item id to raw item JSON.
 func (f *FakePluggy) SetItems(items map[string]string) {
 	next := make(map[string]json.RawMessage, len(items))
 	for id, body := range items {
-		next[id] = rawFakeJSON(body)
+		if raw, ok := f.rawJSON(body); ok {
+			next[id] = raw
+		}
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.items = next
 }
 
-// SetAccounts replaces the accounts of one item with the raw account JSON objects.
+// SetAccounts replaces one item's accounts with raw account JSON objects.
 func (f *FakePluggy) SetAccounts(itemID string, accounts ...string) {
-	raw := rawFakeList(accounts)
+	raw := f.rawList(accounts)
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.accounts[itemID] = raw
 }
 
-// SetTransactions replaces one account's transactions with the raw JSON
-// objects, e.g. from testfixture.PluggyTransaction. They are served in
-// pages of the size set by SetTransactionPageSize.
+// SetTransactions replaces one account's transactions. Each body must be a
+// JSON object whose description carries the fake prefix, so build them with
+// FullPluggyTransaction or PluggyTransaction. A bad body fails the test and
+// nothing is stored. Served in pages of the size from SetTransactionPageSize.
 func (f *FakePluggy) SetTransactions(accountID string, results ...string) {
-	raw := rawFakeList(results)
+	f.t.Helper()
+	raw := make([]json.RawMessage, 0, len(results))
+	for _, body := range results {
+		item, ok := f.rawJSON(body)
+		if !ok {
+			return
+		}
+		var desc struct {
+			Description string `json:"description"`
+		}
+		if err := json.Unmarshal(item, &desc); err != nil {
+			f.t.Fatalf("transaction body is not an object: %v", err)
+			return
+		}
+		if !HasPrefix(desc.Description) {
+			f.t.Fatalf("transaction description %q lacks the %q prefix", desc.Description, DescriptionPrefix)
+			return
+		}
+		raw = append(raw, item)
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.transactions[accountID] = raw
@@ -103,20 +150,21 @@ func (f *FakePluggy) SetTransactionPageSize(size int) {
 	f.pageSize = size
 }
 
-// SetBills replaces one account's bills with the raw bill JSON objects.
+// SetBills replaces one account's bills with raw bill JSON objects.
 func (f *FakePluggy) SetBills(accountID string, bills ...string) {
-	raw := rawFakeList(bills)
+	raw := f.rawList(bills)
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.bills[accountID] = raw
 }
 
-// SetIdentityDocument sets the document GET /identity returns for every item.
-// An empty string returns a null document.
+// SetIdentityDocument sets the document GET /identity returns. An empty
+// string returns a null document.
 func (f *FakePluggy) SetIdentityDocument(document string) {
-	body := json.RawMessage(fakePluggyDocumentNull)
+	body := json.RawMessage(fakeDocumentNull)
 	if document != "" {
-		body, _ = json.Marshal(map[string]string{"document": document})
+		encoded, _ := json.Marshal(map[string]string{"document": document})
+		body = encoded
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -130,30 +178,39 @@ func (f *FakePluggy) Requests(path string) int {
 	return f.requests[path]
 }
 
+// LastQuery returns the raw query string of the last request to path, or ""
+// if none arrived.
+func (f *FakePluggy) LastQuery(path string) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.lastQuery[path]
+}
+
 func (f *FakePluggy) serve(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	f.requests[r.URL.Path]++
+	f.lastQuery[r.URL.Path] = r.URL.RawQuery
 	f.mu.Unlock()
 
-	if r.URL.Path == "/auth" {
+	if r.URL.Path == fakePathAuth {
 		f.serveAuth(w, r)
 		return
 	}
-	if r.Header.Get(fakePluggyAPIKeyHeader) != FakePluggyAPIKey {
+	if r.Header.Get(fakeHeaderAPIKey) != FakePluggyAPIKey {
 		writeFakeJSON(w, http.StatusForbidden, map[string]string{"detail": "invalid api key"})
 		return
 	}
 	query := r.URL.Query()
 	switch {
-	case strings.HasPrefix(r.URL.Path, "/items/"):
-		f.serveItem(w, strings.TrimPrefix(r.URL.Path, "/items/"))
-	case r.URL.Path == "/accounts":
-		f.serveList(w, query.Get("page"), f.snapshotList(func() map[string][]json.RawMessage { return f.accounts }, query.Get("itemId")))
-	case r.URL.Path == "/bills":
-		f.serveList(w, query.Get("page"), f.snapshotList(func() map[string][]json.RawMessage { return f.bills }, query.Get("accountId")))
-	case r.URL.Path == "/v2/transactions":
-		f.serveTransactions(w, query.Get("accountId"), query.Get("cursor"))
-	case r.URL.Path == "/identity":
+	case strings.HasPrefix(r.URL.Path, fakePathItemPrefix):
+		f.serveItem(w, strings.TrimPrefix(r.URL.Path, fakePathItemPrefix))
+	case r.URL.Path == fakePathAccounts:
+		f.serveList(w, query.Get(fakeQueryPage), f.listFor(f.accounts, query.Get(fakeQueryItemID)))
+	case r.URL.Path == fakePathBills:
+		f.serveList(w, query.Get(fakeQueryPage), f.listFor(f.bills, query.Get(fakeQueryAccountID)))
+	case r.URL.Path == fakePathTransactions:
+		f.serveTransactions(w, query.Get(fakeQueryAccountID), query.Get(fakeQueryCursor), query.Get(fakeQueryDateFrom))
+	case r.URL.Path == fakePathIdentity:
 		f.mu.Lock()
 		body := f.identity
 		f.mu.Unlock()
@@ -187,17 +244,17 @@ func (f *FakePluggy) serveItem(w http.ResponseWriter, id string) {
 	writeFakeRaw(w, body)
 }
 
-// snapshotList copies the list for key while holding the lock.
-func (f *FakePluggy) snapshotList(pick func() map[string][]json.RawMessage, key string) []json.RawMessage {
+// listFor copies the list stored under key while holding the lock.
+func (f *FakePluggy) listFor(store map[string][]json.RawMessage, key string) []json.RawMessage {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return append([]json.RawMessage(nil), pick()[key]...)
+	return append([]json.RawMessage(nil), store[key]...)
 }
 
-// serveList answers the one page the fake has for accounts and bills.
-// Any later page is empty, which ends the client's loop.
+// serveList answers the single page the fake has for accounts and bills.
+// Later pages are empty, which ends the client's loop.
 func (f *FakePluggy) serveList(w http.ResponseWriter, page string, results []json.RawMessage) {
-	if page != "" && page != "1" {
+	if page != "" && page != fakeFirstPage {
 		results = nil
 	}
 	if results == nil {
@@ -211,13 +268,16 @@ func (f *FakePluggy) serveList(w http.ResponseWriter, page string, results []jso
 	}{Page: 1, Total: len(results), TotalPages: 1, Results: results})
 }
 
-// serveTransactions pages by offset. The cursor is "fake-cursor-<offset>",
-// and next repeats accountId, as the client requires.
-func (f *FakePluggy) serveTransactions(w http.ResponseWriter, accountID, cursor string) {
+// serveTransactions filters by dateFrom, then pages by offset. The cursor is
+// fakeCursorPrefix+offset, and next repeats accountId and dateFrom as the
+// client requires.
+func (f *FakePluggy) serveTransactions(w http.ResponseWriter, accountID, cursor, dateFrom string) {
 	f.mu.Lock()
-	all := append([]json.RawMessage(nil), f.transactions[accountID]...)
+	stored := f.transactions[accountID]
 	size := f.pageSize
 	f.mu.Unlock()
+
+	all := filterFromDate(stored, dateFrom)
 
 	start := 0
 	if cursor != "" {
@@ -240,8 +300,11 @@ func (f *FakePluggy) serveTransactions(w http.ResponseWriter, accountID, cursor 
 	var next *string
 	if end < len(all) {
 		v := url.Values{}
-		v.Set("accountId", accountID)
-		v.Set("cursor", fakePluggyCursorPrefix+strconv.Itoa(end))
+		v.Set(fakeQueryAccountID, accountID)
+		if dateFrom != "" {
+			v.Set(fakeQueryDateFrom, dateFrom)
+		}
+		v.Set(fakeQueryCursor, fakeCursorPrefix+strconv.Itoa(end))
 		s := "?" + v.Encode()
 		next = &s
 	}
@@ -251,8 +314,31 @@ func (f *FakePluggy) serveTransactions(w http.ResponseWriter, accountID, cursor 
 	}{Results: results, Next: next})
 }
 
+// filterFromDate keeps rows whose date (first YYYY-MM-DD characters) is on or
+// after dateFrom. A row without a parsable date is always kept.
+func filterFromDate(rows []json.RawMessage, dateFrom string) []json.RawMessage {
+	if dateFrom == "" {
+		return append([]json.RawMessage(nil), rows...)
+	}
+	kept := make([]json.RawMessage, 0, len(rows))
+	for _, row := range rows {
+		var tx struct {
+			Date string `json:"date"`
+		}
+		if err := json.Unmarshal(row, &tx); err != nil || len(tx.Date) < fakeDayLen {
+			kept = append(kept, row)
+			continue
+		}
+		day := tx.Date[:fakeDayLen]
+		if _, err := time.Parse(time.DateOnly, day); err != nil || day >= dateFrom {
+			kept = append(kept, row)
+		}
+	}
+	return kept
+}
+
 func parseFakeCursor(cursor string) (int, bool) {
-	raw, ok := strings.CutPrefix(cursor, fakePluggyCursorPrefix)
+	raw, ok := strings.CutPrefix(cursor, fakeCursorPrefix)
 	if !ok {
 		return 0, false
 	}
@@ -263,18 +349,22 @@ func parseFakeCursor(cursor string) (int, bool) {
 	return offset, true
 }
 
-// rawFakeJSON panics on invalid JSON: a bad fixture is a bug in the test.
-func rawFakeJSON(body string) json.RawMessage {
+// rawJSON reports a failed test and returns false when body is not valid JSON.
+func (f *FakePluggy) rawJSON(body string) (json.RawMessage, bool) {
+	f.t.Helper()
 	if !json.Valid([]byte(body)) {
-		panic("testfixture: fake Pluggy body is not valid JSON")
+		f.t.Fatalf("fake Pluggy body is not valid JSON")
+		return nil, false
 	}
-	return json.RawMessage(body)
+	return json.RawMessage(body), true
 }
 
-func rawFakeList(bodies []string) []json.RawMessage {
+func (f *FakePluggy) rawList(bodies []string) []json.RawMessage {
 	out := make([]json.RawMessage, 0, len(bodies))
 	for _, body := range bodies {
-		out = append(out, rawFakeJSON(body))
+		if raw, ok := f.rawJSON(body); ok {
+			out = append(out, raw)
+		}
 	}
 	return out
 }
@@ -282,8 +372,8 @@ func rawFakeList(bodies []string) []json.RawMessage {
 func writeFakeJSON(w http.ResponseWriter, code int, v any) {
 	body, err := json.Marshal(v)
 	if err != nil {
-		code = http.StatusInternalServerError
-		body = []byte(`{"detail":"fake encode failed"}`)
+		writeFakeRaw(w, []byte(`{"detail":"fake encode failed"}`), http.StatusInternalServerError)
+		return
 	}
 	writeFakeRaw(w, body, code)
 }

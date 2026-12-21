@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 )
 
 const DescriptionPrefix = "FAKE TX: "
@@ -55,4 +56,104 @@ func PluggyTransaction(h Helper, description string, amount float64) (string, er
 		"amount":      amount,
 	})
 	return string(data), err
+}
+
+// PluggyTxInput describes one fake Pluggy transaction. Description is a suffix:
+// the fake prefix is added. Empty Status means POSTED. Empty party fields omit
+// that party; a party with no fields omits paymentData entirely.
+type PluggyTxInput struct {
+	ID                      string
+	Date                    string // YYYY-MM-DD
+	Type                    string // CREDIT or DEBIT
+	Status                  string
+	Amount                  float64
+	AmountInAccountCurrency *float64
+	CategoryID              string
+	Description             string
+	PayerDocument           string
+	PayerISPB               string
+	ReceiverDocument        string
+	ReceiverISPB            string
+}
+
+const (
+	fakeTxDefaultStatus = "POSTED"
+	fakeTxCurrency      = "BRL"
+	fakeTxDocumentType  = "CPF"
+	// The sync reads dates as RFC3339 and maps them to BRT; T03:00:00Z is BRT midnight.
+	fakeTxTimeSuffix = "T03:00:00Z"
+)
+
+type fakeTxParty struct {
+	DocumentNumber *fakeTxDocument `json:"documentNumber,omitempty"`
+	ISPB           string          `json:"routingNumberISPB,omitempty"`
+}
+
+type fakeTxDocument struct {
+	Type  string `json:"type"`
+	Value string `json:"value"`
+}
+
+type fakeTxPaymentData struct {
+	Payer    *fakeTxParty `json:"payer,omitempty"`
+	Receiver *fakeTxParty `json:"receiver,omitempty"`
+}
+
+// FullPluggyTransaction returns the raw JSON of one transaction in the shape
+// the accounts sync maps. The description always carries the fake prefix.
+func FullPluggyTransaction(h Helper, in PluggyTxInput) (string, error) {
+	h.Helper()
+	if in.Type != "CREDIT" && in.Type != "DEBIT" {
+		h.Fatalf("transaction type %q is neither CREDIT nor DEBIT", in.Type)
+		return "", fmt.Errorf("transaction type %q is invalid", in.Type)
+	}
+	if _, err := time.Parse(time.DateOnly, in.Date); err != nil {
+		h.Fatalf("transaction date %q is not YYYY-MM-DD", in.Date)
+		return "", fmt.Errorf("transaction date %q is invalid", in.Date)
+	}
+	status := in.Status
+	if status == "" {
+		status = fakeTxDefaultStatus
+	}
+	type tx struct {
+		ID                      string             `json:"id"`
+		Date                    string             `json:"date"`
+		Description             string             `json:"description"`
+		CurrencyCode            string             `json:"currencyCode"`
+		Amount                  float64            `json:"amount"`
+		AmountInAccountCurrency *float64           `json:"amountInAccountCurrency,omitempty"`
+		CategoryID              string             `json:"categoryId,omitempty"`
+		Status                  string             `json:"status"`
+		Type                    string             `json:"type"`
+		PaymentData             *fakeTxPaymentData `json:"paymentData,omitempty"`
+	}
+	out := tx{
+		ID:                      in.ID,
+		Date:                    in.Date + fakeTxTimeSuffix,
+		Description:             Description(in.Description),
+		CurrencyCode:            fakeTxCurrency,
+		Amount:                  in.Amount,
+		AmountInAccountCurrency: in.AmountInAccountCurrency,
+		CategoryID:              in.CategoryID,
+		Status:                  status,
+		Type:                    in.Type,
+	}
+	payer := fakeTxPartyOf(fakeTxDocumentType, in.PayerDocument, in.PayerISPB)
+	receiver := fakeTxPartyOf(fakeTxDocumentType, in.ReceiverDocument, in.ReceiverISPB)
+	if payer != nil || receiver != nil {
+		out.PaymentData = &fakeTxPaymentData{Payer: payer, Receiver: receiver}
+	}
+	data, err := json.Marshal(out)
+	return string(data), err
+}
+
+func fakeTxPartyOf(docType, document, ispb string) *fakeTxParty {
+	if document == "" && ispb == "" {
+		return nil
+	}
+	party := &fakeTxParty{ISPB: ispb}
+	if document != "" {
+		party.DocumentNumber = &fakeTxDocument{Type: docType, Value: document}
+	}
+	return party
 }
