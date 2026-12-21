@@ -32,7 +32,7 @@ const (
 	cashflowOverrideHTTPDetailBody  = "invalid override"
 	cashflowOverrideHTTPNotFound    = "transaction not found"
 	cashflowOverrideHTTPMaxBody     = 4 << 10
-	cashflowOverrideHTTPFullInsert  = `INSERT INTO transaction_overrides(transaction_id, category, updated_at, month_offset, kind, reviewed) VALUES(?, 'Groceries', '2026-12-01T00:00:00Z', 1, 'spending', 1)`
+	cashflowOverrideHTTPFullInsert  = `INSERT INTO transaction_overrides(transaction_id, category, updated_at, month_offset, kind, reviewed) VALUES(?, ?, '2026-12-01T00:00:00Z', 1, 'spending', 1)`
 	cashflowOverrideHTTPOtherSQL    = `SELECT name FROM cashflow_categories WHERE kind = 'spending' AND name <> ? ORDER BY name LIMIT 1`
 	cashflowOverrideHTTPIncomeSQL   = `SELECT name FROM cashflow_categories WHERE kind = 'income' ORDER BY name LIMIT 1`
 	cashflowOverrideHTTPRowSQL      = `SELECT category || '|' || IFNULL(CAST(month_offset AS TEXT), 'NULL') || '|' || IFNULL(kind, 'NULL') || '|' || IFNULL(CAST(reviewed AS TEXT), 'NULL') FROM transaction_overrides WHERE transaction_id = ?`
@@ -120,7 +120,7 @@ func cashflowOverrideHTTPSeedFull(t *testing.T, database *sql.DB, id string) {
 	if _, err := database.Exec(cashflowOverrideHTTPDeleteSQL); err != nil {
 		t.Fatalf("reset overrides: %v", err)
 	}
-	if _, err := database.Exec(cashflowOverrideHTTPFullInsert, id); err != nil {
+	if _, err := database.Exec(cashflowOverrideHTTPFullInsert, id, cashflowOverrideHTTPGroceries); err != nil {
 		t.Fatalf("seed full override: %v", err)
 	}
 }
@@ -148,7 +148,7 @@ func TestCashflowOverrideRequiresAuth401(t *testing.T) {
 	database, h := newCashflowOverrideFixture(t)
 	before := cashflowOverrideHTTPTable(t, database)
 
-	rec := patchCashflowOverrideHTTP(t, h, false, cashflowOverrideHTTPSpendID, `{"category":"Groceries"}`)
+	rec := patchCashflowOverrideHTTP(t, h, false, cashflowOverrideHTTPSpendID, fmt.Sprintf(`{"category":%q}`, cashflowOverrideHTTPGroceries))
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("status = %d, want 401: %s", rec.Code, rec.Body.String())
 	}
@@ -161,7 +161,7 @@ func TestCashflowOverrideUnknownIDIs404(t *testing.T) {
 	database, h := newCashflowOverrideFixture(t)
 	before := cashflowOverrideHTTPTable(t, database)
 
-	rec := patchCashflowOverrideHTTP(t, h, true, cashflowOverrideHTTPMissingID, `{"category":"Groceries"}`)
+	rec := patchCashflowOverrideHTTP(t, h, true, cashflowOverrideHTTPMissingID, fmt.Sprintf(`{"category":%q}`, cashflowOverrideHTTPGroceries))
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("status = %d, want 404: %s", rec.Code, rec.Body.String())
 	}
@@ -176,7 +176,7 @@ func TestCashflowOverrideUnknownIDIs404(t *testing.T) {
 func TestCashflowOverrideCategoryStoresAndReturnsRow(t *testing.T) {
 	database, h := newCashflowOverrideFixture(t)
 
-	rec := patchCashflowOverrideHTTP(t, h, true, cashflowOverrideHTTPSpendID, `{"category":"Groceries"}`)
+	rec := patchCashflowOverrideHTTP(t, h, true, cashflowOverrideHTTPSpendID, fmt.Sprintf(`{"category":%q}`, cashflowOverrideHTTPGroceries))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200: %s", rec.Code, rec.Body.String())
 	}
@@ -187,7 +187,7 @@ func TestCashflowOverrideCategoryStoresAndReturnsRow(t *testing.T) {
 	if item.Override == nil || item.Override.Category != cashflowOverrideHTTPGroceries || item.Override.Reviewed == nil || !*item.Override.Reviewed {
 		t.Fatalf("override = %+v, want category Groceries and reviewed", item.Override)
 	}
-	if got := cashflowOverrideHTTPRow(t, database, cashflowOverrideHTTPSpendID); got != "Groceries|NULL|NULL|1" {
+	if got := cashflowOverrideHTTPRow(t, database, cashflowOverrideHTTPSpendID); got != cashflowOverrideHTTPGroceries+"|NULL|NULL|1" {
 		t.Fatalf("stored row = %q, want Groceries|NULL|NULL|1", got)
 	}
 }
@@ -199,9 +199,9 @@ func TestCashflowOverrideFieldAloneKeepsOthers(t *testing.T) {
 	tests := []struct {
 		name, body, want string
 	}{
-		{"offset", `{"month_offset":-1}`, "Groceries|-1|spending|1"},
-		{"reviewed null", `{"reviewed":null}`, "Groceries|1|spending|NULL"},
-		{"kind null", `{"kind":null}`, "Groceries|1|NULL|1"},
+		{"offset", `{"month_offset":-1}`, cashflowOverrideHTTPGroceries + "|-1|spending|1"},
+		{"reviewed null", `{"reviewed":null}`, cashflowOverrideHTTPGroceries + "|1|spending|NULL"},
+		{"kind null", `{"kind":null}`, cashflowOverrideHTTPGroceries + "|1|NULL|1"},
 		{"category null under spending kind", `{"category":null}`, "|1|spending|1"},
 		{"category change", fmt.Sprintf(`{"category":%q}`, other), other + "|1|spending|1"},
 	}
@@ -244,7 +244,7 @@ func TestCashflowOverrideClearingEveryFieldRemovesRow(t *testing.T) {
 func TestCashflowOverrideUnreviewReturnsRowToQueue(t *testing.T) {
 	database, h := newCashflowOverrideFixture(t)
 
-	rec := patchCashflowOverrideHTTP(t, h, true, cashflowOverrideHTTPGenericID, `{"category":"Groceries"}`)
+	rec := patchCashflowOverrideHTTP(t, h, true, cashflowOverrideHTTPGenericID, fmt.Sprintf(`{"category":%q}`, cashflowOverrideHTTPGroceries))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("reviewing: status = %d: %s", rec.Code, rec.Body.String())
 	}
@@ -259,7 +259,7 @@ func TestCashflowOverrideUnreviewReturnsRowToQueue(t *testing.T) {
 	if !cashflowQueueIDs(cashflowQueuePageOK(t, getCashflowReview(t, h, true, "")).Items)[cashflowOverrideHTTPGenericID] {
 		t.Fatalf("un-reviewed row is missing from the To Review queue")
 	}
-	if got := cashflowOverrideHTTPRow(t, database, cashflowOverrideHTTPGenericID); got != "Groceries|NULL|NULL|NULL" {
+	if got := cashflowOverrideHTTPRow(t, database, cashflowOverrideHTTPGenericID); got != cashflowOverrideHTTPGroceries+"|NULL|NULL|NULL" {
 		t.Fatalf("stored row = %q, want Groceries|NULL|NULL|NULL", got)
 	}
 }
@@ -301,7 +301,7 @@ func TestCashflowOverrideRejectsWithFixedDetailAndWritesNothing(t *testing.T) {
 		{"category not in seed", cashflowOverrideHTTPSpendID, `{"category":"FAKECATVALUE"}`, "category does not fit the kind"},
 		{"spending kind with income category", cashflowOverrideHTTPSpendID, fmt.Sprintf(`{"kind":"spending","category":%q}`, income), "category does not fit the kind"},
 		{"spending kind on generic transfer without category", cashflowOverrideHTTPGenericID, `{"kind":"spending"}`, "kind needs a category"},
-		{"category on not counted row without kind", cashflowOverrideHTTPExchangeID, `{"category":"Groceries"}`, "category needs a kind"},
+		{"category on not counted row without kind", cashflowOverrideHTTPExchangeID, fmt.Sprintf(`{"category":%q}`, cashflowOverrideHTTPGroceries), "category needs a kind"},
 		{"reviewed true on not counted row without kind", cashflowOverrideHTTPExchangeID, `{"reviewed":true}`, "reviewed needs a kind"},
 		{"unknown key", cashflowOverrideHTTPSpendID, `{"amount":"FAKEKEYVALUE"}`, cashflowOverrideHTTPDetailBody},
 		{"invalid json", cashflowOverrideHTTPSpendID, `{"category":"FAKEJSON"`, cashflowOverrideHTTPDetailBody},

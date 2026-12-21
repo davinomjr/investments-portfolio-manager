@@ -1,10 +1,13 @@
 package services
 
 import (
+	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"time"
 
 	"investments-portfolio-manager/backend/internal/models"
@@ -29,6 +32,7 @@ const (
 	cashflowReviewedStored = 1
 
 	cashflowCategoryKindsSQL  = `SELECT name, kind FROM cashflow_categories`
+	cashflowOverrideReadSQL   = `SELECT category, month_offset, kind, reviewed FROM transaction_overrides WHERE transaction_id = ?`
 	cashflowOverrideDeleteSQL = `DELETE FROM transaction_overrides WHERE transaction_id = ?`
 	cashflowOverrideUpsertSQL = `INSERT INTO transaction_overrides(transaction_id, category, updated_at, month_offset, kind, reviewed)
 		VALUES(?, ?, ?, ?, ?, ?)
@@ -46,33 +50,55 @@ func CashflowOverrideRejection(err error) (detail string, ok bool) {
 	return "", false
 }
 
-// ParseCashflowOverridePatch decodes a request body. An absent key is not set, a JSON null
-// clears the field, and any other type or unknown key is an error.
+// ParseCashflowOverridePatch decodes a request body as one JSON object. An absent key is not
+// set, a JSON null clears the field, and a wrong type, an unknown key, a repeated key or any
+// trailing data is an error.
 func ParseCashflowOverridePatch(body []byte) (CashflowOverridePatch, error) {
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(body, &fields); err != nil || fields == nil {
+	dec := json.NewDecoder(bytes.NewReader(body))
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
 		return CashflowOverridePatch{}, errOverrideBody
 	}
 	var p CashflowOverridePatch
-	var err error
-	for key, raw := range fields {
-		switch key {
-		case cashflowFieldCategory:
-			p.Category, err = cashflowParsePatchField[string](raw)
-		case cashflowFieldMonthOffset:
-			p.MonthOffset, err = cashflowParsePatchField[int](raw)
-		case cashflowFieldKind:
-			p.Kind, err = cashflowParsePatchField[string](raw)
-		case cashflowFieldReviewed:
-			p.Reviewed, err = cashflowParsePatchField[bool](raw)
-		default:
+	seen := map[string]bool{}
+	for dec.More() {
+		tok, err := dec.Token()
+		key, isKey := tok.(string)
+		if err != nil || !isKey || seen[key] {
 			return CashflowOverridePatch{}, errOverrideBody
 		}
-		if err != nil {
+		seen[key] = true
+		var raw json.RawMessage
+		if err := dec.Decode(&raw); err != nil {
+			return CashflowOverridePatch{}, errOverrideBody
+		}
+		if err := cashflowSetPatchField(&p, key, raw); err != nil {
 			return CashflowOverridePatch{}, errOverrideBody
 		}
 	}
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('}') {
+		return CashflowOverridePatch{}, errOverrideBody
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return CashflowOverridePatch{}, errOverrideBody
+	}
 	return p, nil
+}
+
+func cashflowSetPatchField(p *CashflowOverridePatch, key string, raw json.RawMessage) error {
+	var err error
+	switch key {
+	case cashflowFieldCategory:
+		p.Category, err = cashflowParsePatchField[string](raw)
+	case cashflowFieldMonthOffset:
+		p.MonthOffset, err = cashflowParsePatchField[int](raw)
+	case cashflowFieldKind:
+		p.Kind, err = cashflowParsePatchField[string](raw)
+	case cashflowFieldReviewed:
+		p.Reviewed, err = cashflowParsePatchField[bool](raw)
+	default:
+		return errOverrideBody
+	}
+	return err
 }
 
 func cashflowParsePatchField[T any](raw json.RawMessage) (cashflowPatch[T], error) {
@@ -89,6 +115,14 @@ func cashflowParsePatchField[T any](raw json.RawMessage) (cashflowPatch[T], erro
 // PatchCashflowOverride validates the patch against the row, stores the result in one SQL
 // transaction and returns the row as the classifier now sees it. A rejected patch writes nothing.
 func (s *Service) PatchCashflowOverride(ctx context.Context, id string, p CashflowOverridePatch) (models.CashflowTransaction, error) {
+	return s.patchCashflowOverride(ctx, id, p, nil)
+}
+
+// patchCashflowOverride loads the classification context before the write transaction, since
+// it depends on the stored override only through the kind-less natural kind, which the
+// category and offset fields never change. afterLoad runs between the load and the
+// transaction; tests use it to land a concurrent write there.
+func (s *Service) patchCashflowOverride(ctx context.Context, id string, p CashflowOverridePatch, afterLoad func()) (models.CashflowTransaction, error) {
 	data, err := s.loadCashflow(ctx)
 	if err != nil {
 		return models.CashflowTransaction{}, err
@@ -97,18 +131,121 @@ func (s *Service) PatchCashflowOverride(ctx context.Context, id string, p Cashfl
 	if !ok {
 		return models.CashflowTransaction{}, ErrCashflowTransactionNotFound
 	}
+	// An empty patch is a read: it must not touch updated_at or the stored row.
+	if cashflowPatchEmpty(p) {
+		return cashflowTransactionView(cashflowClassified{Input: in, Result: classifyCashflow(in)}, cashflowAccountNames(data)[in.Row.AccountID]), nil
+	}
 	ovCtx, err := s.cashflowOverrideContextFor(ctx, in)
 	if err != nil {
 		return models.CashflowTransaction{}, err
 	}
-	next, remove, err := cashflowResolveOverride(cashflowStateOf(in.Override), p, ovCtx)
-	if err != nil {
-		return models.CashflowTransaction{}, err
+	if afterLoad != nil {
+		afterLoad()
 	}
-	if err := s.writeCashflowOverride(ctx, id, next, remove); err != nil {
+	if err := s.writeCashflowOverrideTx(ctx, id, p, ovCtx); err != nil {
 		return models.CashflowTransaction{}, err
 	}
 	return s.cashflowTransactionByID(ctx, id)
+}
+
+func cashflowPatchEmpty(p CashflowOverridePatch) bool {
+	return !p.Category.Set && !p.MonthOffset.Set && !p.Kind.Set && !p.Reviewed.Set
+}
+
+// writeCashflowOverrideTx takes the write lock first, then reads the row's stored override
+// inside the lock, so a patch always starts from the state the database holds at that moment.
+func (s *Service) writeCashflowOverrideTx(ctx context.Context, id string, p CashflowOverridePatch, ovCtx cashflowOverrideContext) error {
+	conn, err := s.DB.Conn(ctx)
+	if err != nil {
+		return fmt.Errorf("open override connection: %w", err)
+	}
+	defer func() { _ = conn.Close() }()
+
+	// BEGIN IMMEDIATE takes the write lock before the first read, so a concurrent writer waits out busy_timeout.
+	if _, err := conn.ExecContext(ctx, `BEGIN IMMEDIATE`); err != nil {
+		return fmt.Errorf("begin override write: %w", err)
+	}
+	if err := s.applyCashflowOverrideLocked(ctx, conn, id, p, ovCtx); err != nil {
+		rollbackCashflowOverride(conn)
+		return err
+	}
+	if _, err := conn.ExecContext(ctx, `COMMIT`); err != nil {
+		rollbackCashflowOverride(conn)
+		return fmt.Errorf("commit override write: %w", err)
+	}
+	return nil
+}
+
+// applyCashflowOverrideLocked runs inside the BEGIN IMMEDIATE transaction opened by the caller.
+func (s *Service) applyCashflowOverrideLocked(ctx context.Context, conn *sql.Conn, id string, p CashflowOverridePatch, ovCtx cashflowOverrideContext) error {
+	cur, err := readCashflowOverride(ctx, conn, id)
+	if err != nil {
+		return err
+	}
+	next, remove, err := cashflowResolveOverride(cur, p, ovCtx)
+	if err != nil {
+		return err
+	}
+	return writeCashflowOverrideLocked(ctx, conn, id, next, remove, s.pluggyNow().UTC().Format(time.RFC3339))
+}
+
+// rollbackCashflowOverride uses a background context so a cancelled caller cannot leave the write lock held.
+func rollbackCashflowOverride(conn *sql.Conn) {
+	_, _ = conn.ExecContext(context.Background(), `ROLLBACK`)
+}
+
+// readCashflowOverride returns the stored override of one row, or the zero state when it has none.
+func readCashflowOverride(ctx context.Context, conn *sql.Conn, id string) (cashflowOverrideState, error) {
+	var (
+		category string
+		month    sql.NullInt64
+		kind     sql.NullString
+		reviewed sql.NullInt64
+	)
+	err := conn.QueryRowContext(ctx, cashflowOverrideReadSQL, id).Scan(&category, &month, &kind, &reviewed)
+	if errors.Is(err, sql.ErrNoRows) {
+		return cashflowOverrideState{}, nil
+	}
+	if err != nil {
+		return cashflowOverrideState{}, fmt.Errorf("read override: %w", err)
+	}
+	st := cashflowOverrideState{Category: category}
+	if month.Valid {
+		v := int(month.Int64)
+		st.MonthOffset = &v
+	}
+	if kind.Valid {
+		k := kind.String
+		st.Kind = &k
+	}
+	if reviewed.Valid {
+		b := reviewed.Int64 != 0
+		st.Reviewed = &b
+	}
+	return st, nil
+}
+
+func writeCashflowOverrideLocked(ctx context.Context, conn *sql.Conn, id string, st cashflowOverrideState, remove bool, stamp string) error {
+	if remove {
+		if _, err := conn.ExecContext(ctx, cashflowOverrideDeleteSQL, id); err != nil {
+			return fmt.Errorf("delete override: %w", err)
+		}
+		return nil
+	}
+	var month, kind, reviewed any
+	if st.MonthOffset != nil {
+		month = *st.MonthOffset
+	}
+	if st.Kind != nil {
+		kind = *st.Kind
+	}
+	if st.Reviewed != nil && *st.Reviewed {
+		reviewed = cashflowReviewedStored
+	}
+	if _, err := conn.ExecContext(ctx, cashflowOverrideUpsertSQL, id, st.Category, stamp, month, kind, reviewed); err != nil {
+		return fmt.Errorf("upsert override: %w", err)
+	}
+	return nil
 }
 
 func cashflowFindInput(data cashflowData, id string) (cashflowInput, bool) {
@@ -191,51 +328,6 @@ func (s *Service) loadCashflowCategoryKinds(ctx context.Context) (spending, inco
 		return nil, nil, fmt.Errorf("iterate cashflow category kinds: %w", err)
 	}
 	return spending, income, nil
-}
-
-func cashflowStateOf(o *cashflowOverride) cashflowOverrideState {
-	if o == nil {
-		return cashflowOverrideState{}
-	}
-	return cashflowOverrideState{
-		Category:    o.Category,
-		MonthOffset: copyPtr(o.MonthOffset),
-		Kind:        copyPtr(o.Kind),
-		Reviewed:    copyPtr(o.Reviewed),
-	}
-}
-
-func (s *Service) writeCashflowOverride(ctx context.Context, id string, st cashflowOverrideState, remove bool) error {
-	tx, err := s.DB.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("begin override write: %w", err)
-	}
-	defer tx.Rollback()
-
-	if remove {
-		if _, err := tx.ExecContext(ctx, cashflowOverrideDeleteSQL, id); err != nil {
-			return fmt.Errorf("delete override: %w", err)
-		}
-	} else {
-		var month, kind, reviewed any
-		if st.MonthOffset != nil {
-			month = *st.MonthOffset
-		}
-		if st.Kind != nil {
-			kind = *st.Kind
-		}
-		if st.Reviewed != nil && *st.Reviewed {
-			reviewed = cashflowReviewedStored
-		}
-		stamp := s.pluggyNow().UTC().Format(time.RFC3339)
-		if _, err := tx.ExecContext(ctx, cashflowOverrideUpsertSQL, id, st.Category, stamp, month, kind, reviewed); err != nil {
-			return fmt.Errorf("upsert override: %w", err)
-		}
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("commit override write: %w", err)
-	}
-	return nil
 }
 
 func (s *Service) cashflowTransactionByID(ctx context.Context, id string) (models.CashflowTransaction, error) {
