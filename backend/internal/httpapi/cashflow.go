@@ -116,8 +116,8 @@ func parseCashflowPaging(q url.Values) (page, size int, bad string) {
 	return page, size, ""
 }
 
-// cashflowSearchMaxQueryBytes bounds the query so one request cannot make the matcher do
-// unbounded work; the cap is on raw bytes, as the request line is.
+// cashflowSearchMaxQueryBytes caps the decoded q, in UTF-8 bytes after percent-decoding, so a
+// percent-encoded value cannot slip past the cap on its raw request length.
 const cashflowSearchMaxQueryBytes = 200
 
 // handleCashflowSearch returns one page of rows from every month matching q. q is required
@@ -125,7 +125,7 @@ const cashflowSearchMaxQueryBytes = 200
 func (s *Server) handleCashflowSearch(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	query := q.Get(cashflowSearchParamQuery)
-	if strings.TrimSpace(query) == "" || len(query) > cashflowSearchMaxQueryBytes {
+	if strings.TrimSpace(query) == "" || len(query) > cashflowSearchMaxQueryBytes || !services.ValidCashflowSearchTerms(query) {
 		writeErr(w, cashflowSearchDetailQuery, http.StatusBadRequest)
 		return
 	}

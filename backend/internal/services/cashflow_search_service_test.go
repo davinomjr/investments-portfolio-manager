@@ -26,17 +26,17 @@ const (
 
 func cashflowSearchSvcRows() []cashflowOracleRow {
 	return []cashflowOracleRow{
-		{ID: "srch-credit", Account: "a", Date: "2026-10-05", Type: "CREDIT", Cents: 435010, Desc: "Transfer in"},
-		{ID: "srch-debit", Account: "a", Date: "2026-11-07", Type: "DEBIT", Cents: -435099, Desc: "Pix out"},
-		{ID: "srch-435", Account: "a", Date: "2026-11-08", Type: "DEBIT", Cents: -43500, Desc: "Pix small"},
-		{ID: "srch-43500", Account: "a", Date: "2026-12-02", Type: "DEBIT", Cents: -4350000, Desc: "Pix big"},
-		{ID: "srch-uber50", Account: "a", Date: "2026-10-12", Type: "DEBIT", Cents: -5000, Desc: "Uber trip"},
-		{ID: "srch-uber40", Account: "a", Date: "2026-11-12", Type: "DEBIT", Cents: -4000, Desc: "Uber trip"},
-		{ID: "srch-food50", Account: "a", Date: "2026-11-13", Type: "DEBIT", Cents: -5000, Desc: "Padaria Sol"},
-		{ID: "srch-pad1", Account: "a", Date: "2026-10-20", Type: "DEBIT", Cents: -900, Desc: "Padaria Centro"},
-		{ID: "srch-pad2", Account: "a", Date: "2026-12-05", Type: "DEBIT", Cents: -1200, Desc: "PADARIA norte"},
-		{ID: "srch-acai", Account: "a", Date: "2026-12-03", Type: "DEBIT", Cents: -1500, Desc: "Açaí da Praça"},
-		{ID: "srch-card", Account: "c", Date: "2026-10-30", Type: "DEBIT", Cents: -3000, Desc: "Cinema"},
+		{ID: "srch-credit", Account: "a", Date: "2026-10-05", Type: txTypeCredit, Cents: 435010, Desc: "Transfer in"},
+		{ID: "srch-debit", Account: "a", Date: "2026-11-07", Type: txTypeDebit, Cents: -435099, Desc: "Pix out"},
+		{ID: "srch-435", Account: "a", Date: "2026-11-08", Type: txTypeDebit, Cents: -43500, Desc: "Pix small"},
+		{ID: "srch-43500", Account: "a", Date: "2026-12-02", Type: txTypeDebit, Cents: -4350000, Desc: "Pix big"},
+		{ID: "srch-uber50", Account: "a", Date: "2026-10-12", Type: txTypeDebit, Cents: -5000, Desc: "Uber trip"},
+		{ID: "srch-uber40", Account: "a", Date: "2026-11-12", Type: txTypeDebit, Cents: -4000, Desc: "Uber trip"},
+		{ID: "srch-food50", Account: "a", Date: "2026-11-13", Type: txTypeDebit, Cents: -5000, Desc: "Padaria Sol"},
+		{ID: "srch-pad1", Account: "a", Date: "2026-10-20", Type: txTypeDebit, Cents: -900, Desc: "Padaria Centro"},
+		{ID: "srch-pad2", Account: "a", Date: "2026-12-05", Type: txTypeDebit, Cents: -1200, Desc: "PADARIA norte"},
+		{ID: "srch-acai", Account: "a", Date: "2026-12-03", Type: txTypeDebit, Cents: -1500, Desc: "Açaí da Praça"},
+		{ID: "srch-card", Account: "c", Date: "2026-10-30", Type: txTypeDebit, Cents: -3000, Desc: "Cinema"},
 	}
 }
 
@@ -52,7 +52,7 @@ func cashflowSearchSvcSeed(t *testing.T) *Service {
 		Description:           testfixture.Description(cashflowSearchSvcForeignDesc),
 		Amount:                stored,
 		AmountAccountCurrency: &brl,
-		Type:                  "DEBIT",
+		Type:                  txTypeDebit,
 		Status:                txStatusPosted,
 	})
 	if err != nil {

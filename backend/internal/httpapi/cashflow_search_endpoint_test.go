@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -14,8 +15,8 @@ import (
 	"investments-portfolio-manager/backend/internal/testfixture"
 )
 
-// GET /cashflow/search. Fake data only. Rows sit in the two months before this one, so the
-// search has to reach past the current month.
+// GET /cashflow/search. Fake data only. Rows sit in the two months before this one and one
+// pending row sits in the month after, so the search has to reach past the current month.
 
 const (
 	cashflowSearchHTTPPath      = "/cashflow/search"
@@ -23,27 +24,36 @@ const (
 	cashflowSearchHTTPQueryUber = "uber"
 	cashflowSearchHTTPQueryAmt  = "4350"
 	cashflowSearchHTTPQueryPad  = "padaria"
+	cashflowSearchHTTPQueryFee  = "pending fee"
 	cashflowSearchHTTPSecret    = "secretneedle"
 	cashflowSearchHTTPDefaultPS = 100
 	cashflowSearchHTTPClampedPS = 500
 	cashflowSearchHTTPOverPS    = 9999
-	cashflowSearchHTTPOverQuery = 201
 	cashflowSearchHTTPDayFmt    = "2006-01-02"
 	cashflowSearchHTTPPosted    = "POSTED"
+	cashflowSearchHTTPPending   = "PENDING"
 	cashflowSearchHTTPUberID    = "fake-srch-uber"
 	cashflowSearchHTTPAmtID     = "fake-srch-amt"
 	cashflowSearchHTTPPadID     = "fake-srch-pad"
 	cashflowSearchHTTPOtherID   = "fake-srch-other"
+	cashflowSearchHTTPFeeID     = "fake-srch-fee"
 	cashflowSearchHTTPUberCents = -5000
 	cashflowSearchHTTPAmtCents  = 435010
 	cashflowSearchHTTPOtherCent = -1000
 	cashflowSearchHTTPPadCents  = -900
+	cashflowSearchHTTPFeeCents  = -700
 	cashflowSearchHTTPUberDesc  = "Uber trip"
 	cashflowSearchHTTPPadDesc   = "Padaria Sol"
 	cashflowSearchHTTPOtherDesc = "Mercado"
+	cashflowSearchHTTPFeeDesc   = "Pending fee"
+	cashflowSearchHTTPMaxBytes  = 200
+	cashflowSearchHTTPOverBytes = 201
+	cashflowSearchHTTPMaxTerms  = 20
+	cashflowSearchHTTPMultiByte = "%C3%A9"
 )
 
-// seedCashflowSearchFixture seeds one bank account and four rows across two earlier months.
+// seedCashflowSearchFixture seeds one bank account, four posted rows across two earlier
+// months and a pending row in the next month.
 func seedCashflowSearchFixture(t *testing.T, database *sql.DB) {
 	t.Helper()
 	seedAccount(t, database, accountSeed{ID: cashflowHTTPBank, ItemID: cashflowHTTPItem, Type: cashflowHTTPBankType, Subtype: cashflowHTTPBankSubtype, HistoryCompleteAt: cashflowHTTPHistoryDone})
@@ -55,14 +65,15 @@ func seedCashflowSearchFixture(t *testing.T, database *sql.DB) {
 	prev := cur.AddDate(0, -1, 0)
 	twoBack := cur.AddDate(0, -2, 0)
 	rows := []struct {
-		id, desc, typ string
-		day           time.Time
-		cents         int64
+		id, desc, typ, status string
+		day                   time.Time
+		cents                 int64
 	}{
-		{cashflowSearchHTTPUberID, cashflowSearchHTTPUberDesc, "DEBIT", twoBack.AddDate(0, 0, 3), cashflowSearchHTTPUberCents},
-		{cashflowSearchHTTPAmtID, "Transfer in", "CREDIT", prev.AddDate(0, 0, 5), cashflowSearchHTTPAmtCents},
-		{cashflowSearchHTTPPadID, cashflowSearchHTTPPadDesc, "DEBIT", prev.AddDate(0, 0, 9), cashflowSearchHTTPPadCents},
-		{cashflowSearchHTTPOtherID, cashflowSearchHTTPOtherDesc, "DEBIT", cur.AddDate(0, 0, 0), cashflowSearchHTTPOtherCent},
+		{cashflowSearchHTTPUberID, cashflowSearchHTTPUberDesc, cashflowHTTPTxDebit, cashflowSearchHTTPPosted, twoBack.AddDate(0, 0, 3), cashflowSearchHTTPUberCents},
+		{cashflowSearchHTTPAmtID, "Transfer in", cashflowHTTPTxCredit, cashflowSearchHTTPPosted, prev.AddDate(0, 0, 5), cashflowSearchHTTPAmtCents},
+		{cashflowSearchHTTPPadID, cashflowSearchHTTPPadDesc, cashflowHTTPTxDebit, cashflowSearchHTTPPosted, prev.AddDate(0, 0, 9), cashflowSearchHTTPPadCents},
+		{cashflowSearchHTTPOtherID, cashflowSearchHTTPOtherDesc, cashflowHTTPTxDebit, cashflowSearchHTTPPosted, cur, cashflowSearchHTTPOtherCent},
+		{cashflowSearchHTTPFeeID, cashflowSearchHTTPFeeDesc, cashflowHTTPTxDebit, cashflowSearchHTTPPending, cur.AddDate(0, 1, 4), cashflowSearchHTTPFeeCents},
 	}
 	for _, r := range rows {
 		err := testfixture.InsertTransaction(t, database, testfixture.Row{
@@ -72,7 +83,7 @@ func seedCashflowSearchFixture(t *testing.T, database *sql.DB) {
 			Description: testfixture.Description(r.desc),
 			Amount:      float64(r.cents) / 100,
 			Type:        r.typ,
-			Status:      cashflowSearchHTTPPosted,
+			Status:      r.status,
 		})
 		if err != nil {
 			t.Fatalf("seed transaction %s: %v", r.id, err)
@@ -103,6 +114,21 @@ func cashflowSearchPageOK(t *testing.T, rec *httptest.ResponseRecorder) models.C
 	return out
 }
 
+// cashflowSearchDetailBody is the whole 400 body for a fixed detail.
+func cashflowSearchDetailBody(t *testing.T, rec *httptest.ResponseRecorder, detail string) {
+	t.Helper()
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400: %s", rec.Code, rec.Body.String())
+	}
+	var body map[string]string
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode 400 body: %v", err)
+	}
+	if want := map[string]string{"detail": detail}; !reflect.DeepEqual(body, want) {
+		t.Fatalf("400 body = %v, want %v", body, want)
+	}
+}
+
 func TestCashflowSearchRequiresAuth401(t *testing.T) {
 	database := newTestDB(t)
 	seedCashflowSearchFixture(t, database)
@@ -116,32 +142,72 @@ func TestCashflowSearchRequiresAuth401(t *testing.T) {
 	}
 }
 
+func TestCashflowSearchQMissingEmptyBlankWholeBody(t *testing.T) {
+	database := newTestDB(t)
+	seedCashflowSearchFixture(t, database)
+	h := newTransactionsHandler(database, cashflowHTTPItem)
+
+	cases := map[string]string{
+		"q missing": "",
+		"q empty":   "?q=",
+		"q blank":   "?q=%20",
+	}
+	for name, query := range cases {
+		t.Run(name, func(t *testing.T) {
+			cashflowSearchDetailBody(t, getCashflowSearch(t, h, true, query), cashflowSearchDetailQuery)
+		})
+	}
+}
+
 func TestCashflowSearchBadRequests400(t *testing.T) {
 	database := newTestDB(t)
 	seedCashflowSearchFixture(t, database)
 	h := newTransactionsHandler(database, cashflowHTTPItem)
 
 	cases := map[string]struct{ query, detail string }{
-		"q missing":      {"", "invalid q"},
-		"q empty":        {"?q=", "invalid q"},
-		"q blank":        {"?q=%20", "invalid q"},
-		"q over limit":   {"?q=" + strings.Repeat("x", cashflowSearchHTTPOverQuery), "invalid q"},
-		"page zero":      {"?q=" + cashflowSearchHTTPQueryUber + "&page=0", "invalid page"},
-		"page_size zero": {"?q=" + cashflowSearchHTTPQueryUber + "&page_size=0", "invalid page_size"},
+		"q over limit":   {"?q=" + strings.Repeat("x", cashflowSearchHTTPOverBytes), cashflowSearchDetailQuery},
+		"q over decoded": {"?q=" + strings.Repeat(cashflowSearchHTTPMultiByte, cashflowSearchHTTPOverBytes/2+1), cashflowSearchDetailQuery},
+		"too many terms": {"?q=" + strings.TrimSpace(strings.ReplaceAll(strings.Repeat("a ", cashflowSearchHTTPMaxTerms+1), " ", "%20")), cashflowSearchDetailQuery},
+		"page zero":      {"?q=" + cashflowSearchHTTPQueryUber + "&page=0", cashflowTxDetailPage},
+		"page_size zero": {"?q=" + cashflowSearchHTTPQueryUber + "&page_size=0", cashflowTxDetailPageSize},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			rec := getCashflowSearch(t, h, true, tc.query)
-			if rec.Code != http.StatusBadRequest {
-				t.Fatalf("status = %d, want 400: %s", rec.Code, rec.Body.String())
-			}
-			if !strings.Contains(rec.Body.String(), tc.detail) {
-				t.Fatalf("detail: body %s, want %q", rec.Body.String(), tc.detail)
-			}
-			if strings.Contains(rec.Body.String(), cashflowSearchHTTPSecret) || strings.Contains(rec.Body.String(), "xxxx") {
-				t.Fatalf("400 body echoes the query: %s", rec.Body.String())
-			}
+			cashflowSearchDetailBody(t, getCashflowSearch(t, h, true, tc.query), tc.detail)
 		})
+	}
+}
+
+func TestCashflowSearchQueryByteCap(t *testing.T) {
+	database := newTestDB(t)
+	seedCashflowSearchFixture(t, database)
+	h := newTransactionsHandler(database, cashflowHTTPItem)
+
+	// 200 decoded bytes is the largest accepted value, 201 the smallest rejected one.
+	atCap := getCashflowSearch(t, h, true, "?q="+strings.Repeat("x", cashflowSearchHTTPMaxBytes))
+	if atCap.Code != http.StatusOK {
+		t.Fatalf("200 bytes: status = %d, want 200: %s", atCap.Code, atCap.Body.String())
+	}
+	overCap := getCashflowSearch(t, h, true, "?q="+strings.Repeat("x", cashflowSearchHTTPOverBytes))
+	cashflowSearchDetailBody(t, overCap, cashflowSearchDetailQuery)
+
+	// Percent-encoded: 100 two-byte runes decode to exactly 200 bytes, 101 to 202.
+	encAtCap := getCashflowSearch(t, h, true, "?q="+strings.Repeat(cashflowSearchHTTPMultiByte, cashflowSearchHTTPMaxBytes/2))
+	if encAtCap.Code != http.StatusOK {
+		t.Fatalf("encoded 200 decoded bytes: status = %d, want 200: %s", encAtCap.Code, encAtCap.Body.String())
+	}
+	encOver := getCashflowSearch(t, h, true, "?q="+strings.Repeat(cashflowSearchHTTPMultiByte, cashflowSearchHTTPMaxBytes/2+1))
+	cashflowSearchDetailBody(t, encOver, cashflowSearchDetailQuery)
+}
+
+func TestCashflowSearchTermCap(t *testing.T) {
+	database := newTestDB(t)
+	seedCashflowSearchFixture(t, database)
+	h := newTransactionsHandler(database, cashflowHTTPItem)
+
+	atCap := getCashflowSearch(t, h, true, "?q="+strings.TrimSpace(strings.ReplaceAll(strings.Repeat("a ", cashflowSearchHTTPMaxTerms), " ", "%20")))
+	if atCap.Code != http.StatusOK {
+		t.Fatalf("%d terms: status = %d, want 200: %s", cashflowSearchHTTPMaxTerms, atCap.Code, atCap.Body.String())
 	}
 }
 
@@ -183,6 +249,16 @@ func TestCashflowSearchShapeAndMatches(t *testing.T) {
 
 	byDesc := cashflowSearchPageOK(t, getCashflowSearch(t, h, true, "?q="+cashflowSearchHTTPQueryPad))
 	cashflowTxSameIDs(t, "padaria", byDesc.Items, cashflowSearchHTTPPadID)
+}
+
+func TestCashflowSearchFindsPendingRow(t *testing.T) {
+	database := newTestDB(t)
+	seedCashflowSearchFixture(t, database)
+	page := cashflowSearchPageOK(t, getCashflowSearch(t, newTransactionsHandler(database, cashflowHTTPItem), true, "?q="+strings.ReplaceAll(cashflowSearchHTTPQueryFee, " ", "%20")))
+	cashflowTxSameIDs(t, "pending fee", page.Items, cashflowSearchHTTPFeeID)
+	if len(page.Items) != 1 || page.Items[0].Status != cashflowSearchHTTPPending {
+		t.Fatalf("pending row: got %+v", page.Items)
+	}
 }
 
 func TestCashflowSearchClampsPageSize(t *testing.T) {

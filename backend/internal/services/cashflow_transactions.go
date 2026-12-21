@@ -57,16 +57,22 @@ func cashflowTransactionRows(d cashflowData, rows []cashflowClassified, f Cashfl
 	sort.SliceStable(matched, func(i, j int) bool { return cashflowNewestFirst(matched[i], matched[j]) })
 
 	page, size := cashflowTxPaging(f)
-	items = make([]models.CashflowTransaction, 0, size)
+	return cashflowPageRows(matched, names, page, size), len(matched)
+}
+
+// cashflowPageRows cuts one page from already ordered rows. It is the only place the row
+// endpoints slice a page, so the overflow guard lives here once.
+func cashflowPageRows(matched []cashflowClassified, names map[string]cashflowAccount, page, size int) []models.CashflowTransaction {
+	items := make([]models.CashflowTransaction, 0, size)
 	// Checked before multiplying so a huge page number cannot overflow the start index.
 	if page-1 >= len(matched) {
-		return items, len(matched)
+		return items
 	}
 	start := (page - 1) * size
 	for i := start; i < len(matched) && i < start+size; i++ {
 		items = append(items, cashflowTransactionView(matched[i], names[matched[i].Input.Row.AccountID]))
 	}
-	return items, len(matched)
+	return items
 }
 
 // cashflowAccountNames indexes the loaded accounts by id.
