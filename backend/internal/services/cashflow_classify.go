@@ -22,6 +22,18 @@ const (
 	bucketCommitted        cashflowBucket = "committed"
 )
 
+const (
+	categoryUncategorized = "Uncategorized"
+	subOwnTransfer        = "own_transfer"
+	classExchange         = "exchange"
+)
+
+const (
+	reasonOwnAccountElsewhere = "own_account_elsewhere"
+	reasonExchange            = classExchange
+	reasonBankTransfers       = "bank_transfers"
+)
+
 // cashflowRow is one stored transaction. Date is the BRT calendar day.
 type cashflowRow struct {
 	ID, AccountID, Date, Description, Type, Status, PluggyCategoryID, SourceClass string
@@ -108,12 +120,23 @@ func classifyCashflow(in cashflowInput) cashflowResult {
 			res.Bucket, res.Sub = bucket, sub
 			return res
 		}
+		if cashflowBankRemainderRule(in, &res) {
+			return res
+		}
 	}
 
 	res.Bucket = bucketSpending
-	res.Category = "Uncategorized"
+	res.Category = cashflowOverrideOrUncategorized(in)
 	res.ReviewReason = "uncategorized"
 	return res
+}
+
+// Transfers have no mapped category, so only the owner's override can name one.
+func cashflowOverrideOrUncategorized(in cashflowInput) string {
+	if in.Override != nil && in.Override.Category != "" {
+		return in.Override.Category
+	}
+	return categoryUncategorized
 }
 
 // cashflowBankClassRule applies only to BANK rows. Class rules must win over the own-transfer flag.
@@ -144,6 +167,47 @@ func cashflowBankClassRule(in cashflowInput, cents int64) (cashflowBucket, strin
 		return bucketMove, "investment_out", true
 	}
 	return "", "", false
+}
+
+// cashflowBankRemainderRule runs after the class rules, so card payments, investment
+// moves and sweeps keep their bucket even when the row is between own accounts.
+func cashflowBankRemainderRule(in cashflowInput, res *cashflowResult) bool {
+	entry, mapped := in.Classes[in.Row.PluggyCategoryID]
+	switch in.Row.SourceClass {
+	case "own_connected":
+		res.Bucket, res.Sub = bucketMove, subOwnTransfer
+		return true
+	case "own_elsewhere":
+		res.Bucket, res.Category, res.ReviewReason = bucketNotCounted, categoryUncategorized, reasonOwnAccountElsewhere
+		return true
+	case "":
+		if in.Row.OwnTransfer || (mapped && entry.Class == "same_person_transfer") {
+			res.Bucket, res.Sub = bucketMove, subOwnTransfer
+			return true
+		}
+	}
+	if !mapped {
+		return false
+	}
+	switch entry.Class {
+	case classExchange:
+		res.Bucket, res.Category, res.ReviewReason = bucketNotCounted, categoryUncategorized, reasonExchange
+		return true
+	case "generic_transfer", "cash_transfer":
+		res.Bucket, res.Category, res.ReviewReason = bucketSpending, cashflowOverrideOrUncategorized(in), reasonBankTransfers
+		return true
+	case "income":
+		if in.Row.Type == "CREDIT" && entry.Category != "" {
+			res.Bucket, res.Category = bucketIncome, cashflowCategoryFor(in)
+			return true
+		}
+	case "spending":
+		if entry.Category != "" {
+			res.Bucket, res.Category = bucketSpending, cashflowCategoryFor(in)
+			return true
+		}
+	}
+	return false
 }
 
 // cashflowHasMarker ignores blank markers: an empty needle would match every description.
