@@ -34,6 +34,8 @@ const (
 	fakeQueryCursor    = "cursor"
 	fakeQueryDateFrom  = "dateFrom"
 
+	fakeKeyDetail    = "detail"
+	fakeKeyDocument  = "document"
 	fakeHeaderAPIKey = "X-API-KEY"
 	fakeCursorPrefix = "fake-cursor-"
 	fakeDocumentNull = `{"document":null}`
@@ -163,7 +165,7 @@ func (f *FakePluggy) SetBills(accountID string, bills ...string) {
 func (f *FakePluggy) SetIdentityDocument(document string) {
 	body := json.RawMessage(fakeDocumentNull)
 	if document != "" {
-		encoded, _ := json.Marshal(map[string]string{"document": document})
+		encoded, _ := json.Marshal(map[string]string{fakeKeyDocument: document})
 		body = encoded
 	}
 	f.mu.Lock()
@@ -197,7 +199,7 @@ func (f *FakePluggy) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Header.Get(fakeHeaderAPIKey) != FakePluggyAPIKey {
-		writeFakeJSON(w, http.StatusForbidden, map[string]string{"detail": "invalid api key"})
+		writeFakeJSON(w, http.StatusForbidden, map[string]string{fakeKeyDetail: "invalid api key"})
 		return
 	}
 	query := r.URL.Query()
@@ -216,7 +218,7 @@ func (f *FakePluggy) serve(w http.ResponseWriter, r *http.Request) {
 		f.mu.Unlock()
 		writeFakeRaw(w, body)
 	default:
-		writeFakeJSON(w, http.StatusNotFound, map[string]string{"detail": "not found"})
+		writeFakeJSON(w, http.StatusNotFound, map[string]string{fakeKeyDetail: "not found"})
 	}
 }
 
@@ -227,7 +229,7 @@ func (f *FakePluggy) serveAuth(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := json.NewDecoder(r.Body).Decode(&creds); err != nil ||
 		creds.ClientID != FakePluggyClientID || creds.ClientSecret != FakePluggyClientSecret {
-		writeFakeJSON(w, http.StatusUnauthorized, map[string]string{"detail": "invalid credentials"})
+		writeFakeJSON(w, http.StatusUnauthorized, map[string]string{fakeKeyDetail: "invalid credentials"})
 		return
 	}
 	writeFakeJSON(w, http.StatusOK, map[string]string{"apiKey": FakePluggyAPIKey})
@@ -238,7 +240,7 @@ func (f *FakePluggy) serveItem(w http.ResponseWriter, id string) {
 	body, ok := f.items[id]
 	f.mu.Unlock()
 	if !ok {
-		writeFakeJSON(w, http.StatusNotFound, map[string]string{"detail": "item not found"})
+		writeFakeJSON(w, http.StatusNotFound, map[string]string{fakeKeyDetail: "item not found"})
 		return
 	}
 	writeFakeRaw(w, body)
@@ -283,7 +285,7 @@ func (f *FakePluggy) serveTransactions(w http.ResponseWriter, accountID, cursor,
 	if cursor != "" {
 		offset, ok := parseFakeCursor(cursor)
 		if !ok {
-			writeFakeJSON(w, http.StatusNotFound, map[string]string{"detail": "unknown cursor"})
+			writeFakeJSON(w, http.StatusNotFound, map[string]string{fakeKeyDetail: "unknown cursor"})
 			return
 		}
 		start = offset
