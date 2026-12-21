@@ -15,8 +15,11 @@ type cashflowOverridePatch struct {
 	Reviewed    cashflowPatch[bool]
 }
 
-// cashflowOverrideContext describes the row the override applies to. NaturalKind
-// is the kind the row gets without a kind override ("" when not counted yet).
+// cashflowOverrideContext describes the row the override applies to.
+// NaturalKind is the row's classification with both the kind override and the
+// committed hold-out removed: spending, income, move, investment_income, or ""
+// when not counted yet. MappedCategory is the cashflowCategoryFor fallback: the
+// owner category only for spending and income seed classes, otherwise "".
 type cashflowOverrideContext struct {
 	NaturalKind        string
 	MappedCategory     string
@@ -75,6 +78,12 @@ func cashflowApplyOverrideFields(cur cashflowOverrideFields, p cashflowOverrideP
 			k := p.Kind.Value
 			out.Kind = &k
 		}
+	}
+
+	// A patch that touches neither category nor kind keeps the stored pair as is,
+	// so a stale stored category does not block an unrelated edit.
+	if !p.Category.Set && !p.Kind.Set {
+		return out, nil
 	}
 
 	if p.Category.Set {
