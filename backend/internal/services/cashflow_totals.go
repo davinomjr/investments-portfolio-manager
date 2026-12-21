@@ -14,10 +14,22 @@ const (
 		JOIN accounts a ON a.id = t.account_id
 		LEFT JOIN transaction_overrides o ON o.transaction_id = t.id
 		WHERE a.item_id IN (%s)`
+	// The raw path re-derives the month shift instead of calling the classifier's
+	// cashflowMonthOffset. Only cashflowCentavos and cashflowEffectiveDate are shared.
 	cashflowRawShiftBack    = -1
 	cashflowRawShiftForward = 1
 	cashflowConservationMsg = "cash flow conservation failed"
 )
+
+// cashflowKnownBuckets is the closed set of buckets the classifier can return.
+var cashflowKnownBuckets = map[cashflowBucket]bool{
+	bucketIncome:           true,
+	bucketSpending:         true,
+	bucketMove:             true,
+	bucketInvestmentIncome: true,
+	bucketNotCounted:       true,
+	bucketCommitted:        true,
+}
 
 type cashflowAccountMonth struct {
 	AccountID, Month string
@@ -42,10 +54,14 @@ func cashflowBucketTotals(rows []cashflowClassified) map[string]map[cashflowBuck
 	return out
 }
 
-// cashflowClassifiedSums totals every bucket together, per account and effective month.
+// cashflowClassifiedSums totals every known bucket together, per account and effective
+// month. Rows with an unknown bucket are left out here and counted by cashflowUnknownBuckets.
 func cashflowClassifiedSums(rows []cashflowClassified) map[cashflowAccountMonth]cashflowSum {
 	out := map[cashflowAccountMonth]cashflowSum{}
 	for _, r := range rows {
+		if !cashflowKnownBuckets[r.Result.Bucket] {
+			continue
+		}
 		key := cashflowAccountMonth{AccountID: r.Input.Row.AccountID, Month: r.Result.EffectiveMonth}
 		s := out[key]
 		s.Cents += r.Result.Cents
@@ -107,8 +123,19 @@ func cashflowRawOffset(v sql.NullInt64) int {
 	return 0
 }
 
-// cashflowConservation compares the two sums per account-month. The error names only
-// how many account-months differ, never amounts or ids.
+// cashflowUnknownBuckets counts rows whose bucket is not one of the classifier's buckets.
+func cashflowUnknownBuckets(rows []cashflowClassified) int {
+	n := 0
+	for _, r := range rows {
+		if !cashflowKnownBuckets[r.Result.Bucket] {
+			n++
+		}
+	}
+	return n
+}
+
+// cashflowConservation compares the two sums per account-month and fails on any row with
+// an unknown bucket. The error names only how many account-months differ, never amounts or ids.
 func cashflowConservation(classified []cashflowClassified, raw map[cashflowAccountMonth]cashflowSum) error {
 	got := cashflowClassifiedSums(classified)
 	keys := make(map[cashflowAccountMonth]struct{}, len(got)+len(raw))
@@ -118,7 +145,7 @@ func cashflowConservation(classified []cashflowClassified, raw map[cashflowAccou
 	for k := range raw {
 		keys[k] = struct{}{}
 	}
-	mismatched := 0
+	mismatched := cashflowUnknownBuckets(classified)
 	for k := range keys {
 		g, gOK := got[k]
 		r, rOK := raw[k]
