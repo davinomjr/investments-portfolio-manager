@@ -148,8 +148,8 @@ func TestCashflowSpendingAveragesCategories(t *testing.T) {
 
 func TestCashflowSpendingAveragesIgnoreHistoryCompleteAt(t *testing.T) {
 	const first = "2026-06-01"
-	done := spendingAveragesOf(cashflowAvgData(first, cashflowAvgDone), cashflowAvgSpending)
-	refetching := spendingAveragesOf(cashflowAvgData(first, ""), cashflowAvgSpending)
+	done := cashflowSpendingAveragesOf(cashflowAvgData(first, cashflowAvgDone), cashflowAvgSpending)
+	refetching := cashflowSpendingAveragesOf(cashflowAvgData(first, ""), cashflowAvgSpending)
 	if !slices.Equal(done.Months, refetching.Months) || done.MonthsUsed != refetching.MonthsUsed {
 		t.Fatalf("months changed during refetch: %v vs %v", done.Months, refetching.Months)
 	}
@@ -158,7 +158,7 @@ func TestCashflowSpendingAveragesIgnoreHistoryCompleteAt(t *testing.T) {
 	}
 }
 
-func spendingAveragesOf(d cashflowData, spending map[string]int64) cashflowAverages {
+func cashflowSpendingAveragesOf(d cashflowData, spending map[string]int64) cashflowAverages {
 	return d.spendingAverages(cashflowAvgSummaries(spending))
 }
 
@@ -225,6 +225,14 @@ func TestCashflowCategoryDelta(t *testing.T) {
 		{name: "equal is none", value: 1000, avg: 1000, wantFlag: cashflowFlagNone, wantPct: cashflowAvgPtr(0)},
 		{name: "zero base is new", value: 500, avg: 0, wantFlag: cashflowFlagNone, wantNew: true},
 		{name: "zero base and zero value is new", value: 0, avg: 0, wantFlag: cashflowFlagNone, wantNew: true},
+		// Negative averages (net refunds): the thresholds scale with |avg|.
+		{name: "negative avg, spending fell 16.7% is good", value: -350, avg: -300, wantFlag: cashflowFlagGood, wantPct: cashflowAvgPtr(-100.0 / 6)},
+		{name: "negative avg, small move is none", value: -280, avg: -300, wantFlag: cashflowFlagNone, wantPct: cashflowAvgPtr(2000.0 / 300)},
+		{name: "negative avg, 25% of |avg| above is none", value: -225, avg: -300, wantFlag: cashflowFlagNone, wantPct: cashflowAvgPtr(25)},
+		{name: "negative avg, one centavo past 25% is bad", value: -224, avg: -300, wantFlag: cashflowFlagBad, wantPct: cashflowAvgPtr(7600.0 / 300)},
+		{name: "negative avg, 10% of |avg| below is none", value: -330, avg: -300, wantFlag: cashflowFlagNone, wantPct: cashflowAvgPtr(-10)},
+		{name: "negative avg, one centavo past 10% is good", value: -331, avg: -300, wantFlag: cashflowFlagGood, wantPct: cashflowAvgPtr(-3100.0 / 300)},
+		{name: "negative avg, refunds turned into spending is bad", value: 0, avg: -300, wantFlag: cashflowFlagBad, wantPct: cashflowAvgPtr(100)},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -272,6 +280,12 @@ func TestCashflowBiggestIncreases(t *testing.T) {
 			avg:  map[string]int64{"X": 10},
 			want: nil,
 		},
+		{
+			name: "category absent last month with negative average is an increase",
+			last: map[string]int64{},
+			avg:  map[string]int64{"Refund": -200, "Food": 50},
+			want: []cashflowIncrease{{"Refund", 200}},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -280,5 +294,49 @@ func TestCashflowBiggestIncreases(t *testing.T) {
 				t.Fatalf("got %v, want %v", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestCashflowSpendingAveragesSkipGapMonths(t *testing.T) {
+	// The account starting 2026-06-15 makes 2026-06 partial, so the full months are
+	// 03, 04, 05, 07, 08, 09, 10 and 11. The window keeps the last six of those.
+	d := cashflowData{Today: cashflowMonthsToday, Accounts: []cashflowAccount{
+		cashflowMonthsAcct("a", "2026-03-01", cashflowAvgDone),
+		cashflowMonthsAcct("b", "2026-06-15", cashflowAvgDone),
+	}}
+	spending := map[string]int64{
+		"2026-03": 1000000,
+		"2026-04": 1000000,
+		"2026-05": 100,
+		"2026-06": 1000000,
+		"2026-07": 200,
+		"2026-08": 300,
+		"2026-09": 400,
+		"2026-10": 500,
+		"2026-11": 600,
+	}
+	got := cashflowSpendingAveragesOf(d, spending)
+	wantMonths := []string{"2026-05", "2026-07", "2026-08", "2026-09", "2026-10", "2026-11"}
+	if !slices.Equal(got.Months, wantMonths) {
+		t.Fatalf("Months = %v, want %v", got.Months, wantMonths)
+	}
+	if got.SpendingCents == nil || *got.SpendingCents != 350 {
+		t.Fatalf("SpendingCents = %v, want 350", got.SpendingCents)
+	}
+}
+
+func TestCashflowIncreasesFromAverages(t *testing.T) {
+	d := cashflowAvgData(cashflowAvgFirstDate[3], cashflowAvgDone)
+	summaries := map[string]cashflowMonthSummary{
+		"2026-09": {Month: "2026-09", SpendingByCategory: map[string]int64{"Food": 100, "Refunds": -300}},
+		"2026-10": {Month: "2026-10", SpendingByCategory: map[string]int64{"Food": 100, "Refunds": -300}},
+		"2026-11": {Month: "2026-11", SpendingByCategory: map[string]int64{"Food": 400, "Refunds": 0, "Transport": 50}},
+	}
+	avg := d.spendingAverages(summaries)
+	last := summaries["2026-11"].SpendingByCategory
+	// Food: 400 - 200. Refunds: 0 - (-200), a rise because the refunds shrank. Transport: 50 - 17.
+	want := []cashflowIncrease{{"Food", 200}, {"Refunds", 200}, {"Transport", 33}}
+	if got := cashflowBiggestIncreases(last, avg.CategoryCents); !slices.Equal(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
 	}
 }

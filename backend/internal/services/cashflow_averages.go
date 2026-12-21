@@ -2,17 +2,16 @@ package services
 
 import (
 	"cmp"
-	"math"
 	"slices"
 )
 
 const (
 	cashflowAverageMonths = 6
 	cashflowTopIncreases  = 3
-	// Percentages are compared as integers: value*100 against average*125 or average*90.
+	// Thresholds are percent of |avg|, compared as integers: (value-avg)*100 against 25*|avg|.
 	cashflowPctScale     = 100
-	cashflowBadAbovePct  = 125
-	cashflowGoodBelowPct = 90
+	cashflowBadAbovePct  = 25
+	cashflowGoodBelowPct = 10
 )
 
 type cashflowAverages struct {
@@ -80,24 +79,30 @@ const (
 type cashflowDelta struct {
 	Flag  cashflowFlag
 	IsNew bool
-	// Pct is the difference in percent of the average's size. Nil when IsNew.
+	// Pct is the difference in percent of |avg|. It is nil exactly when IsNew.
 	Pct *float64
 }
 
-// cashflowCategoryDelta compares a month's value with its average. A zero average has no
+// cashflowCategoryDelta compares a month's value with its average. The thresholds scale
+// with |avg| so negative averages (net refunds) flag the same way. A zero average has no
 // percentage, so the category is reported as new and never flagged.
 func cashflowCategoryDelta(valueCents, avgCents int64) cashflowDelta {
 	if avgCents == 0 {
 		return cashflowDelta{Flag: cashflowFlagNone, IsNew: true}
 	}
+	size := avgCents
+	if size < 0 {
+		size = -size
+	}
+	diff := valueCents - avgCents
 	out := cashflowDelta{Flag: cashflowFlagNone}
 	switch {
-	case valueCents*cashflowPctScale > avgCents*cashflowBadAbovePct:
+	case diff*cashflowPctScale > size*cashflowBadAbovePct:
 		out.Flag = cashflowFlagBad
-	case valueCents*cashflowPctScale < avgCents*cashflowGoodBelowPct:
+	case diff*cashflowPctScale < -size*cashflowGoodBelowPct:
 		out.Flag = cashflowFlagGood
 	}
-	pct := float64(valueCents-avgCents) * cashflowPctScale / math.Abs(float64(avgCents))
+	pct := float64(diff) * cashflowPctScale / float64(size)
 	out.Pct = &pct
 	return out
 }
@@ -108,11 +113,19 @@ type cashflowIncrease struct {
 }
 
 // cashflowBiggestIncreases returns the top categories by how far the last full month
-// rose above their average. Ties go to the category name so the order is stable.
+// rose above their average. A category missing from one side counts as zero there.
+// Ties go to the category name so the order is stable.
 func cashflowBiggestIncreases(last map[string]int64, avg map[string]int64) []cashflowIncrease {
+	cats := map[string]struct{}{}
+	for c := range last {
+		cats[c] = struct{}{}
+	}
+	for c := range avg {
+		cats[c] = struct{}{}
+	}
 	var out []cashflowIncrease
-	for c, v := range last {
-		if inc := v - avg[c]; inc > 0 {
+	for c := range cats {
+		if inc := last[c] - avg[c]; inc > 0 {
 			out = append(out, cashflowIncrease{Category: c, Cents: inc})
 		}
 	}
