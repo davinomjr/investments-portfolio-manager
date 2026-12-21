@@ -36,12 +36,11 @@ type cashflowAccount struct {
 
 // cashflowData is everything the classifier needs, read in one pass.
 type cashflowData struct {
-	Today    string // BRT YYYY-MM-DD
-	Accounts []cashflowAccount
-	Inputs   []cashflowInput
-	Classes  map[string]cashflowClassEntry
-	Markers  []string
-	// SeedCategories is the set of owner category names in the current seed.
+	Today          string // BRT YYYY-MM-DD
+	Accounts       []cashflowAccount
+	Inputs         []cashflowInput
+	Classes        map[string]cashflowClassEntry
+	Markers        []string
 	SeedCategories map[string]bool
 }
 

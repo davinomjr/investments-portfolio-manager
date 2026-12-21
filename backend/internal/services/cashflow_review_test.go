@@ -15,7 +15,6 @@ const (
 	cashflowReviewAccount   = "fake-acc-review"
 	cashflowReviewDate      = "2026-12-10"
 	cashflowReviewToday     = "2026-12-21"
-	cashflowReviewSeedName  = "review-seed-category"
 	cashflowReviewPickSeed  = `SELECT name FROM cashflow_categories ORDER BY name LIMIT 1`
 	cashflowReviewDropSeed  = `DELETE FROM cashflow_categories WHERE name = ?`
 	cashflowReviewOverride  = `INSERT INTO transaction_overrides(transaction_id, category, updated_at, reviewed) VALUES(?, ?, '2026-12-01T00:00:00Z', ?)`
@@ -27,13 +26,21 @@ var cashflowReviewKnownReasons = []string{reasonBankTransfers, reasonUncategoriz
 
 func cashflowReviewBool(b bool) *bool { return &b }
 
-// cashflowReviewRow builds an already-classified row with a fixed reason, so membership
-// rules can be checked without the classifier.
+// cashflowReviewRow builds a row the classifier flags with the given reason, so membership
+// is checked on the same path the summary uses. An empty reason is an unflagged spending row.
 func cashflowReviewRow(reason string, override *cashflowOverride) cashflowClassified {
-	return cashflowClassified{
-		Input:  cashflowInput{Override: override},
-		Result: cashflowResult{ReviewReason: reason},
+	pc, source := cashflowReasonPCSpend, ""
+	switch reason {
+	case reasonExchange:
+		pc = cashflowReasonPCExchange
+	case reasonOwnAccountElsewhere:
+		pc, source = cashflowReasonPCTransfer, sourceOwnElsewhere
+	case reasonBankTransfers:
+		pc = cashflowReasonPCTransfer
+	case reasonUncategorized:
+		pc = cashflowReasonPCUnmapped
 	}
+	return cashflowReasonRow(cashflowReasonInput("row-"+reason, pc, source, override))
 }
 
 func TestCashflowInReviewMembership(t *testing.T) {
@@ -69,7 +76,6 @@ func TestCashflowReviewCountsByReasonAndTotal(t *testing.T) {
 		cashflowReviewRow(reasonExchange, nil),
 		cashflowReviewRow(reasonOwnAccountElsewhere, &cashflowOverride{Category: "orphan", Reviewed: cashflowReviewBool(true)}),
 		cashflowReviewRow(reasonExchange, &cashflowOverride{Category: "in-seed", Reviewed: cashflowReviewBool(true)}),
-		cashflowReviewRow("unknown_reason", nil),
 		cashflowReviewRow("", &cashflowOverride{Category: "orphan"}),
 	}
 	got := cashflowReviewCounts(rows, seed)
@@ -90,9 +96,8 @@ func TestCashflowReviewCountsByReasonAndTotal(t *testing.T) {
 		}
 		sum += got.ByReason[reason]
 	}
-	// The unknown reason counts only in the total.
-	if got.Total != sum+1 {
-		t.Errorf("Total = %d, want %d (sum of known reasons plus the unknown one)", got.Total, sum+1)
+	if got.Total != sum {
+		t.Errorf("Total = %d, want %d (sum of the known reasons)", got.Total, sum)
 	}
 }
 

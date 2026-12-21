@@ -14,6 +14,9 @@ const (
 	cashflowReviewHTTPReasons = 4
 )
 
+// The exact keys the client reads from by_reason.
+var cashflowReviewHTTPReasonNames = []string{"bank_transfers", "uncategorized", "exchange", "own_account_elsewhere"}
+
 func TestCashflowSummaryReviewIsPresentWithKnownReasonKeys(t *testing.T) {
 	database := newTestDB(t)
 	seedCashflowFixture(t, database)
@@ -41,5 +44,10 @@ func TestCashflowSummaryReviewIsPresentWithKnownReasonKeys(t *testing.T) {
 	}
 	if len(byReason) != cashflowReviewHTTPReasons {
 		t.Errorf("len(by_reason) = %d, want %d: %v", len(byReason), cashflowReviewHTTPReasons, byReason)
+	}
+	for _, name := range cashflowReviewHTTPReasonNames {
+		if _, ok := byReason[name]; !ok {
+			t.Errorf("by_reason missing key %q: %v", name, byReason)
+		}
 	}
 }
