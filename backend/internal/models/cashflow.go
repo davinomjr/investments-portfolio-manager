@@ -178,6 +178,7 @@ type CashflowSummary struct {
 	Outputs     CashflowOutputs                `json:"outputs"`
 	Liquidity   CashflowLiquidity              `json:"liquidity"`
 	Status      CashflowStatus                 `json:"status"`
+	Bills       []CashflowBill                 `json:"bills"`
 }
 
 // CashflowStatus says how fresh the Open Finance data is and which items need attention.
@@ -200,4 +201,18 @@ type CashflowLastTerminal struct {
 type CashflowUnhealthyItem struct {
 	Name   string `json:"name"`
 	Reason string `json:"reason"`
+}
+
+// CashflowBill compares a card bill's statement total with the sum of the rows tagged to it.
+// Matches and DiffCents are null until the bill has closed and has a total.
+type CashflowBill struct {
+	BillID      string `json:"bill_id"`
+	AccountID   string `json:"account_id"`
+	Card        string `json:"card"`
+	DueDate     string `json:"due_date"`
+	ClosingDate string `json:"closing_date"`
+	Status      string `json:"status"`
+	TotalCents  *int64 `json:"total_cents"`
+	Matches     *bool  `json:"matches"`
+	DiffCents   *int64 `json:"diff_cents"`
 }
