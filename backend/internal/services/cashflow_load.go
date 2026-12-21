@@ -9,7 +9,7 @@ import (
 
 // The IN list is the only part that varies, so it is filled in with placeholders at query time.
 const (
-	cashflowAccountsSQL = `SELECT a.id, a.type, a.subtype, COALESCE(a.history_complete_at, ''), COALESCE(a.history_first_complete_at, ''),
+	cashflowAccountsSQL = `SELECT a.id, a.name, a.type, a.subtype, COALESCE(a.history_complete_at, ''), COALESCE(a.history_first_complete_at, ''),
 		COALESCE(MIN(t.date), ''), COUNT(t.id)
 		FROM accounts a
 		LEFT JOIN transactions t ON t.account_id = a.id
@@ -30,8 +30,8 @@ const (
 
 // cashflowAccount summarises one in-scope account. Empty strings mean NULL or no transactions.
 type cashflowAccount struct {
-	ID, Type, Subtype, HistoryCompleteAt, HistoryFirstCompleteAt, FirstDate string
-	TxCount                                                                 int
+	ID, Name, Type, Subtype, HistoryCompleteAt, HistoryFirstCompleteAt, FirstDate string
+	TxCount                                                                       int
 }
 
 // cashflowData is everything the classifier needs, read in one pass.
@@ -136,7 +136,7 @@ func (s *Service) loadCashflowAccounts(ctx context.Context, placeholders string,
 	var out []cashflowAccount
 	for rows.Next() {
 		var a cashflowAccount
-		if err := rows.Scan(&a.ID, &a.Type, &a.Subtype, &a.HistoryCompleteAt, &a.HistoryFirstCompleteAt, &a.FirstDate, &a.TxCount); err != nil {
+		if err := rows.Scan(&a.ID, &a.Name, &a.Type, &a.Subtype, &a.HistoryCompleteAt, &a.HistoryFirstCompleteAt, &a.FirstDate, &a.TxCount); err != nil {
 			return nil, fmt.Errorf("scan cashflow account: %w", err)
 		}
 		out = append(out, a)

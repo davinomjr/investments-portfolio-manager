@@ -1,0 +1,37 @@
+package models
+
+// CashflowTransaction is one stored row with its classification. Cents is the cash effect
+// on the owner (a card account's stored sign is already flipped).
+type CashflowTransaction struct {
+	ID             string                       `json:"id"`
+	AccountID      string                       `json:"account_id"`
+	Account        string                       `json:"account"`
+	AccountType    string                       `json:"account_type"`
+	Date           string                       `json:"date"`
+	Description    string                       `json:"description"`
+	Cents          int64                        `json:"cents"`
+	Bucket         string                       `json:"bucket"`
+	Sub            string                       `json:"sub"`
+	Category       string                       `json:"category"`
+	ReviewReason   string                       `json:"review_reason"`
+	EffectiveMonth string                       `json:"effective_month"`
+	EffectiveDate  string                       `json:"effective_date"`
+	Status         string                       `json:"status"`
+	Override       *CashflowTransactionOverride `json:"override"`
+}
+
+// CashflowTransactionOverride is the owner's edit to one row. A nil field is unset.
+type CashflowTransactionOverride struct {
+	Category    string  `json:"category"`
+	MonthOffset *int    `json:"month_offset"`
+	Kind        *string `json:"kind"`
+	Reviewed    *bool   `json:"reviewed"`
+}
+
+// CashflowTransactionsPage is one page of the row-level drill-down. Items is never nil.
+type CashflowTransactionsPage struct {
+	Items    []CashflowTransaction `json:"items"`
+	Total    int                   `json:"total"`
+	Page     int                   `json:"page"`
+	PageSize int                   `json:"page_size"`
+}
