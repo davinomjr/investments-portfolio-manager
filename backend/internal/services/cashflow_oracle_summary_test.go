@@ -17,9 +17,6 @@ const (
 	cashflowOracleSummaryTolerance = 1e-9
 	cashflowOracleSummaryMonths    = 12
 	cashflowOracleSummaryAccounts  = 3
-	cashflowOracleMonthJan         = "2026-01"
-	cashflowOracleMonthSep         = "2026-09"
-	cashflowOracleMonthFirstNovIdx = 10
 	cashflowOracleBillCents        = 23500
 	cashflowOracleNovSpending      = -126409
 	cashflowOracleNovIncome        = 717000
@@ -39,6 +36,11 @@ const (
 	cashflowOracleReviewTotal      = 24
 	cashflowOracleRecentCredits    = 10
 	cashflowOraclePctFloat         = 100
+	cashflowOracleCardName         = "FAKE CARD C"
+	cashflowOracleCardNameSQL      = `UPDATE accounts SET name = ? WHERE id = ?`
+	cashflowOracleStampFirst       = "2026-01-01T00:00:00Z"
+	cashflowOracleBankA            = "oracle-bank-a"
+	cashflowOracleCardC            = "oracle-card-c"
 )
 
 // cashflowOracleSummaryExtra is the extra October bank row that starts bank B's history before November.
@@ -46,11 +48,26 @@ var cashflowOracleSummaryExtra = []cashflowOracleRow{
 	{ID: "B36", Account: "b", Date: "2026-10-15", Type: txTypeDebit, Cents: -1000, CategoryID: "10000000"},
 }
 
-// cashflowOracleSummarySeed is the full fixture: bank rows, card rows, the extra row and the card extras.
+// Fixed notice texts from the configuration checks; the fixture sets every source and reserve value to missing.
+var cashflowOracleWarningTexts = []struct {
+	code    models.CashflowWarningCode
+	message string
+}{
+	{models.CashflowWarningSalarySourceMissing, "Salary income is not classified: set CASHFLOW_SALARY_ISPBS."},
+	{models.CashflowWarningProviderSourceIncomplete, "Provider income is not classified: set CASHFLOW_PROVIDER_COMPANY_IDS and CASHFLOW_PROVIDER_ISPBS."},
+	{models.CashflowWarningMarketplaceSourceMissing, "Marketplace income is not classified: set CASHFLOW_MARKETPLACE_ISPBS."},
+	{models.CashflowWarningConnectedSourceMissing, "Connected-account income is not classified: set CASHFLOW_CONNECTED_ISPBS."},
+	{models.CashflowWarningReserveMissing, "No emergency reserve is set: set CASHFLOW_RESERVE_BRL."},
+}
+
+// cashflowOracleSummarySeed is the full fixture: bank rows, card rows, the extra row, the card extras and the card's name.
 func cashflowOracleSummarySeed(t *testing.T) *Service {
 	t.Helper()
 	svc := cashflowOracleSeed(t, cashflowOracleBankRows, cashflowOracleCardRows, cashflowOracleSummaryExtra)
 	cashflowOracleApplyCardExtras(t, svc)
+	if _, err := svc.DB.ExecContext(context.Background(), cashflowOracleCardNameSQL, cashflowOracleCardName, cashflowOracleCardC); err != nil {
+		t.Fatalf("name oracle card: %v", err)
+	}
 	return svc
 }
 
@@ -123,10 +140,16 @@ func TestCashflowOracleSummaryMonths(t *testing.T) {
 		p := fmt.Sprintf("months[%d](%s)", i, ids[i])
 		cashflowOracleEq(t, p+".month", m.Month, ids[i])
 		cashflowOracleEq(t, p+".accounts_in_scope", m.AccountsInScope, cashflowOracleSummaryAccounts)
-		cashflowOracleEq(t, p+".current", m.Current, ids[i] == "2026-12")
-		cashflowOracleEq(t, p+".full", m.Full, ids[i] == "2026-11")
+		cashflowOracleEq(t, p+".current", m.Current, ids[i] == cashflowOracleMonthDec)
+		cashflowOracleEq(t, p+".full", m.Full, ids[i] == cashflowOracleMonthNov)
+		// Salary, RSU and other income are zero in every month except November.
+		if ids[i] != cashflowOracleMonthNov {
+			cashflowOracleEq(t, p+".salary_cents", m.SalaryCents, 0)
+			cashflowOracleEq(t, p+".rsu_cents", m.RSUCents, 0)
+			cashflowOracleEq(t, p+".other_income_cents", m.OtherIncomeCents, 0)
+		}
 		switch ids[i] {
-		case "2026-11":
+		case cashflowOracleMonthNov:
 			cashflowOracleEq(t, p+".accounts_covered", m.AccountsCovered, 3)
 			cashflowOracleEq(t, p+".income_cents", m.IncomeCents, cashflowOracleNovIncome)
 			cashflowOracleEq(t, p+".salary_cents", m.SalaryCents, 507000)
@@ -139,7 +162,7 @@ func TestCashflowOracleSummaryMonths(t *testing.T) {
 			cashflowOracleEq(t, p+".left_in_accounts_cents", m.LeftInAccountsCents, cashflowOracleNovLeftInAccts)
 			cashflowOracleEqFloat(t, p+".savings_rate", m.SavingsRate, float64(cashflowOracleNovSurplus)/float64(cashflowOracleNovIncome))
 			cashflowOracleEq(t, p+".investment_income_cents", m.InvestmentIncomeCents, cashflowOracleNovInvIncome)
-		case "2026-10":
+		case cashflowOracleMonthOct:
 			cashflowOracleEq(t, p+".accounts_covered", m.AccountsCovered, 3)
 			cashflowOracleEq(t, p+".income_cents", m.IncomeCents, 0)
 			cashflowOracleEq(t, p+".spending_cents", m.SpendingCents, 1500)
@@ -149,13 +172,16 @@ func TestCashflowOracleSummaryMonths(t *testing.T) {
 			cashflowOracleEq(t, p+".left_in_accounts_cents", m.LeftInAccountsCents, -1500)
 			cashflowOracleNilPtr(t, p+".savings_rate", m.SavingsRate)
 			cashflowOracleEq(t, p+".investment_income_cents", m.InvestmentIncomeCents, 0)
-		case "2026-12":
+		case cashflowOracleMonthDec:
 			cashflowOracleEq(t, p+".accounts_covered", m.AccountsCovered, 3)
 			cashflowOracleEq(t, p+".income_cents", m.IncomeCents, 0)
 			cashflowOracleEq(t, p+".spending_cents", m.SpendingCents, 3000)
 			cashflowOracleEq(t, p+".surplus_cents", m.SurplusCents, -3000)
+			cashflowOracleEq(t, p+".invested_net_cents", m.InvestedNetCents, 0)
+			cashflowOracleEq(t, p+".into_liquidity_net_cents", m.IntoLiquidityNetCents, 0)
 			cashflowOracleEq(t, p+".left_in_accounts_cents", m.LeftInAccountsCents, -3000)
 			cashflowOracleNilPtr(t, p+".savings_rate", m.SavingsRate)
+			cashflowOracleEq(t, p+".investment_income_cents", m.InvestmentIncomeCents, 0)
 		default:
 			cashflowOracleEq(t, p+".accounts_covered", m.AccountsCovered, 0)
 			cashflowOracleEq(t, p+".income_cents", m.IncomeCents, 0)
@@ -167,11 +193,8 @@ func TestCashflowOracleSummaryMonths(t *testing.T) {
 			cashflowOracleNilPtr(t, p+".savings_rate", m.SavingsRate)
 			cashflowOracleEq(t, p+".investment_income_cents", m.InvestmentIncomeCents, 0)
 		}
-		if got := m.SurplusCents; got != m.InvestedNetCents+m.IntoLiquidityNetCents+m.LeftInAccountsCents {
-			if ids[i] != "2026-12" {
-				t.Errorf("%s split identity: surplus %d != invested_net+into_liquidity+left %d", p, got, m.InvestedNetCents+m.IntoLiquidityNetCents+m.LeftInAccountsCents)
-			}
-		}
+		cashflowOracleEq(t, p+".split_identity_holds", m.SurplusCents,
+			m.InvestedNetCents+m.IntoLiquidityNetCents+m.LeftInAccountsCents)
 	}
 }
 
@@ -180,9 +203,9 @@ func TestCashflowOracleSummaryMonthReview(t *testing.T) {
 	if len(s.MonthReview) != 1 {
 		t.Fatalf("month_review has %d keys, want 1", len(s.MonthReview))
 	}
-	r, ok := s.MonthReview["2026-11"]
+	r, ok := s.MonthReview[cashflowOracleMonthNov]
 	if !ok {
-		t.Fatalf("month_review has no 2026-11 key")
+		t.Fatalf("month_review has no %s key", cashflowOracleMonthNov)
 	}
 	cashflowOracleEq(t, "month_review.surplus_cents", r.SurplusCents, cashflowOracleNovSurplus)
 	cashflowOracleEq(t, "month_review.invested_net_cents", r.InvestedNetCents, cashflowOracleNovInvestedNet)
@@ -205,17 +228,17 @@ func TestCashflowOracleSummaryMonthReview(t *testing.T) {
 func TestCashflowOracleSummaryCategories(t *testing.T) {
 	_, s := cashflowOracleSummaryLoad(t)
 	cashflowOracleEq(t, "categories.months_used", s.Categories.MonthsUsed, 1)
-	if len(s.Categories.Months) != 1 || s.Categories.Months[0] != "2026-11" {
-		t.Errorf("categories.months = %v, want [2026-11]", s.Categories.Months)
+	if len(s.Categories.Months) != 1 || s.Categories.Months[0] != cashflowOracleMonthNov {
+		t.Errorf("categories.months = %v, want [%s]", s.Categories.Months, cashflowOracleMonthNov)
 	}
 	if len(s.Categories.BiggestIncreases) != 0 {
 		t.Errorf("categories.biggest_increases has %d entries, want 0", len(s.Categories.BiggestIncreases))
 	}
 	want := map[string]int64{
-		"Eating Out":    26000,
-		"Groceries":     35200,
-		"Shopping":      3500,
-		"Uncategorized": -191109,
+		cashflowOracleCatEat:      26000,
+		cashflowOracleCatGroc:     35200,
+		cashflowOracleCardCatShop: 3500,
+		cashflowOracleCatUncat:    -191109,
 	}
 	if len(s.Categories.Categories) != len(want) {
 		t.Errorf("categories has %d rows, want %d", len(s.Categories.Categories), len(want))
@@ -228,11 +251,12 @@ func TestCashflowOracleSummaryCategories(t *testing.T) {
 			continue
 		}
 		p := "categories[" + c.Category + "]"
-		if len(c.Months) != 1 || c.Months[0].Month != "2026-11" {
-			t.Errorf("%s months = %+v, want one 2026-11 entry", p, c.Months)
+		if len(c.Months) != 1 || c.Months[0].Month != cashflowOracleMonthNov {
+			t.Errorf("%s months = %+v, want one %s entry", p, c.Months, cashflowOracleMonthNov)
 			continue
 		}
 		cashflowOracleEq(t, p+".months[0].cents", c.Months[0].Cents, w)
+		cashflowOracleDelta(t, p+".months[0].delta", c.Months[0].Delta, cashflowSummaryFlagNone, false, 0)
 		cashflowOracleEq(t, p+".average_cents", c.AverageCents, w)
 		cashflowOracleDelta(t, p+".last_month_delta", c.LastMonthDelta, cashflowSummaryFlagNone, false, 0)
 		sum += c.Months[0].Cents
@@ -244,7 +268,7 @@ func TestCashflowOracleSummaryThisMonth(t *testing.T) {
 	_, s := cashflowOracleSummaryLoad(t)
 	tm := s.ThisMonth
 	cashflowOracleEq(t, "this_month.day", tm.Day, cashflowOracleMonthDay)
-	cashflowOracleEq(t, "this_month.month", tm.Month, "2026-12")
+	cashflowOracleEq(t, "this_month.month", tm.Month, cashflowOracleMonthDec)
 	cashflowOracleEq(t, "this_month.months_used", tm.MonthsUsed, 1)
 	cards := []struct {
 		name  string
@@ -254,10 +278,10 @@ func TestCashflowOracleSummaryThisMonth(t *testing.T) {
 		flag  string
 		pct   float64
 	}{
-		{"income", tm.Income, 0, 710000, "bad", -100},
-		{"spending", tm.Spending, 0, -161209, "bad", 100},
-		{"surplus", tm.Surplus, 0, 871209, "bad", -100},
-		{"invested_net", tm.InvestedNet, 0, -130909, "good", 100},
+		{"income", tm.Income, 0, 710000, string(cashflowFlagBad), -100},
+		{"spending", tm.Spending, 0, -161209, string(cashflowFlagBad), 100},
+		{"surplus", tm.Surplus, 0, 871209, string(cashflowFlagBad), -100},
+		{"invested_net", tm.InvestedNet, 0, -130909, string(cashflowFlagGood), 100},
 	}
 	for _, c := range cards {
 		p := "this_month." + c.name
@@ -270,9 +294,9 @@ func TestCashflowOracleSummaryThisMonth(t *testing.T) {
 		flag       string
 		pct        float64
 	}{
-		"Eating Out":    {0, 20000, "good", -100},
-		"Groceries":     {0, 10000, "good", -100},
-		"Uncategorized": {0, -191209, "bad", 100},
+		cashflowOracleCatEat:   {0, 20000, string(cashflowFlagGood), -100},
+		cashflowOracleCatGroc:  {0, 10000, string(cashflowFlagGood), -100},
+		cashflowOracleCatUncat: {0, -191209, string(cashflowFlagBad), 100},
 	}
 	if len(tm.Categories) != len(wantCats) {
 		t.Errorf("this_month.categories has %d rows, want %d", len(tm.Categories), len(wantCats))
@@ -293,27 +317,39 @@ func TestCashflowOracleSummaryThisMonth(t *testing.T) {
 func TestCashflowOracleSummaryCommitted(t *testing.T) {
 	_, s := cashflowOracleSummaryLoad(t)
 	if s.Committed.DueNow == nil {
-		t.Fatalf("committed.due_now is null, want 2026-12")
+		t.Fatalf("committed.due_now is null, want %s", cashflowOracleMonthDec)
 	}
 	due := s.Committed.DueNow
-	cashflowOracleEq(t, "committed.due_now.month", due.Month, "2026-12")
+	cashflowOracleEq(t, "committed.due_now.month", due.Month, cashflowOracleMonthDec)
 	cashflowOracleEq(t, "committed.due_now.cents", due.Cents, cashflowOracleDueNowCents)
 	cashflowOracleEq(t, "committed.due_now.count", due.Count, cashflowOracleDueNowCount)
 	if len(due.Rows) != cashflowOracleDueNowCount {
 		t.Fatalf("committed.due_now.rows has %d, want %d", len(due.Rows), cashflowOracleDueNowCount)
 	}
 	b32, c21 := due.Rows[0], due.Rows[1]
+
 	cashflowOracleEq(t, "committed.due_now.rows[0].id", b32.ID, "B32")
+	cashflowOracleEq(t, "committed.due_now.rows[0].account_id", b32.AccountID, cashflowOracleBankA)
 	cashflowOracleEq(t, "committed.due_now.rows[0].date", b32.Date, "2026-12-20")
+	cashflowOracleEq(t, "committed.due_now.rows[0].effective_date", b32.EffectiveDate, "2026-12-20")
+	cashflowOracleEq(t, "committed.due_now.rows[0].category", b32.Category, cashflowOracleCatGroc)
+	cashflowOracleEq(t, "committed.due_now.rows[0].sub", b32.Sub, "")
+	cashflowOracleEq(t, "committed.due_now.rows[0].kind", b32.Kind, "")
 	cashflowOracleEq(t, "committed.due_now.rows[0].cents", b32.Cents, 9900)
 	cashflowOracleNilPtr(t, "committed.due_now.rows[0].installment_number", b32.InstallmentNumber)
 	cashflowOracleNilPtr(t, "committed.due_now.rows[0].installment_total", b32.InstallmentTotal)
+
 	cashflowOracleEq(t, "committed.due_now.rows[1].id", c21.ID, "C21")
+	cashflowOracleEq(t, "committed.due_now.rows[1].account_id", c21.AccountID, cashflowOracleCardC)
 	cashflowOracleEq(t, "committed.due_now.rows[1].date", c21.Date, "2026-12-22")
-	cashflowOracleEq(t, "committed.due_now.rows[1].cents", c21.Cents, 9000)
+	cashflowOracleEq(t, "committed.due_now.rows[1].effective_date", c21.EffectiveDate, "2026-12-22")
 	cashflowOracleEq(t, "committed.due_now.rows[1].category", c21.Category, cashflowOracleCatGroc)
+	cashflowOracleEq(t, "committed.due_now.rows[1].sub", c21.Sub, "")
+	cashflowOracleEq(t, "committed.due_now.rows[1].kind", c21.Kind, "")
+	cashflowOracleEq(t, "committed.due_now.rows[1].cents", c21.Cents, 9000)
 	cashflowOracleEqPtr(t, "committed.due_now.rows[1].installment_number", c21.InstallmentNumber, cashflowOracleInstallNo)
 	cashflowOracleEqPtr(t, "committed.due_now.rows[1].installment_total", c21.InstallmentTotal, cashflowOracleInstallTotal)
+
 	if len(s.Committed.Months) != 0 {
 		t.Errorf("committed.months has %d entries, want 0", len(s.Committed.Months))
 	}
@@ -326,7 +362,7 @@ func TestCashflowOracleSummaryOutputs(t *testing.T) {
 		t.Fatalf("outputs.months has %d entries, want 1", len(s.Outputs.Months))
 	}
 	o := s.Outputs.Months[0]
-	cashflowOracleEq(t, "outputs.months[0].month", o.Month, "2026-11")
+	cashflowOracleEq(t, "outputs.months[0].month", o.Month, cashflowOracleMonthNov)
 	cashflowOracleEq(t, "outputs.months[0].surplus_cents", o.SurplusCents, cashflowOracleNovSurplus)
 	cashflowOracleEq(t, "outputs.months[0].invested_net_cents", o.InvestedNetCents, cashflowOracleNovInvestedNet)
 	cashflowOracleEq(t, "outputs.months[0].invested_applied_cents", o.InvestedAppliedCents, cashflowOracleNovInvApplied)
@@ -342,9 +378,8 @@ func TestCashflowOracleSummaryOutputs(t *testing.T) {
 	cashflowOracleNilPtr(t, "outputs.emergency_reserve_cents", s.Outputs.EmergencyReserveCents)
 	cashflowOracleNilPtr(t, "outputs.reserve_coverage_months", s.Outputs.ReserveCoverageMonths)
 	cashflowOracleEq(t, "outputs.invested_unreliable", s.Outputs.InvestedUnreliable, false)
-	if o.SurplusCents != o.InvestedNetCents+o.IntoLiquidityNetCents+o.LeftInAccountsCents {
-		t.Errorf("outputs split identity: surplus %d != invested_net+into_liquidity+left", o.SurplusCents)
-	}
+	cashflowOracleEq(t, "outputs.months[0].split_identity_holds", o.SurplusCents,
+		o.InvestedNetCents+o.IntoLiquidityNetCents+o.LeftInAccountsCents)
 }
 
 func TestCashflowOracleSummaryLiquidity(t *testing.T) {
@@ -375,7 +410,11 @@ func TestCashflowOracleSummaryBills(t *testing.T) {
 	}
 	b := s.Bills[0]
 	cashflowOracleEq(t, "bills[0].bill_id", b.BillID, cashflowOracleBillID)
-	cashflowOracleEq(t, "bills[0].status", b.Status, "closed")
+	cashflowOracleEq(t, "bills[0].account_id", b.AccountID, cashflowOracleCardC)
+	cashflowOracleEq(t, "bills[0].card", b.Card, cashflowOracleCardName)
+	cashflowOracleEq(t, "bills[0].due_date", b.DueDate, cashflowOracleBillDue)
+	cashflowOracleEq(t, "bills[0].closing_date", b.ClosingDate, cashflowOracleBillClosing)
+	cashflowOracleEq(t, "bills[0].status", b.Status, cashflowBillClosed)
 	cashflowOracleEqPtr(t, "bills[0].total_cents", b.TotalCents, cashflowOracleBillCents)
 	cashflowOracleEqPtr(t, "bills[0].matches", b.Matches, true)
 	cashflowOracleEqPtr(t, "bills[0].diff_cents", b.DiffCents, 0)
@@ -383,8 +422,8 @@ func TestCashflowOracleSummaryBills(t *testing.T) {
 
 func TestCashflowOracleSummaryMoves(t *testing.T) {
 	_, s := cashflowOracleSummaryLoad(t)
-	if len(s.Moves.Months) != 1 || s.Moves.Months[0] != "2026-11" {
-		t.Errorf("moves.months = %v, want [2026-11]", s.Moves.Months)
+	if len(s.Moves.Months) != 1 || s.Moves.Months[0] != cashflowOracleMonthNov {
+		t.Errorf("moves.months = %v, want [%s]", s.Moves.Months, cashflowOracleMonthNov)
 	}
 	want := map[models.CashflowMoveLineKey]int64{
 		models.CashflowMoveCardPayments:     130000,
@@ -414,17 +453,24 @@ func TestCashflowOracleSummaryMoves(t *testing.T) {
 	}
 }
 
-func TestCashflowOracleSummaryReviewStatusWarningsObservability(t *testing.T) {
+func TestCashflowOracleSummaryReview(t *testing.T) {
 	_, s := cashflowOracleSummaryLoad(t)
-
 	cashflowOracleEq(t, "review.total", s.Review.Total, cashflowOracleReviewTotal)
+	// B33 keeps its kind=spending override, yet stays queued: queue membership ignores overrides.
 	wantReason := map[string]int{"bank_transfers": 5, "uncategorized": 17, "exchange": 1, "own_account_elsewhere": 1}
+	sum := 0
 	for k, w := range wantReason {
 		cashflowOracleEq(t, "review.by_reason["+k+"]", s.Review.ByReason[k], w)
+		sum += s.Review.ByReason[k]
 	}
 	if len(s.Review.ByReason) != len(wantReason) {
 		t.Errorf("review.by_reason has %d keys, want %d", len(s.Review.ByReason), len(wantReason))
 	}
+	cashflowOracleEq(t, "review.total equals sum(by_reason)", s.Review.Total, sum)
+}
+
+func TestCashflowOracleSummaryStatusWarningsObservability(t *testing.T) {
+	_, s := cashflowOracleSummaryLoad(t)
 
 	st := s.Status
 	cashflowOracleEq(t, "status.syncing", st.Syncing, false)
@@ -439,19 +485,15 @@ func TestCashflowOracleSummaryReviewStatusWarningsObservability(t *testing.T) {
 		t.Errorf("status.unhealthy_items has %d entries, want 0", len(st.UnhealthyItems))
 	}
 
-	wantCodes := []models.CashflowWarningCode{
-		models.CashflowWarningSalarySourceMissing,
-		models.CashflowWarningProviderSourceIncomplete,
-		models.CashflowWarningMarketplaceSourceMissing,
-		models.CashflowWarningConnectedSourceMissing,
-		models.CashflowWarningReserveMissing,
+	if len(s.Warnings) != len(cashflowOracleWarningTexts) {
+		t.Fatalf("warnings has %d entries, want %d", len(s.Warnings), len(cashflowOracleWarningTexts))
 	}
-	gotCodes := make([]models.CashflowWarningCode, 0, len(s.Warnings))
-	for _, w := range s.Warnings {
-		gotCodes = append(gotCodes, w.Code)
-	}
-	if fmt.Sprint(gotCodes) != fmt.Sprint(wantCodes) {
-		t.Errorf("warnings codes = %v, want %v", gotCodes, wantCodes)
+	for i, w := range cashflowOracleWarningTexts {
+		got := s.Warnings[i]
+		p := fmt.Sprintf("warnings[%d]", i)
+		cashflowOracleEq(t, p+".code", got.Code, w.code)
+		cashflowOracleEq(t, p+".message", got.Message, w.message)
+		cashflowOracleNilPtr(t, p+".count", got.Count)
 	}
 
 	ob := s.Observability
@@ -459,7 +501,20 @@ func TestCashflowOracleSummaryReviewStatusWarningsObservability(t *testing.T) {
 	cashflowOracleEq(t, "observability.orphan_overrides", ob.OrphanOverrides, 0)
 	cashflowOracleEq(t, "observability.override_categories_not_in_seed", ob.OverrideCategoriesNotInSeed, 0)
 	cashflowOracleEq(t, "observability.recent_credits_without_source", ob.RecentCreditsWithoutSource, cashflowOracleRecentCredits)
-	cashflowOracleEq(t, "observability.accounts", len(ob.Accounts), cashflowOracleSummaryAccounts)
+	if len(ob.Accounts) != cashflowOracleSummaryAccounts {
+		t.Fatalf("observability.accounts has %d entries, want %d", len(ob.Accounts), cashflowOracleSummaryAccounts)
+	}
+	wantAccounts := []struct {
+		typ string
+	}{{accountTypeBank}, {accountTypeBank}, {accountTypeCredit}}
+	for i, a := range ob.Accounts {
+		p := fmt.Sprintf("observability.accounts[%d]", i)
+		cashflowOracleEq(t, p+".type", a.Type, wantAccounts[i].typ)
+		cashflowOracleEq(t, p+".subtype", a.Subtype, "")
+		cashflowOracleEq(t, p+".history_complete_at", a.HistoryCompleteAt, cashflowOracleStampFirst)
+		cashflowOracleEq(t, p+".history_first_complete_at", a.HistoryFirstCompleteAt, cashflowOracleStampFirst)
+		cashflowOracleEq(t, p+".has_transactions", a.HasTransactions, true)
+	}
 
 	cashflowOracleEq(t, "invested_unreliable", s.InvestedUnreliable, false)
 }
