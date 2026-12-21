@@ -199,6 +199,40 @@ func TestCashflowResolveOverride(t *testing.T) {
 			wantRemove: true,
 		},
 		{
+			name:    "explicit true with offset-only patch on not-counted-yet row rejected",
+			patch:   cashflowOverridePatch{MonthOffset: ovrSet(1), Reviewed: ovrSet(true)},
+			ctx:     ctxNotCounted,
+			wantErr: errOverrideReviewedNeedsKind,
+		},
+		{
+			name:       "explicit false on not-counted-yet row clears without error",
+			cur:        cashflowOverrideState{Reviewed: ovrPtr(true)},
+			patch:      cashflowOverridePatch{Reviewed: ovrSet(false)},
+			ctx:        ctxNotCounted,
+			want:       cashflowOverrideState{},
+			wantRemove: true,
+		},
+		{
+			name:  "explicit false wins over a set field in the same patch",
+			cur:   cashflowOverrideState{Reviewed: ovrPtr(true)},
+			patch: cashflowOverridePatch{Category: ovrSet(testCatFood), Reviewed: ovrSet(false)},
+			ctx:   ctxSpend,
+			want:  cashflowOverrideState{Category: testCatFood},
+		},
+		{
+			name:  "clearing category on reviewed row keeps reviewed",
+			cur:   cashflowOverrideState{Category: testCatFood, Reviewed: ovrPtr(true)},
+			patch: cashflowOverridePatch{Category: ovrNull[string]()},
+			ctx:   ctxSpend,
+			want:  cashflowOverrideState{Reviewed: ovrPtr(true)},
+		},
+		{
+			name:    "empty kind value rejected before reviewed logic",
+			patch:   cashflowOverridePatch{Kind: ovrSet("")},
+			ctx:     ctxSpend,
+			wantErr: errOverrideKind,
+		},
+		{
 			name:    "clearing kind alone while category remains rejected",
 			cur:     cashflowOverrideState{Category: testCatFood, Kind: ovrPtr(kindSpending), Reviewed: ovrPtr(true)},
 			patch:   cashflowOverridePatch{Kind: ovrNull[string]()},
@@ -244,7 +278,7 @@ func TestCashflowResolveOverride(t *testing.T) {
 	}
 }
 
-func TestCashflowResolveOverrideDoesNotMutateInputs(t *testing.T) {
+func TestCashflowResolveOverrideDoesNotAliasInputs(t *testing.T) {
 	cur := cashflowOverrideState{
 		Category:    testCatFood,
 		MonthOffset: ovrPtr(-1),
@@ -252,26 +286,26 @@ func TestCashflowResolveOverrideDoesNotMutateInputs(t *testing.T) {
 		Reviewed:    ovrPtr(true),
 	}
 	ctx := ovrTestContext(kindSpending, testCatFood)
-	before := cur
-	beforeOffset, beforeKind, beforeReviewed := *cur.MonthOffset, *cur.Kind, *cur.Reviewed
-	beforeSpend := len(ctx.SpendingCategories)
+	spendingBefore := len(ctx.SpendingCategories)
 
-	patch := cashflowOverridePatch{
-		Category:    ovrNull[string](),
-		MonthOffset: ovrSet(1),
-		Reviewed:    ovrSet(false),
-	}
+	// Touches only the category, so every pointer in the result comes from a copy.
+	patch := cashflowOverridePatch{Category: ovrSet(testCatFood)}
 	res, _, err := cashflowResolveOverride(cur, patch, ctx)
 	if err != nil {
 		t.Fatalf("unexpected error %v", err)
 	}
-	*res.MonthOffset = 99
-
-	if cur.Category != before.Category || *cur.MonthOffset != beforeOffset ||
-		*cur.Kind != beforeKind || *cur.Reviewed != beforeReviewed {
-		t.Fatalf("cur was mutated: %+v", cur)
+	if res.MonthOffset == cur.MonthOffset || res.Kind == cur.Kind || res.Reviewed == cur.Reviewed {
+		t.Fatalf("result shares a pointer with cur")
 	}
-	if len(ctx.SpendingCategories) != beforeSpend {
+
+	*res.MonthOffset = 99
+	*res.Kind = testKindTransfer
+	*res.Reviewed = false
+
+	if *cur.MonthOffset != -1 || *cur.Kind != kindSpending || !*cur.Reviewed {
+		t.Fatalf("cur was mutated through the result: %+v", cur)
+	}
+	if len(ctx.SpendingCategories) != spendingBefore {
 		t.Fatalf("ctx was mutated")
 	}
 }

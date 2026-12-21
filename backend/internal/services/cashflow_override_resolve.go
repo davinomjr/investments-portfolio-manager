@@ -17,8 +17,8 @@ const errOverrideReviewedNeedsKind cashflowOverrideError = "reviewed needs a kin
 func cashflowResolveOverride(cur cashflowOverrideState, p cashflowOverridePatch, ctx cashflowOverrideContext) (cashflowOverrideState, bool, error) {
 	fields, err := cashflowApplyOverrideFields(cashflowOverrideFields{
 		Category:    cur.Category,
-		MonthOffset: copyIntPtr(cur.MonthOffset),
-		Kind:        copyStringPtr(cur.Kind),
+		MonthOffset: copyPtr(cur.MonthOffset),
+		Kind:        copyPtr(cur.Kind),
 	}, p, ctx)
 	if err != nil {
 		return cashflowOverrideState{}, false, err
@@ -30,7 +30,7 @@ func cashflowResolveOverride(cur cashflowOverrideState, p cashflowOverridePatch,
 		Category:    fields.Category,
 		MonthOffset: fields.MonthOffset,
 		Kind:        fields.Kind,
-		Reviewed:    copyBoolPtr(cur.Reviewed),
+		Reviewed:    copyPtr(cur.Reviewed),
 	}
 
 	if p.Reviewed.Set {
@@ -41,10 +41,10 @@ func cashflowResolveOverride(cur cashflowOverrideState, p cashflowOverridePatch,
 		case notCounted && noKind:
 			return cashflowOverrideState{}, false, errOverrideReviewedNeedsKind
 		default:
-			res.Reviewed = ovrBoolTrue()
+			res.Reviewed = reviewedMark()
 		}
 	} else if writeSetsField(p) && !(notCounted && noKind) {
-		res.Reviewed = ovrBoolTrue()
+		res.Reviewed = reviewedMark()
 	}
 
 	if notCounted && noKind {
@@ -55,36 +55,19 @@ func cashflowResolveOverride(cur cashflowOverrideState, p cashflowOverridePatch,
 	return res, remove, nil
 }
 
-// writeSetsField reports whether the patch sets a value. Clearing (null, an empty
-// category, offset 0) does not count.
+// writeSetsField reports whether the patch sets a value. Clearing a field is not an edit that implies reviewed; the row stays in the queue.
 func writeSetsField(p cashflowOverridePatch) bool {
 	return (p.Category.Set && !p.Category.Null && p.Category.Value != "") ||
 		(p.MonthOffset.Set && !p.MonthOffset.Null && p.MonthOffset.Value != 0) ||
-		(p.Kind.Set && !p.Kind.Null && p.Kind.Value != "")
+		(p.Kind.Set && !p.Kind.Null)
 }
 
-func ovrBoolTrue() *bool {
+func reviewedMark() *bool {
 	v := true
 	return &v
 }
 
-func copyIntPtr(p *int) *int {
-	if p == nil {
-		return nil
-	}
-	v := *p
-	return &v
-}
-
-func copyStringPtr(p *string) *string {
-	if p == nil {
-		return nil
-	}
-	v := *p
-	return &v
-}
-
-func copyBoolPtr(p *bool) *bool {
+func copyPtr[T any](p *T) *T {
 	if p == nil {
 		return nil
 	}
