@@ -26,7 +26,7 @@ func cashflowParseAmount(term string) (int64, bool) {
 	}
 	groups := strings.Split(intPart, ".")
 	if len(groups) > 1 {
-		if len(groups[0]) < 1 || len(groups[0]) > cashflowSearchMaxLeadingGroup {
+		if len(groups[0]) < 1 || len(groups[0]) > cashflowSearchMaxLeadingGroup || groups[0][0] == '0' {
 			return 0, false
 		}
 		for _, group := range groups[1:] {
@@ -58,22 +58,24 @@ func cashflowSearchDigits(s string) bool {
 	return true
 }
 
-// Amount terms compare against the absolute BRL amount, so a foreign-currency
-// row whose cents happen to equal a typed value does not match.
+// Callers must pass BRL cents (amount_account_currency when present); the
+// matcher cannot tell a foreign amount from a BRL one.
 func cashflowSearchMatch(description string, cents int64, terms []string) bool {
 	if len(terms) == 0 {
 		return false
 	}
+	// Unsigned negation keeps math.MinInt64 exact instead of overflowing.
+	absCents := uint64(cents)
 	if cents < 0 {
-		cents = -cents
+		absCents = -absCents
 	}
-	reais := cents / cashflowSearchCentsPerReal
+	reais := absCents / cashflowSearchCentsPerReal
 	folded := cashflowFold(description)
 	for _, term := range terms {
 		if strings.Contains(folded, cashflowFold(term)) {
 			continue
 		}
-		if amount, ok := cashflowParseAmount(term); ok && amount == reais {
+		if amount, ok := cashflowParseAmount(term); ok && uint64(amount) == reais {
 			continue
 		}
 		return false

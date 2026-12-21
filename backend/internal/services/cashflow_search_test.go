@@ -1,7 +1,10 @@
 package services
 
 import (
+	"math"
 	"reflect"
+	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -15,6 +18,8 @@ func TestCashflowSearchTerms(t *testing.T) {
 		{name: "blank", query: " \t  ", want: nil},
 		{name: "single", query: "uber", want: []string{"uber"}},
 		{name: "mixed whitespace", query: "  uber \t 50\n4.350,00 ", want: []string{"uber", "50", "4.350,00"}},
+		{name: "NBSP", query: "uber 50", want: []string{"uber", "50"}},
+		{name: "ideographic space", query: "uber　 50", want: []string{"uber", "50"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -44,6 +49,7 @@ func TestCashflowParseAmount(t *testing.T) {
 		{"435,00", 435, true},
 		{"0,50", 0, true},
 		{"0", 0, true},
+		{"0050", 50, true},
 		{"12,5", 12, true},
 		{"1.234.567", 1234567, true},
 		{"1.234.567,89", 1234567, true},
@@ -55,6 +61,10 @@ func TestCashflowParseAmount(t *testing.T) {
 		{"1234.567", 0, false},
 		{"4.350.00", 0, false},
 		{"4..350", 0, false},
+		{".350", 0, false},
+		{"0.350", 0, false},
+		{"00.350", 0, false},
+		{"0.350,00", 0, false},
 		{"1,2,3", 0, false},
 		{",5", 0, false},
 		{"4.350,", 0, false},
@@ -118,6 +128,13 @@ func TestCashflowSearchMatch(t *testing.T) {
 		{name: "accented description matches accented term", description: "AÇÃO", cents: 0, query: "ação", want: true},
 		{name: "case-insensitive term", description: "Uber Eats", cents: 0, query: "UBER", want: true},
 
+		{name: "NFD accented term matches plain text", description: "ACAO", cents: 0, query: "ação", want: true},
+		{name: "NFD accented term matches NFD description", description: "AÇÃO", cents: 0, query: "ação", want: true},
+		{name: "NBSP separates terms", description: "UBER", cents: 5025, query: "uber 50", want: true},
+		{name: "ideographic space separates terms", description: "UBER", cents: 5025, query: "uber　50", want: true},
+		{name: "min int64 cents does not panic or match small amount", description: "LOJA", cents: math.MinInt64, query: "50", want: false},
+		{name: "min int64 cents matches its own description", description: "LOJA", cents: math.MinInt64, query: "loja", want: true},
+
 		{name: "empty query never matches", description: "UBER", cents: 5000, query: "", want: false},
 		{name: "blank query never matches", description: "UBER", cents: 5000, query: "   ", want: false},
 	}
@@ -138,6 +155,38 @@ func TestCashflowSearchMatchNoTerms(t *testing.T) {
 	if cashflowSearchMatch("UBER", 5000, []string{}) {
 		t.Fatal("empty terms matched")
 	}
+}
+
+func TestCashflowParseAmountValueIsIntegerPart(t *testing.T) {
+	for _, term := range []string{"4.350,00", "4350", "43.500", "435,99", "0050", "1.234.567.890.123", "999999999999999,9"} {
+		want, err := strconv.ParseInt(strings.ReplaceAll(strings.SplitN(term, ",", 2)[0], ".", ""), 10, 64)
+		if err != nil {
+			t.Fatalf("setup %q: %v", term, err)
+		}
+		got, ok := cashflowParseAmount(term)
+		if !ok || got != want {
+			t.Fatalf("cashflowParseAmount(%q) = %d, %v; want %d, true", term, got, ok, want)
+		}
+	}
+}
+
+func FuzzCashflowParseAmountValue(f *testing.F) {
+	for _, seed := range []string{"4.350,00", "4350", "43.500", "435,00", "0050", "0,50"} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, term string) {
+		got, ok := cashflowParseAmount(term)
+		if !ok {
+			return
+		}
+		want, err := strconv.ParseInt(strings.ReplaceAll(strings.SplitN(term, ",", 2)[0], ".", ""), 10, 64)
+		if err != nil {
+			t.Fatalf("accepted %q but integer part does not parse: %v", term, err)
+		}
+		if got != want {
+			t.Fatalf("cashflowParseAmount(%q) = %d, want %d", term, got, want)
+		}
+	})
 }
 
 func FuzzCashflowParseAmount(f *testing.F) {
