@@ -41,7 +41,7 @@ Brazilian stock portfolio manager (Pluggy Open Finance + IBKR): Go API (SQLite),
 - The worker's stdout JSON is a contract with `backend/internal/models/models.go` and the parsing in `service.go`. Change them together.
 - The UI is dark on purpose. Don't add light-mode styles without asking.
 - Don't open or print `.env` files. Running the Makefile targets that load them is fine.
-- Don't call production (`davinomjr.com/investments` and the Railway services).
+- Don't call production (`davinomjr.com/investments` and the Railway services). The one exception is read-only database queries through the owner's `prod-query.sh`, only when the owner asks for them in the session and approves each run. Query counts, ids and dates, never descriptions, amounts or other document or account data. Never write, trigger a sync or touch variables.
 
 ## Checks
 - `make test` runs the backend unit tests. There are no frontend or worker tests yet.
