@@ -4,6 +4,11 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+
+	"golang.org/x/text/runes"
+	"golang.org/x/text/transform"
+	"golang.org/x/text/unicode/norm"
 )
 
 type cashflowBucket string
@@ -98,10 +103,68 @@ func classifyCashflow(in cashflowInput) cashflowResult {
 		}
 	}
 
+	if in.AccountType == "BANK" {
+		if bucket, sub, ok := cashflowBankClassRule(in, cents); ok {
+			res.Bucket, res.Sub = bucket, sub
+			return res
+		}
+	}
+
 	res.Bucket = bucketSpending
 	res.Category = "Uncategorized"
 	res.ReviewReason = "uncategorized"
 	return res
+}
+
+// cashflowBankClassRule applies only to BANK rows. Class rules must win over the own-transfer flag.
+func cashflowBankClassRule(in cashflowInput, cents int64) (cashflowBucket, string, bool) {
+	entry, ok := in.Classes[in.Row.PluggyCategoryID]
+	if !ok {
+		return "", "", false
+	}
+	switch entry.Class {
+	case "card_payment":
+		return bucketMove, "card_payment", true
+	case "investment_tax":
+		return bucketMove, "investment_tax", true
+	case "investment_income":
+		return bucketInvestmentIncome, "", true
+	case "automatic_sweep":
+		return bucketMove, "automatic_sweep", true
+	case "investment_move":
+		liquidity := cashflowHasMarker(in.Row.Description, in.Markers)
+		switch {
+		case liquidity && cents < 0:
+			return bucketMove, "liquidity_in", true
+		case liquidity:
+			return bucketMove, "liquidity_out", true
+		case cents < 0:
+			return bucketMove, "investment_in", true
+		}
+		return bucketMove, "investment_out", true
+	}
+	return "", "", false
+}
+
+// cashflowHasMarker ignores blank markers: an empty needle would match every description.
+func cashflowHasMarker(description string, markers []string) bool {
+	folded := cashflowFold(description)
+	for _, marker := range markers {
+		needle := cashflowFold(strings.TrimSpace(marker))
+		if needle != "" && strings.Contains(folded, needle) {
+			return true
+		}
+	}
+	return false
+}
+
+// cashflowFold lowercases and strips diacritics so "Aplicação" matches "aplicacao".
+func cashflowFold(s string) string {
+	folded, _, err := transform.String(transform.Chain(norm.NFD, runes.Remove(runes.In(unicode.Mn)), norm.NFC), strings.ToLower(s))
+	if err != nil {
+		return strings.ToLower(s)
+	}
+	return folded
 }
 
 // Only spending and income classes supply a category; any other class falls back to Uncategorized.
