@@ -150,6 +150,25 @@ type CashflowOutputs struct {
 	ReserveCoverageMonths       *float64              `json:"reserve_coverage_months"`
 }
 
+// CashflowLiquidity is the liquid balance from the configured tickers' position snapshots.
+// Reserve fields are null when no reserve is configured.
+type CashflowLiquidity struct {
+	Configured            bool                     `json:"configured"`
+	AsOfDate              *string                  `json:"as_of_date"`
+	BalanceCents          *int64                   `json:"balance_cents"`
+	ReserveSettingCents   *int64                   `json:"reserve_setting_cents"`
+	EmergencyReserveCents *int64                   `json:"emergency_reserve_cents"`
+	AvailableCents        *int64                   `json:"available_cents"`
+	MissingCents          *int64                   `json:"missing_cents"`
+	CoverageMonths        *float64                 `json:"coverage_months"`
+	History               []CashflowLiquidityMonth `json:"history"`
+}
+
+type CashflowLiquidityMonth struct {
+	Month        string `json:"month"`
+	BalanceCents *int64 `json:"balance_cents"`
+}
+
 type CashflowSummary struct {
 	ThisMonth   CashflowThisMonth              `json:"this_month"`
 	Months      []CashflowMonth                `json:"months"`
@@ -157,6 +176,7 @@ type CashflowSummary struct {
 	Categories  CashflowCategories             `json:"categories"`
 	Committed   CashflowCommitted              `json:"committed"`
 	Outputs     CashflowOutputs                `json:"outputs"`
+	Liquidity   CashflowLiquidity              `json:"liquidity"`
 	Status      CashflowStatus                 `json:"status"`
 }
 
