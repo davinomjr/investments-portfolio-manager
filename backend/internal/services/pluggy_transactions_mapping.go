@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"investments-portfolio-manager/backend/internal/config"
 )
 
 // errPluggyTransactionsUpsert is a DB write failure. The driver error is never
@@ -60,7 +62,9 @@ type pluggyTransactionRow struct {
 	OperationType         string
 	UpdatedAt             string
 	SyncedAt              string
-	ownTransferKnown      bool
+	// SourceClass is "" for card accounts and for bank rows the classifier cannot place.
+	SourceClass      string
+	ownTransferKnown bool
 }
 
 // pluggyFlexString decodes a JSON string or number into a string. null gives "".
@@ -204,8 +208,41 @@ type pluggyTxDocumentNumber struct {
 	Value string `json:"value"`
 }
 
+// RoutingNumberISPB is only classified, never stored.
 type pluggyTxPaymentParty struct {
-	DocumentNumber *pluggyTxDocumentNumber `json:"documentNumber"`
+	DocumentNumber    *pluggyTxDocumentNumber `json:"documentNumber"`
+	RoutingNumberISPB pluggyLenientISPB       `json:"routingNumberISPB"`
+}
+
+// pluggyLenientISPB never fails decoding: a wrong JSON type must not fail the batch.
+// A string is kept as sent. A plain digit number is left-padded to 8 digits, since
+// ISPBs can start with zeros. Anything else becomes "" and classifies as unknown.
+type pluggyLenientISPB string
+
+const pluggyISPBLen = 8
+
+func (s *pluggyLenientISPB) UnmarshalJSON(data []byte) error {
+	*s = ""
+	var text string
+	if err := json.Unmarshal(data, &text); err == nil {
+		*s = pluggyLenientISPB(text)
+		return nil
+	}
+	var number json.Number
+	if err := json.Unmarshal(data, &number); err != nil {
+		return nil
+	}
+	digits := number.String()
+	for i := 0; i < len(digits); i++ {
+		if !isASCIIDigit(digits[i]) {
+			return nil
+		}
+	}
+	if len(digits) < pluggyISPBLen {
+		digits = strings.Repeat("0", pluggyISPBLen-len(digits)) + digits
+	}
+	*s = pluggyLenientISPB(digits)
+	return nil
 }
 
 type pluggyTxPaymentData struct {
@@ -264,12 +301,18 @@ func pluggyTxDateBRT(value string) (string, bool) {
 	return parsed.In(snapshotLocation).Format("2006-01-02"), true
 }
 
-// mapPluggyTransaction decodes one raw transaction into a row for accountID; the
+// mapPluggyTransaction maps a card-shaped row: source_class stays "".
+func mapPluggyTransaction(raw json.RawMessage, accountID string, own map[string]struct{}, runAt string) (row pluggyTransactionRow, ok bool, err error) {
+	return mapPluggyTransactionForAccount(raw, accountID, false, own, config.CashflowConfig{}, runAt)
+}
+
+// mapPluggyTransactionForAccount decodes one raw transaction into a row for accountID; the
 // payload accountId is ignored, and own (digits only) only classifies own_transfer.
+// bank=true also sets SourceClass from cfg; bank=false always leaves it "".
 // ok=false with a nil error means no id: skipped, never stored under "". The id is
 // checked first, so such a record is skipped even when its other fields are bad.
 // Other failures return errPluggyTransactionInvalid, never raw JSON or a field value.
-func mapPluggyTransaction(raw json.RawMessage, accountID string, own map[string]struct{}, runAt string) (row pluggyTransactionRow, ok bool, err error) {
+func mapPluggyTransactionForAccount(raw json.RawMessage, accountID string, bank bool, own map[string]struct{}, cfg config.CashflowConfig, runAt string) (row pluggyTransactionRow, ok bool, err error) {
 	var idOnly struct {
 		ID string `json:"id"`
 	}
@@ -320,15 +363,29 @@ func mapPluggyTransaction(raw json.RawMessage, accountID string, own map[string]
 	// never to the row or to an error.
 	payerDoc := ""
 	receiverDoc := ""
+	payerISPB := ""
+	receiverISPB := ""
 	paymentMethod := ""
 	if payload.PaymentData != nil {
 		paymentMethod = payload.PaymentData.PaymentMethod
-		if payload.PaymentData.Payer != nil && payload.PaymentData.Payer.DocumentNumber != nil {
-			payerDoc = payload.PaymentData.Payer.DocumentNumber.Value
+		if payload.PaymentData.Payer != nil {
+			payerISPB = string(payload.PaymentData.Payer.RoutingNumberISPB)
+			if payload.PaymentData.Payer.DocumentNumber != nil {
+				payerDoc = payload.PaymentData.Payer.DocumentNumber.Value
+			}
 		}
-		if payload.PaymentData.Receiver != nil && payload.PaymentData.Receiver.DocumentNumber != nil {
-			receiverDoc = payload.PaymentData.Receiver.DocumentNumber.Value
+		if payload.PaymentData.Receiver != nil {
+			receiverISPB = string(payload.PaymentData.Receiver.RoutingNumberISPB)
+			if payload.PaymentData.Receiver.DocumentNumber != nil {
+				receiverDoc = payload.PaymentData.Receiver.DocumentNumber.Value
+			}
 		}
+	}
+
+	sourceClass := ""
+	if bank {
+		// Classification only: a bad document or ISPB yields "" and never fails the record.
+		sourceClass = classifySource(payload.Type, payerDoc, payerISPB, receiverDoc, receiverISPB, own, cfg)
 	}
 
 	ownTransfer := 0
@@ -367,6 +424,7 @@ func mapPluggyTransaction(raw json.RawMessage, accountID string, own map[string]
 		OperationType:         payload.OperationType,
 		UpdatedAt:             payload.UpdatedAt,
 		SyncedAt:              runAt,
+		SourceClass:           sourceClass,
 		ownTransferKnown:      ownKnown,
 	}, true, nil
 }
@@ -381,7 +439,7 @@ var pluggyTransactionInsertColumns = []string{
 	"amount_account_currency", "currency", "type", "status",
 	"pluggy_category", "pluggy_category_id", "installment_number",
 	"total_installments", "bill_id", "own_transfer", "payment_method",
-	"payee_mcc", "operation_type", "updated_at", "synced_at",
+	"payee_mcc", "operation_type", "updated_at", "synced_at", "source_class",
 }
 
 var pluggyTransactionUpdateAssignments = []string{
@@ -408,6 +466,7 @@ var pluggyTransactionUpdateAssignments = []string{
 	"operation_type = excluded.operation_type",
 	"updated_at = excluded.updated_at",
 	"synced_at = excluded.synced_at",
+	"source_class = excluded.source_class",
 }
 
 func buildPluggyTransactionUpsertSQL(includeOwnTransfer bool) string {
@@ -456,18 +515,25 @@ func (r pluggyTransactionRow) insertArgs() []any {
 		r.OperationType,
 		nullIfEmpty(r.UpdatedAt),
 		r.SyncedAt,
+		r.SourceClass,
 	}
 }
 
-// upsertPluggyTransactions maps every raw transaction for accountID, then upserts the
-// rows through ex (a *sql.DB or caller-owned *sql.Tx, see pluggyExecer). It begins and
-// commits nothing and deletes nothing: the caller owns the transaction.
+// upsertPluggyTransactions maps every raw transaction as a card-shaped row (source_class "").
 func upsertPluggyTransactions(ctx context.Context, ex pluggyExecer, accountID string, raws []json.RawMessage, own map[string]struct{}, runAt string) (skippedNoID int, err error) {
+	return upsertPluggyTransactionsForAccount(ctx, ex, accountID, false, raws, own, config.CashflowConfig{}, runAt)
+}
+
+// upsertPluggyTransactionsForAccount maps every raw transaction for accountID, then upserts the
+// rows through ex (a *sql.DB or caller-owned *sql.Tx, see pluggyExecer). It begins and
+// commits nothing and deletes nothing: the caller owns the transaction. bank selects
+// source classification (see mapPluggyTransactionForAccount).
+func upsertPluggyTransactionsForAccount(ctx context.Context, ex pluggyExecer, accountID string, bank bool, raws []json.RawMessage, own map[string]struct{}, cfg config.CashflowConfig, runAt string) (skippedNoID int, err error) {
 	// Everything is mapped before any write, so a decode failure writes nothing.
 	// On a decode error the count covers records seen so far; otherwise the total.
 	rows := make([]pluggyTransactionRow, 0, len(raws))
 	for _, raw := range raws {
-		row, ok, mapErr := mapPluggyTransaction(raw, accountID, own, runAt)
+		row, ok, mapErr := mapPluggyTransactionForAccount(raw, accountID, bank, own, cfg, runAt)
 		if mapErr != nil {
 			return skippedNoID, mapErr
 		}

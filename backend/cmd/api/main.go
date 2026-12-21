@@ -20,10 +20,11 @@ import (
 func main() {
 	logging.Setup()
 	cfg := config.Load()
-	_, err := config.LoadCashflow()
+	cashflow, err := config.LoadCashflow()
 	if err != nil {
 		log.Fatalf("startup failed: %v", err)
 	}
+	cfg.Cashflow = cashflow
 	_ = os.MkdirAll(cfg.DataCacheDir, 0o755)
 
 	database, err := db.OpenSQLite(cfg.DatabaseURL)

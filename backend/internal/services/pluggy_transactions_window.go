@@ -94,7 +94,15 @@ func (s *Service) syncPluggyAccountTransactions(ctx context.Context, client *htt
 	}
 	defer tx.Rollback()
 
-	skippedNoID, upsertErr := upsertPluggyTransactions(writeCtx, tx, accountID, raws, own, runAt)
+	// A missing accounts row is not a bank account, so its rows keep source_class "".
+	var accountType string
+	err = tx.QueryRowContext(writeCtx, `SELECT type FROM accounts WHERE id = ?`, accountID).Scan(&accountType)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return result, errPluggyTransactionsWindow
+	}
+	isBank := strings.EqualFold(accountType, "BANK")
+
+	skippedNoID, upsertErr := upsertPluggyTransactionsForAccount(writeCtx, tx, accountID, isBank, raws, own, s.Config.Cashflow, runAt)
 	result.SkippedNoID = skippedNoID
 	if upsertErr != nil {
 		// Nothing is written for this account. A decode failure keeps its fixed text; any DB failure becomes the sentinel only.
