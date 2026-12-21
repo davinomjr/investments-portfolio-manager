@@ -10,6 +10,17 @@ import (
 	"log"
 )
 
+const (
+	cashflowKindSpending = "spending"
+	cashflowKindIncome   = "income"
+
+	cashflowUpsertCategorySQL    = `INSERT INTO cashflow_categories(name, kind) VALUES(?, ?) ON CONFLICT(name) DO UPDATE SET kind = excluded.kind`
+	cashflowUpsertCategoryMapSQL = `INSERT INTO cashflow_category_map(pluggy_category_id, class, owner_category) VALUES(?, ?, ?) ON CONFLICT(pluggy_category_id) DO UPDATE SET class = excluded.class, owner_category = excluded.owner_category`
+	cashflowDeleteCategoriesSQL  = `DELETE FROM cashflow_categories WHERE name NOT IN (SELECT value FROM json_each(?))`
+	cashflowDeleteCategoryMapSQL = `DELETE FROM cashflow_category_map WHERE pluggy_category_id NOT IN (SELECT value FROM json_each(?))`
+	cashflowCountOrphanOverrides = `SELECT COUNT(*) FROM transaction_overrides WHERE category <> '' AND category NOT IN (SELECT name FROM cashflow_categories)`
+)
+
 //go:embed cashflow_seed.json
 var cashflowSeedJSON []byte
 
@@ -31,8 +42,8 @@ type cashflowSeedMapRow struct {
 
 // Must match the CHECK constraint on cashflow_category_map.class.
 var cashflowClasses = map[string]bool{
-	"spending":             true,
-	"income":               true,
+	cashflowKindSpending:   true,
+	cashflowKindIncome:     true,
 	"card_payment":         true,
 	"cash_transfer":        true,
 	"generic_transfer":     true,
@@ -55,7 +66,7 @@ func validateCashflowSeed(seed *cashflowSeedFile) error {
 		if _, dup := kinds[c.Name]; dup {
 			return fmt.Errorf("cashflow seed: categories[%d]: duplicate name", i)
 		}
-		if c.Kind != "spending" && c.Kind != "income" {
+		if c.Kind != cashflowKindSpending && c.Kind != cashflowKindIncome {
 			return fmt.Errorf("cashflow seed: categories[%d]: kind must be spending or income", i)
 		}
 		kinds[c.Name] = c.Kind
@@ -74,18 +85,18 @@ func validateCashflowSeed(seed *cashflowSeedFile) error {
 			return fmt.Errorf("cashflow seed: map[%d]: unknown class", i)
 		}
 		switch r.Class {
-		case "spending":
+		case cashflowKindSpending:
 			if r.Category == "" {
 				return fmt.Errorf("cashflow seed: map[%d]: spending row needs a category", i)
 			}
-			if kinds[r.Category] != "spending" {
+			if kinds[r.Category] != cashflowKindSpending {
 				return fmt.Errorf("cashflow seed: map[%d]: spending row needs a spending category", i)
 			}
-		case "income":
+		case cashflowKindIncome:
 			if r.Category == "" {
 				return fmt.Errorf("cashflow seed: map[%d]: income row needs a category", i)
 			}
-			if kinds[r.Category] != "income" {
+			if kinds[r.Category] != cashflowKindIncome {
 				return fmt.Errorf("cashflow seed: map[%d]: income row needs an income category", i)
 			}
 		default:
@@ -125,17 +136,14 @@ func loadCashflowSeed(database *sql.DB, data []byte) error {
 	// A nil slice marshals to null, and NOT IN (NULL) deletes nothing.
 	names := make([]string, 0, len(seed.Categories))
 	for _, c := range seed.Categories {
-		if _, err := tx.Exec(`INSERT INTO cashflow_categories(name, kind) VALUES(?, ?)
-			ON CONFLICT(name) DO UPDATE SET kind = excluded.kind`, c.Name, c.Kind); err != nil {
+		if _, err := tx.Exec(cashflowUpsertCategorySQL, c.Name, c.Kind); err != nil {
 			return err
 		}
 		names = append(names, c.Name)
 	}
 	ids := make([]string, 0, len(seed.Map))
 	for _, r := range seed.Map {
-		if _, err := tx.Exec(`INSERT INTO cashflow_category_map(pluggy_category_id, class, owner_category) VALUES(?, ?, ?)
-			ON CONFLICT(pluggy_category_id) DO UPDATE SET class = excluded.class, owner_category = excluded.owner_category`,
-			r.ID, r.Class, r.Category); err != nil {
+		if _, err := tx.Exec(cashflowUpsertCategoryMapSQL, r.ID, r.Class, r.Category); err != nil {
 			return err
 		}
 		ids = append(ids, r.ID)
@@ -145,20 +153,19 @@ func loadCashflowSeed(database *sql.DB, data []byte) error {
 	if err != nil {
 		return err
 	}
-	if _, err := tx.Exec(`DELETE FROM cashflow_categories WHERE name NOT IN (SELECT value FROM json_each(?))`, string(namesJSON)); err != nil {
+	if _, err := tx.Exec(cashflowDeleteCategoriesSQL, string(namesJSON)); err != nil {
 		return err
 	}
 	idsJSON, err := json.Marshal(ids)
 	if err != nil {
 		return err
 	}
-	if _, err := tx.Exec(`DELETE FROM cashflow_category_map WHERE pluggy_category_id NOT IN (SELECT value FROM json_each(?))`, string(idsJSON)); err != nil {
+	if _, err := tx.Exec(cashflowDeleteCategoryMapSQL, string(idsJSON)); err != nil {
 		return err
 	}
 
 	var orphans int
-	if err := tx.QueryRow(`SELECT COUNT(*) FROM transaction_overrides
-		WHERE category <> '' AND category NOT IN (SELECT name FROM cashflow_categories)`).Scan(&orphans); err != nil {
+	if err := tx.QueryRow(cashflowCountOrphanOverrides).Scan(&orphans); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
