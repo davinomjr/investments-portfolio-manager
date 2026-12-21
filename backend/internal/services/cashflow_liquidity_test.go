@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"strconv"
 	"testing"
 	"time"
 
@@ -34,6 +35,14 @@ func cfLiqBaseRows() []cashflowSnapshotRow {
 		cfLiqRow("2026-12-18", cfLiqTickerA, 500),
 		cfLiqRow("2026-12-18", cfLiqTickerB, 200),
 	}
+}
+
+// cfLiqValue formats an optional centavo value for failure messages.
+func cfLiqValue(v *int64) string {
+	if v == nil {
+		return "nil"
+	}
+	return strconv.FormatInt(*v, 10)
 }
 
 func cfLiqDeref(t *testing.T, name string, v *int64) int64 {
@@ -234,7 +243,7 @@ func TestCashflowLiquidityHistoryPicksLastDayOnOrBeforeMonthEnd(t *testing.T) {
 		case w == nil && g != nil:
 			t.Errorf("history %s = %d, want nil", month, *g)
 		case w != nil && (g == nil || *g != *w):
-			t.Errorf("history %s = %v, want %d", month, g, *w)
+			t.Errorf("history %s = %s, want %d", month, cfLiqValue(g), *w)
 		}
 	}
 	if liq.AsOfDate == nil || *liq.AsOfDate != "2026-12-18" {

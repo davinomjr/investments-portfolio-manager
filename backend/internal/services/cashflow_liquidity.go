@@ -62,6 +62,11 @@ func cashflowLiquidityModel(rows []cashflowSnapshotRow, tickers []string, reserv
 		Configured: len(tickers) > 0,
 		History:    cashflowLiquidityHistory(days, today),
 	}
+	// The setting is a configuration value, so it shows even before the first snapshot.
+	if reserve != nil && out.Configured {
+		setting := *reserve
+		out.ReserveSettingCents = &setting
+	}
 	latest := ""
 	for d := range days {
 		if d > latest {
@@ -83,7 +88,6 @@ func cashflowLiquidityModel(rows []cashflowSnapshotRow, tickers []string, reserv
 	emergency := min(balance, setting)
 	available := max(balance-setting, 0)
 	missing := max(setting-balance, 0)
-	out.ReserveSettingCents = &setting
 	out.EmergencyReserveCents = &emergency
 	out.AvailableCents = &available
 	out.MissingCents = &missing
