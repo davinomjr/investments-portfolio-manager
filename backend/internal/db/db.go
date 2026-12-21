@@ -277,6 +277,32 @@ func Migrate(database *sql.DB) error {
 			updated_at TEXT,
 			synced_at TEXT NOT NULL
 		);`,
+		// Cash flow. Additive only: no table rebuilds.
+		`ALTER TABLE transactions ADD COLUMN source_class TEXT NOT NULL DEFAULT '';`,
+		// Filled at startup only where still NULL, from history_complete_at.
+		// After that, sync owns this column; startup never overwrites it.
+		`ALTER TABLE accounts ADD COLUMN history_first_complete_at TEXT;`,
+		`UPDATE accounts SET history_first_complete_at = history_complete_at
+			WHERE history_first_complete_at IS NULL
+			AND history_complete_at IS NOT NULL AND history_complete_at <> '';`,
+		// transaction_overrides.category stays NOT NULL on purpose: '' means
+		// unset. Rebuilding the table to relax it is not done here.
+		`ALTER TABLE transaction_overrides ADD COLUMN month_offset INTEGER;`,
+		`ALTER TABLE transaction_overrides ADD COLUMN kind TEXT;`,
+		`ALTER TABLE transaction_overrides ADD COLUMN reviewed INTEGER;`,
+		`CREATE TABLE IF NOT EXISTS cashflow_categories (
+			name TEXT PRIMARY KEY,
+			kind TEXT NOT NULL CHECK (kind IN ('spending','income'))
+		);`,
+		`CREATE TABLE IF NOT EXISTS cashflow_category_map (
+			pluggy_category_id TEXT PRIMARY KEY,
+			class TEXT NOT NULL CHECK (class IN ('spending','income','card_payment','cash_transfer','generic_transfer','same_person_transfer','exchange','investment_move','automatic_sweep','investment_income','investment_tax')),
+			owner_category TEXT NOT NULL DEFAULT ''
+		);`,
+		`CREATE TABLE IF NOT EXISTS cashflow_meta (
+			key TEXT PRIMARY KEY,
+			value TEXT NOT NULL
+		);`,
 	}
 	for _, stmt := range stmts {
 		if _, err := database.Exec(stmt); err != nil {

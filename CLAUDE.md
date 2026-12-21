@@ -174,6 +174,11 @@ Managed automatically by Go migrations in `internal/db/db.go`. Tables:
 | `transactions` | Synced Pluggy bank/card transactions (amounts and types as sent, dates in BRT, descriptions masked, `own_transfer` flag) |
 | `transaction_overrides` | User category overrides, keyed by transaction id with no foreign key, so deleting a stale PENDING transaction never removes its override |
 | `credit_card_bills` | Synced Pluggy credit-card bills (due and closing date in BRT) |
+| `cashflow_categories` | Owner cash flow categories (name, kind spending or income), loaded from the embedded seed file |
+| `cashflow_category_map` | One row per Pluggy category id: its class from a closed set and, for spending and income, the owner category |
+| `cashflow_meta` | Key/value store for cash flow bookkeeping (a hash of the source configuration, never identifiers) |
+
+Cash flow also adds `transactions.source_class` (the income source class derived at sync time, `''` when unknown), `accounts.history_first_complete_at` (first completed full-history fetch, never cleared; filled from `history_complete_at` at startup where it is still NULL) and the nullable override columns `month_offset`, `kind` and `reviewed`. `transaction_overrides.category` stays `NOT NULL`, with `''` meaning not set.
 
 Reference DDL for the original PostgreSQL design is in `database/init.sql` (not used at runtime).
 
