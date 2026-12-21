@@ -2,11 +2,30 @@ package services
 
 import "investments-portfolio-manager/backend/internal/testfixture"
 
+// cfPropClassName is a classifier class name. cfPropClassNameNone is the empty name
+// the classifier returns for an unknown or empty category id.
+type cfPropClassName string
+
+const (
+	cfPropClassNameNone           cfPropClassName = ""
+	cfPropClassSpending           cfPropClassName = "spending"
+	cfPropClassIncome             cfPropClassName = "income"
+	cfPropClassCardPayment        cfPropClassName = "card_payment"
+	cfPropClassInvestmentTax      cfPropClassName = "investment_tax"
+	cfPropClassInvestmentIncome   cfPropClassName = "investment_income"
+	cfPropClassAutomaticSweep     cfPropClassName = "automatic_sweep"
+	cfPropClassInvestmentMove     cfPropClassName = "investment_move"
+	cfPropClassExchange           cfPropClassName = "exchange"
+	cfPropClassGenericTransfer    cfPropClassName = "generic_transfer"
+	cfPropClassCashTransfer       cfPropClassName = "cash_transfer"
+	cfPropClassSamePersonTransfer cfPropClassName = "same_person_transfer"
+)
+
 // cfPropCase is one classifier input from the exhaustive enumeration. ClassName is
-// the mapped class, or "" when the category id is unknown or empty.
+// the mapped class, or cfPropClassNameNone when the category id is unknown or empty.
 type cfPropCase struct {
 	In                  cashflowInput
-	ClassName           string
+	ClassName           cfPropClassName
 	MarkerInDescription bool
 }
 
@@ -19,7 +38,8 @@ const (
 )
 
 type cfPropClassID struct {
-	ID, Class string
+	ID    string
+	Class cfPropClassName
 }
 
 type cfPropWhen struct {
@@ -37,17 +57,17 @@ type cfPropDescription struct {
 }
 
 var cfPropSeedClasses = []cashflowClassEntry{
-	{Class: "spending", Category: "Groceries"},
-	{Class: "income", Category: "Bonus"},
-	{Class: "card_payment"},
-	{Class: "investment_tax"},
-	{Class: "investment_income"},
-	{Class: "automatic_sweep"},
-	{Class: "investment_move"},
-	{Class: "exchange"},
-	{Class: "generic_transfer"},
-	{Class: "cash_transfer"},
-	{Class: "same_person_transfer"},
+	{Class: string(cfPropClassSpending), Category: "Groceries"},
+	{Class: string(cfPropClassIncome), Category: "Bonus"},
+	{Class: string(cfPropClassCardPayment)},
+	{Class: string(cfPropClassInvestmentTax)},
+	{Class: string(cfPropClassInvestmentIncome)},
+	{Class: string(cfPropClassAutomaticSweep)},
+	{Class: string(cfPropClassInvestmentMove)},
+	{Class: string(cfPropClassExchange)},
+	{Class: string(cfPropClassGenericTransfer)},
+	{Class: string(cfPropClassCashTransfer)},
+	{Class: string(cfPropClassSamePersonTransfer)},
 }
 
 var cfPropWhens = []cfPropWhen{
@@ -86,9 +106,9 @@ func cfPropID(class string) string {
 func cfPropClassIDs() []cfPropClassID {
 	ids := make([]cfPropClassID, 0, len(cfPropSeedClasses)+2)
 	for _, seed := range cfPropSeedClasses {
-		ids = append(ids, cfPropClassID{ID: cfPropID(seed.Class), Class: seed.Class})
+		ids = append(ids, cfPropClassID{ID: cfPropID(seed.Class), Class: cfPropClassName(seed.Class)})
 	}
-	return append(ids, cfPropClassID{ID: cfPropUnknownID}, cfPropClassID{ID: ""})
+	return append(ids, cfPropClassID{ID: cfPropUnknownID, Class: cfPropClassNameNone}, cfPropClassID{ID: "", Class: cfPropClassNameNone})
 }
 
 // cfPropAmounts returns the domestic and foreign shapes with the stored sign applied.

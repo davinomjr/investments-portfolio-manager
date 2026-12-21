@@ -226,9 +226,9 @@ func TestCfPropMoveClassesOnBank(t *testing.T) {
 		}
 		var want cashflowBucket
 		switch c.ClassName {
-		case "card_payment", "investment_tax", "investment_move", "automatic_sweep":
+		case cfPropClassCardPayment, cfPropClassInvestmentTax, cfPropClassInvestmentMove, cfPropClassAutomaticSweep:
 			want = bucketMove
-		case "investment_income":
+		case cfPropClassInvestmentIncome:
 			want = bucketInvestmentIncome
 		default:
 			return
@@ -249,7 +249,7 @@ func TestCfPropLiquidityVersusInvestment(t *testing.T) {
 		if _, set := cfPropKind(c.In); set || cfPropCommittedRow(c.In) || c.In.AccountType != "BANK" || cfPropIncomeSourceCredit(c.In) {
 			return
 		}
-		if c.ClassName != "investment_move" && c.ClassName != "automatic_sweep" {
+		if c.ClassName != cfPropClassInvestmentMove && c.ClassName != cfPropClassAutomaticSweep {
 			return
 		}
 		k.checked++
@@ -258,7 +258,7 @@ func TestCfPropLiquidityVersusInvestment(t *testing.T) {
 			k.failf(c, res, "want bucket move")
 			return
 		}
-		if c.ClassName == "automatic_sweep" {
+		if c.ClassName == cfPropClassAutomaticSweep {
 			if res.Sub != "automatic_sweep" {
 				k.failf(c, res, "want sub automatic_sweep")
 			}
