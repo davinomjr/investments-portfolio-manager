@@ -45,7 +45,6 @@ func (s *Service) CashflowSummary(ctx context.Context) (models.CashflowSummary, 
 		return models.CashflowSummary{}, err
 	}
 	summary := assembleCashflowSummary(d, rows)
-	summary.Moves = d.movesSection(rows)
 	summary.Status = status
 	cfg := s.Config.Cashflow
 	summary.Liquidity = cashflowLiquidityModel(snapshots, cfg.LiquidityTickers, cfg.ReserveCents, summary.Outputs.AverageMonthlySpendingCents, d.Today)
@@ -81,6 +80,7 @@ func assembleCashflowSummary(d cashflowData, rows []cashflowClassified) models.C
 		Categories:  cashflowCategoriesModel(summaries, averages),
 		Committed:   cashflowCommittedModel(committed),
 		Outputs:     cashflowOutputsModel(full, summaries, averages),
+		Moves:       d.movesSection(rows),
 	}
 }
 
