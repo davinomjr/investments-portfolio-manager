@@ -31,7 +31,7 @@ var cashflowRealDataLineRE = regexp.MustCompile(`^(` +
 	`|conservation: (PASS|FAIL) \(account-months checked: [0-9]+, mismatches: [0-9]+\)` +
 	`|classified rows equal in-scope rows: (PASS|FAIL)` +
 	`|split identity: (PASS|FAIL) \(months checked: [0-9]+, failures: [0-9]+\)` +
-	`|category totals equal spending: (PASS|FAIL) \(failures: [0-9]+\)` +
+	`|category totals equal spending in the category window: (PASS|FAIL) \(failures: [0-9]+\)` +
 	`|summary built: (PASS|FAIL)` +
 	`|overall: (PASS|FAIL)` +
 	`)$`)
@@ -40,6 +40,7 @@ type cashflowRealDataPieces struct {
 	d       cashflowData
 	rows    []cashflowClassified
 	raw     map[cashflowAccountMonth]cashflowSum
+	inScope int
 	summary models.CashflowSummary
 }
 
@@ -54,15 +55,53 @@ func cashflowRealDataLoad(t *testing.T, svc *Service) cashflowRealDataPieces {
 	if err != nil {
 		t.Fatalf("raw sums: %v", err)
 	}
+	inScope, err := svc.cashflowRealDataInScopeRows(ctx)
+	if err != nil {
+		t.Fatalf("in-scope rows: %v", err)
+	}
 	summary, err := svc.CashflowSummary(ctx)
 	if err != nil {
 		t.Fatalf("summary: %v", err)
 	}
-	return cashflowRealDataPieces{d: d, rows: d.classifyAll(), raw: raw, summary: summary}
+	return cashflowRealDataPieces{d: d, rows: d.classifyAll(), raw: raw, inScope: inScope, summary: summary}
 }
 
 func (p cashflowRealDataPieces) check() cashflowRealDataResult {
-	return cashflowRealDataCheck(p.d, p.rows, p.raw, p.summary, nil)
+	return cashflowRealDataCheck(p.d, p.rows, p.raw, p.inScope, p.summary, nil)
+}
+
+// Planted rows: an unknown bucket and a dropped row must each fail the row-count check.
+func TestCashflowRealDataPlantedRowMismatch(t *testing.T) {
+	svc := cashflowTotalsDataset(t)
+	base := cashflowRealDataLoad(t, svc).check()
+	if base.ClassifiedRows != base.InScopeRows {
+		t.Fatalf("healthy fixture classified %d of %d rows", base.ClassifiedRows, base.InScopeRows)
+	}
+	cases := []struct {
+		name  string
+		plant func(p *cashflowRealDataPieces)
+	}{
+		{"unknown bucket", func(p *cashflowRealDataPieces) {
+			p.rows[0].Result.Bucket = cashflowTotalsUnknown
+		}},
+		{"row dropped", func(p *cashflowRealDataPieces) {
+			p.rows = p.rows[1:]
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			p := cashflowRealDataLoad(t, svc)
+			tc.plant(&p)
+			r := p.check()
+			lines := cashflowRealDataAssertLines(t, r)
+			if r.pass() {
+				t.Fatal("planted row mismatch reported pass")
+			}
+			if !cashflowRealDataHasLine(lines, "classified rows equal in-scope rows: FAIL") {
+				t.Fatalf("row line is not FAIL: %v", lines)
+			}
+		})
+	}
 }
 
 // cashflowRealDataAssertLines checks the line count and that every line matches a fixed template.
@@ -223,7 +262,7 @@ func TestCashflowRealDataSplitCoversOutputMonths(t *testing.T) {
 
 func TestCashflowRealDataSummaryErrorIsFailWithoutText(t *testing.T) {
 	p := cashflowRealDataLoad(t, cashflowTotalsDataset(t))
-	r := cashflowRealDataCheck(p.d, p.rows, p.raw, models.CashflowSummary{}, errors.New(cashflowRealDataSummaryErrText))
+	r := cashflowRealDataCheck(p.d, p.rows, p.raw, p.inScope, models.CashflowSummary{}, errors.New(cashflowRealDataSummaryErrText))
 	lines := cashflowRealDataAssertLines(t, r)
 	if !r.SummaryFailed || r.pass() {
 		t.Fatal("summary error did not fail the report")

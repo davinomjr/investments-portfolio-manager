@@ -19,8 +19,27 @@ type cashflowRealDataResult struct {
 	SummaryFailed                                                                                                                            bool
 }
 
+// cashflowRealDataInScopeSQL counts transactions of in-scope accounts with its own query,
+// so the row check does not reuse the loader's slice.
+const cashflowRealDataInScopeSQL = `SELECT COUNT(*) FROM transactions t
+		JOIN accounts a ON a.id = t.account_id
+		WHERE a.item_id IN (%s)`
+
+func (s *Service) cashflowRealDataInScopeRows(ctx context.Context) (int, error) {
+	items := s.Config.PluggyItemIDs
+	if len(items) == 0 {
+		return 0, nil
+	}
+	placeholders, args := cashflowInScope(items)
+	var n int
+	if err := s.DB.QueryRowContext(ctx, fmt.Sprintf(cashflowRealDataInScopeSQL, placeholders), args...).Scan(&n); err != nil {
+		return 0, fmt.Errorf("count in-scope rows: %w", err)
+	}
+	return n, nil
+}
+
 // cashflowRealDataReport runs every check against the service's database. Summary errors
-// become a failed line; only load errors are returned, and their text is not shown.
+// become a failed line; only load and count errors are returned, and their text is not shown.
 func cashflowRealDataReport(ctx context.Context, svc *Service) (cashflowRealDataResult, error) {
 	d, err := svc.loadCashflow(ctx)
 	if err != nil {
@@ -31,16 +50,31 @@ func cashflowRealDataReport(ctx context.Context, svc *Service) (cashflowRealData
 	if err != nil {
 		return cashflowRealDataResult{}, err
 	}
+	inScope, err := svc.cashflowRealDataInScopeRows(ctx)
+	if err != nil {
+		return cashflowRealDataResult{}, err
+	}
 	summary, summaryErr := svc.CashflowSummary(ctx)
-	return cashflowRealDataCheck(d, rows, raw, summary, summaryErr), nil
+	return cashflowRealDataCheck(d, rows, raw, inScope, summary, summaryErr), nil
+}
+
+// cashflowRealDataClassified counts rows whose bucket is one of the classifier's known buckets.
+func cashflowRealDataClassified(rows []cashflowClassified) int {
+	n := 0
+	for _, r := range rows {
+		if cashflowKnownBuckets[r.Result.Bucket] {
+			n++
+		}
+	}
+	return n
 }
 
 // cashflowRealDataCheck is pure so tests can plant failures in any of its inputs.
-func cashflowRealDataCheck(d cashflowData, rows []cashflowClassified, raw map[cashflowAccountMonth]cashflowSum, summary models.CashflowSummary, summaryErr error) cashflowRealDataResult {
+func cashflowRealDataCheck(d cashflowData, rows []cashflowClassified, raw map[cashflowAccountMonth]cashflowSum, inScopeRows int, summary models.CashflowSummary, summaryErr error) cashflowRealDataResult {
 	r := cashflowRealDataResult{
 		Accounts:       len(d.Accounts),
-		InScopeRows:    len(d.Inputs),
-		ClassifiedRows: len(rows),
+		InScopeRows:    inScopeRows,
+		ClassifiedRows: cashflowRealDataClassified(rows),
 		SummaryFailed:  summaryErr != nil,
 	}
 	r.AccountMonthsChecked, r.ConservationMismatches = cashflowRealDataConservation(rows, raw)
@@ -170,7 +204,7 @@ func (r cashflowRealDataResult) lines() []string {
 		fmt.Sprintf("classified rows equal in-scope rows: %s", cashflowRealDataVerdict(r.rowsOK())),
 		fmt.Sprintf("split identity: %s (months checked: %d, failures: %d)",
 			cashflowRealDataVerdict(r.splitOK()), r.MonthsChecked, r.SplitFailures),
-		fmt.Sprintf("category totals equal spending: %s (failures: %d)",
+		fmt.Sprintf("category totals equal spending in the category window: %s (failures: %d)",
 			cashflowRealDataVerdict(r.categoriesOK()), r.CategoryTotalFailures),
 		fmt.Sprintf("summary built: %s", cashflowRealDataVerdict(!r.SummaryFailed)),
 		fmt.Sprintf("%s: %s", cashflowRealDataOverallLabel, cashflowRealDataVerdict(r.pass())),
