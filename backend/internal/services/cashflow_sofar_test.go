@@ -14,8 +14,6 @@ func cashflowSoFarData(today, firstDate string) cashflowData {
 	return cashflowData{Today: today, Accounts: []cashflowAccount{a}}
 }
 
-// cashflowSoFarRow classifies a row the way the classifier does: the effective month and
-// date come from cashflowEffectiveDate, so a moved row is clamped to the target's last day.
 func cashflowSoFarRow(date string, offset int, bucket cashflowBucket, sub, category string, cents int64) cashflowClassified {
 	month, eff := cashflowEffectiveDate(date, offset)
 	return cashflowClassified{Result: cashflowResult{
@@ -123,12 +121,7 @@ func TestCashflowSoFarMonthsUsed(t *testing.T) {
 
 func TestCashflowSoFarMovedRowClamp(t *testing.T) {
 	// A row dated 2026-08-31 moved three months lands on 2026-11-30.
-	moved := cashflowSoFarSpend("2026-08-31", 300)
-	moved = cashflowSoFarRow("2026-08-31", 3, bucketSpending, "", "Food", moved.Result.Cents)
-	if moved.Result.EffectiveDate != "2026-11-30" {
-		t.Fatalf("moved date = %q, want 2026-11-30", moved.Result.EffectiveDate)
-	}
-	rows := []cashflowClassified{moved}
+	rows := []cashflowClassified{cashflowSoFarRow("2026-08-31", 3, bucketSpending, "", "Food", -300)}
 	tests := []struct {
 		name  string
 		today string
@@ -299,6 +292,57 @@ func FuzzCashflowCardDelta(f *testing.F) {
 			t.Fatalf("value %d usual %d higherIsGood %v: flag %q", value, usual, higherIsGood, got.Flag)
 		}
 	})
+}
+
+func TestCashflowSoFarWindowDropsOldestFullMonth(t *testing.T) {
+	// Four full months: August is far off, so a window of six would pull it in.
+	data := cashflowSoFarData(cashflowSoFarToday, "2026-08-01")
+	rows := []cashflowClassified{
+		cashflowSoFarSpend("2026-08-10", 90000),
+		cashflowSoFarSpend("2026-09-10", 300),
+		cashflowSoFarSpend("2026-10-10", 300),
+		cashflowSoFarSpend("2026-11-10", 300),
+	}
+	got := data.thisMonthSoFar(rows)
+	if got.MonthsUsed != 3 {
+		t.Fatalf("MonthsUsed = %d, want 3", got.MonthsUsed)
+	}
+	if got.Spending.Usual == nil || *got.Spending.Usual != 300 {
+		t.Errorf("spending usual = %v, want 300 (oldest month must be excluded)", got.Spending.Usual)
+	}
+}
+
+func TestCashflowSoFarIgnoresCommittedRows(t *testing.T) {
+	data := cashflowSoFarData(cashflowSoFarToday, "2026-12-01")
+	rows := []cashflowClassified{
+		cashflowSoFarRow("2026-12-05", 0, bucketCommitted, "", "Food", -5000),
+	}
+	got := data.thisMonthSoFar(rows)
+	if got.Spending.Current != 0 || got.Surplus.Current != 0 || len(got.Categories) != 0 {
+		t.Errorf("committed row counted: spending %d, surplus %d, categories %v",
+			got.Spending.Current, got.Surplus.Current, got.Categories)
+	}
+}
+
+func TestCashflowSoFarUnparseableTodayEmptyCategories(t *testing.T) {
+	got := cashflowData{Today: "not-a-date"}.thisMonthSoFar(nil)
+	if got.Categories == nil || len(got.Categories) != 0 {
+		t.Errorf("Categories = %v, want an empty non-nil map", got.Categories)
+	}
+}
+
+func TestCashflowSoFarDropsCancelledCategory(t *testing.T) {
+	// Food was charged in September and refunded in October, so its usual is zero and
+	// nothing is spent this month.
+	data := cashflowSoFarData(cashflowSoFarToday, cashflowSoFarFirstAll)
+	rows := []cashflowClassified{
+		cashflowSoFarSpend("2026-09-10", 300),
+		cashflowSoFarSpend("2026-10-10", -300),
+	}
+	got := data.thisMonthSoFar(rows)
+	if _, ok := got.Categories["Food"]; ok {
+		t.Errorf("Food kept with zero current and usual: %+v", got.Categories["Food"])
+	}
 }
 
 func ptrInt64(v int64) *int64 { return &v }

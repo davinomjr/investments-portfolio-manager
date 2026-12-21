@@ -31,7 +31,7 @@ type cashflowSoFar struct {
 func (d cashflowData) thisMonthSoFar(rows []cashflowClassified) cashflowSoFar {
 	today, err := time.Parse(cashflowDayLayout, d.Today)
 	if err != nil {
-		return cashflowSoFar{}
+		return cashflowSoFar{Categories: map[string]cashflowSoFarMetric{}}
 	}
 	day := today.Day()
 	month := cashflowMonthOf(d.Today)
@@ -44,7 +44,7 @@ func (d cashflowData) thisMonthSoFar(rows []cashflowClassified) cashflowSoFar {
 	var sumIncome, sumSpending, sumSurplus, sumInvested int64
 	sumCats := map[string]int64{}
 	for _, m := range refs {
-		s := cashflowMonthSummaries(cashflowRowsThrough(rows, m, min(day, cashflowDaysIn(m))))[m]
+		s := cashflowMonthSummaries(cashflowRowsThrough(rows, m, day))[m]
 		sumIncome += s.IncomeCents
 		sumSpending += s.SpendingCents
 		sumSurplus += s.SurplusCents
@@ -74,6 +74,10 @@ func (d cashflowData) thisMonthSoFar(rows []cashflowClassified) cashflowSoFar {
 	for c := range cats {
 		current := cur.SpendingByCategory[c]
 		usual := cashflowRoundDiv(sumCats[c], n)
+		// A category cancelled out by refunds has nothing to show on either side.
+		if current == 0 && usual == 0 {
+			continue
+		}
 		m := cashflowSoFarMetric{Current: current, Delta: cashflowCategoryDelta(current, usual)}
 		if n > 0 {
 			m.Usual = &usual
@@ -130,15 +134,6 @@ func cashflowRowsThrough(rows []cashflowClassified, month string, day int) []cas
 		out = append(out, r)
 	}
 	return out
-}
-
-// cashflowDaysIn returns the number of days in a YYYY-MM month, or zero when it is malformed.
-func cashflowDaysIn(month string) int {
-	last, err := time.Parse(cashflowDayLayout, cashflowLastDay(month))
-	if err != nil {
-		return 0
-	}
-	return last.Day()
 }
 
 func cashflowSoFarAbs(v int64) int64 {
