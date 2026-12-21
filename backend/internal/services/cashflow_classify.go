@@ -108,6 +108,10 @@ func classifyCashflow(in cashflowInput) cashflowResult {
 			return res
 		}
 	}
+	if in.AccountType == "CREDIT" {
+		cashflowCardRule(in, &res)
+		return res
+	}
 	if in.AccountType == "BANK" && in.Row.Type == "CREDIT" {
 		if category, ok := cashflowSourceCategory(in.Row.SourceClass); ok {
 			res.Bucket, res.Category = bucketIncome, category
@@ -131,7 +135,25 @@ func classifyCashflow(in cashflowInput) cashflowResult {
 	return res
 }
 
-// Transfers have no mapped category, so only the owner's override can name one.
+// Card rows skip the bank rules. A card purchase is spending whatever its class;
+// a card payment is a move, and any other credit (refund, chargeback) reduces spending.
+func cashflowCardRule(in cashflowInput, res *cashflowResult) {
+	entry, mapped := in.Classes[in.Row.PluggyCategoryID]
+	if in.Row.Type == "CREDIT" && mapped && (entry.Class == "card_payment" || entry.Class == "cash_transfer") {
+		res.Bucket, res.Sub = bucketMove, "card_payment"
+		return
+	}
+	res.Bucket = bucketSpending
+	if mapped && entry.Class == "spending" && entry.Category != "" {
+		res.Category = cashflowCategoryFor(in)
+		return
+	}
+	res.Category = cashflowOverrideOrUncategorized(in)
+	res.ReviewReason = "uncategorized"
+}
+
+// A row whose class supplies no category (transfers, card purchases, refunds) can only
+// take the owner's override or fall back to Uncategorized.
 func cashflowOverrideOrUncategorized(in cashflowInput) string {
 	if in.Override != nil && in.Override.Category != "" {
 		return in.Override.Category
