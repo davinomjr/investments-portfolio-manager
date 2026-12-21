@@ -19,6 +19,9 @@ import (
 // pluggyAccountsJobTimeout. The handler answers 409 with this text.
 var ErrPluggyAccountsRunning = errors.New("Pluggy accounts sync is already running")
 
+// pluggyAccountsSource is the import_jobs source of accounts sync rows.
+const pluggyAccountsSource = "pluggy_accounts"
+
 // pluggyAccountsJobTimeout bounds one accounts job run and is the age after
 // which a "running" row is stale (its process is gone) and no longer blocks
 // a new run. It matches the scheduler source's timeout.
@@ -258,7 +261,7 @@ func (s *Service) startPluggyAccountsJob(ctx context.Context) (int64, models.Imp
 	if running {
 		return 0, models.ImportJobResponse{}, ErrPluggyAccountsRunning
 	}
-	return s.createJob(ctx, "pluggy_accounts", "running", "Pluggy accounts sync started")
+	return s.createJob(ctx, pluggyAccountsSource, "running", "Pluggy accounts sync started")
 }
 
 // pluggyAccountsRunning reports whether the latest pluggy_accounts job is
@@ -266,7 +269,7 @@ func (s *Service) startPluggyAccountsJob(ctx context.Context) (int64, models.Imp
 // injectable clock. An unparseable timestamp counts as not running, as in
 // the scheduler.
 func (s *Service) pluggyAccountsRunning(ctx context.Context) (bool, error) {
-	job, err := s.GetLatestImportJob(ctx, []string{"pluggy_accounts"})
+	job, err := s.GetLatestImportJob(ctx, []string{pluggyAccountsSource})
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}

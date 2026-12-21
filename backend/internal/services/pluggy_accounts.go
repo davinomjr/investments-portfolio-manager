@@ -104,7 +104,7 @@ func (s *Service) checkPluggyItemHealth(ctx context.Context, client *http.Client
 	item.Status = sanitizePluggyItemCode(item.Status)
 	item.ExecutionStatus = sanitizePluggyItemCode(item.ExecutionStatus)
 
-	healthy := item.Status == "UPDATED" || item.Status == "UPDATING"
+	healthy := pluggyItemUsable(item.Status)
 	healthError := ""
 	if !healthy {
 		healthError = fmt.Sprintf("GET %s: status %s executionStatus %s", endpoint, item.Status, item.ExecutionStatus)
@@ -113,6 +113,17 @@ func (s *Service) checkPluggyItemHealth(ctx context.Context, client *http.Client
 		return pluggyItemHealth{}, err
 	}
 	return pluggyItemHealth{Healthy: healthy, HealthError: healthError}, nil
+}
+
+// Pluggy item statuses that mean the item can still sync.
+const (
+	pluggyItemUpdated  = "UPDATED"
+	pluggyItemUpdating = "UPDATING"
+)
+
+// pluggyItemUsable reports whether a Pluggy item status is one the sync can use.
+func pluggyItemUsable(status string) bool {
+	return status == pluggyItemUpdated || status == pluggyItemUpdating
 }
 
 // recordPluggyItemHealthFailure stores a failed health check. Only health_error and checked_at

@@ -260,3 +260,74 @@ func TestCashflowStatusEmptyUnhealthyListMarshalsAsArray(t *testing.T) {
 		t.Errorf("unhealthy_items = %s, want []", top["unhealthy_items"])
 	}
 }
+
+func TestCashflowStatusRunningRowAgeDecidesSyncing(t *testing.T) {
+	tests := []struct {
+		name string
+		age  time.Duration
+		want bool
+	}{
+		{name: "fresh running row is syncing", age: time.Minute, want: true},
+		{name: "running row left by a dead process is not syncing", age: 10 * time.Minute, want: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			svc := cfStatusService(t)
+			cfStatusJob(t, svc, cfStatusSource, cfStatusRunning, testfixture.Description("running"), cfStatusNow(t).Add(-tt.age))
+
+			if st := cfStatusGet(t, svc); st.Syncing != tt.want {
+				t.Errorf("Syncing = %v, want %v", st.Syncing, tt.want)
+			}
+		})
+	}
+}
+
+func TestCashflowStatusStaleBoundaryIsExclusiveAt24Hours(t *testing.T) {
+	tests := []struct {
+		name string
+		age  time.Duration
+		want bool
+	}{
+		{name: "exactly 24h old is not stale", age: 24 * time.Hour, want: false},
+		{name: "24h plus one second is stale", age: 24*time.Hour + time.Second, want: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			svc := cfStatusService(t)
+			cfStatusJob(t, svc, cfStatusSource, cfStatusCompleted, testfixture.Description("done"), cfStatusNow(t).Add(-tt.age))
+
+			if st := cfStatusGet(t, svc); st.Stale != tt.want {
+				t.Errorf("Stale = %v, want %v", st.Stale, tt.want)
+			}
+		})
+	}
+}
+
+func TestCashflowStatusUpdatedItemWithHealthErrorIsUnhealthy(t *testing.T) {
+	svc := cfStatusService(t)
+	// The shape a failed health check leaves behind: status stays UPDATED, health_error is set.
+	cfStatusItem(t, svc, cfStatusItemBad, cfStatusConnectorBad, cfStatusUpdated, cfStatusHealthErr, "")
+
+	st := cfStatusGet(t, svc)
+	if len(st.UnhealthyItems) != 1 {
+		t.Fatalf("UnhealthyItems = %+v, want one item", st.UnhealthyItems)
+	}
+	if got := st.UnhealthyItems[0]; got.Reason != cfStatusHealthErr {
+		t.Errorf("reason = %q, want health_error %q", got.Reason, cfStatusHealthErr)
+	}
+}
+
+// An item with no connector name is still listed, with an empty name: the
+// item is unhealthy either way and dropping it would hide the problem.
+func TestCashflowStatusListsItemWithEmptyConnectorName(t *testing.T) {
+	svc := cfStatusService(t)
+	cfStatusItem(t, svc, cfStatusItemBad, "", cfStatusItemStatus, "", "")
+
+	st := cfStatusGet(t, svc)
+	if len(st.UnhealthyItems) != 1 {
+		t.Fatalf("UnhealthyItems = %+v, want the item listed", st.UnhealthyItems)
+	}
+	if got := st.UnhealthyItems[0]; got.Name != "" || got.Reason != cfStatusItemStatus {
+		t.Errorf("unhealthy item = %+v, want empty name and status reason", got)
+	}
+}

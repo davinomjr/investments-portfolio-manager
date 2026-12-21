@@ -11,22 +11,17 @@ import (
 )
 
 const (
-	cashflowStatusSource   = "pluggy_accounts"
-	cashflowStatusRunning  = "running"
-	cashflowStatusFailed   = "failed"
+	cashflowJobCompleted   = "completed"
+	cashflowJobFailed      = "failed"
 	cashflowStatusStaleAge = 24 * time.Hour
-	// Pluggy reports these two item statuses while the item is usable.
-	cashflowItemUpdated  = "UPDATED"
-	cashflowItemUpdating = "UPDATING"
-	// Only the newest job decides whether a sync is running; the terminal
-	// query skips running rows so a running job never hides the last outcome.
-	cashflowStatusNewestJobSQL   = `SELECT status, COALESCE(detail,''), updated_at FROM import_jobs WHERE source=? ORDER BY id DESC LIMIT 1`
-	cashflowStatusTerminalJobSQL = `SELECT status, COALESCE(detail,''), updated_at FROM import_jobs WHERE source=? AND status IN ('completed','failed') ORDER BY id DESC LIMIT 1`
-	cashflowStatusItemsSQL       = `SELECT item_id, connector_name, COALESCE(status,''), COALESCE(health_error,''), COALESCE(last_updated_at,'') FROM pluggy_items`
+	// Only terminal rows are read here: a running row never replaces the last outcome.
+	cashflowTerminalJobSQL = `SELECT status, COALESCE(detail,''), updated_at FROM import_jobs WHERE source=? AND status IN (?, ?) ORDER BY id DESC LIMIT 1`
+	cashflowStatusItemsSQL = `SELECT item_id, connector_name, COALESCE(status,''), COALESCE(health_error,''), COALESCE(last_updated_at,'') FROM pluggy_items`
 )
 
 type cashflowJobRow struct {
-	status, detail, updatedAt string
+	status, detail string
+	updatedAt      time.Time
 }
 
 // cashflowStatus reports data freshness and item health for the summary. A
@@ -35,29 +30,33 @@ func (s *Service) cashflowStatus(ctx context.Context) (models.CashflowStatus, er
 	now := s.pluggyNow()
 	out := models.CashflowStatus{UnhealthyItems: []models.CashflowUnhealthyItem{}}
 
-	newest, hasNewest, err := s.cashflowJob(ctx, cashflowStatusNewestJobSQL)
+	syncing, err := s.pluggyAccountsRunning(ctx)
 	if err != nil {
 		return models.CashflowStatus{}, err
 	}
-	out.Syncing = hasNewest && newest.status == cashflowStatusRunning
+	out.Syncing = syncing
 
-	terminal, hasTerminal, err := s.cashflowJob(ctx, cashflowStatusTerminalJobSQL)
+	terminal, hasTerminal, err := s.cashflowTerminalJob(ctx)
 	if err != nil {
 		return models.CashflowStatus{}, err
 	}
 	if hasTerminal {
-		out.Failed = terminal.status == cashflowStatusFailed
-		out.LastTerminal = &models.CashflowLastTerminal{Status: terminal.status, Detail: terminal.detail, At: terminal.updatedAt}
+		out.Failed = terminal.status == cashflowJobFailed
+		out.LastTerminal = &models.CashflowLastTerminal{
+			Status: terminal.status,
+			Detail: terminal.detail,
+			At:     cashflowStamp(terminal.updatedAt),
+		}
 	}
 
-	completedAt, hasCompleted, err := s.lastCompletedImport(ctx, cashflowStatusSource)
+	completedAt, hasCompleted, err := s.lastCompletedImport(ctx, pluggyAccountsSource)
 	if err != nil {
 		return models.CashflowStatus{}, err
 	}
 	out.Stale = !hasCompleted || now.Sub(completedAt) > cashflowStatusStaleAge
 	var completedDate *string
 	if hasCompleted {
-		stamp := completedAt.UTC().Format(time.RFC3339)
+		stamp := cashflowStamp(completedAt)
 		out.LastCompletedAt = &stamp
 		date := completedAt.In(snapshotLocation).Format("2006-01-02")
 		completedDate = &date
@@ -77,15 +76,28 @@ func (s *Service) cashflowStatus(ctx context.Context) (models.CashflowStatus, er
 	return out, nil
 }
 
-// cashflowJob reads one import_jobs row for the accounts source; ok is false when none matches.
-func (s *Service) cashflowJob(ctx context.Context, query string) (cashflowJobRow, bool, error) {
-	var row cashflowJobRow
-	err := s.DB.QueryRowContext(ctx, query, cashflowStatusSource).Scan(&row.status, &row.detail, &row.updatedAt)
+// cashflowStamp is the one format for every timestamp the status reports.
+func cashflowStamp(t time.Time) string {
+	return t.UTC().Format(time.RFC3339)
+}
+
+// cashflowTerminalJob reads the newest completed or failed accounts job; ok is false when none exists.
+func (s *Service) cashflowTerminalJob(ctx context.Context) (cashflowJobRow, bool, error) {
+	var (
+		row     cashflowJobRow
+		updated string
+	)
+	err := s.DB.QueryRowContext(ctx, cashflowTerminalJobSQL, pluggyAccountsSource, cashflowJobCompleted, cashflowJobFailed).
+		Scan(&row.status, &row.detail, &updated)
 	if errors.Is(err, sql.ErrNoRows) {
 		return cashflowJobRow{}, false, nil
 	}
 	if err != nil {
-		return cashflowJobRow{}, false, fmt.Errorf("query cashflow status job: %w", err)
+		return cashflowJobRow{}, false, fmt.Errorf("query cashflow terminal job: %w", err)
+	}
+	row.updatedAt, err = time.Parse(time.RFC3339, updated)
+	if err != nil {
+		return cashflowJobRow{}, false, fmt.Errorf("parse cashflow terminal job time: %w", err)
 	}
 	return row, true, nil
 }
@@ -114,7 +126,7 @@ func (s *Service) cashflowUnhealthyItems(ctx context.Context) ([]models.Cashflow
 		if !inScope[itemID] {
 			continue
 		}
-		if healthError == "" && (status == cashflowItemUpdated || status == cashflowItemUpdating) {
+		if healthError == "" && pluggyItemUsable(status) {
 			continue
 		}
 		reason := status
