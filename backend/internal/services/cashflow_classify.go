@@ -23,8 +23,14 @@ const (
 )
 
 const (
+	categoryUncategorized = "Uncategorized"
+	subOwnTransfer        = "own_transfer"
+	classExchange         = "exchange"
+)
+
+const (
 	reasonOwnAccountElsewhere = "own_account_elsewhere"
-	reasonExchange            = "exchange"
+	reasonExchange            = classExchange
 	reasonBankTransfers       = "bank_transfers"
 )
 
@@ -130,7 +136,7 @@ func cashflowOverrideOrUncategorized(in cashflowInput) string {
 	if in.Override != nil && in.Override.Category != "" {
 		return in.Override.Category
 	}
-	return "Uncategorized"
+	return categoryUncategorized
 }
 
 // cashflowBankClassRule applies only to BANK rows. Class rules must win over the own-transfer flag.
@@ -169,14 +175,14 @@ func cashflowBankRemainderRule(in cashflowInput, res *cashflowResult) bool {
 	entry, mapped := in.Classes[in.Row.PluggyCategoryID]
 	switch in.Row.SourceClass {
 	case "own_connected":
-		res.Bucket, res.Sub = bucketMove, "own_transfer"
+		res.Bucket, res.Sub = bucketMove, subOwnTransfer
 		return true
 	case "own_elsewhere":
-		res.Bucket, res.Category, res.ReviewReason = bucketNotCounted, "Uncategorized", reasonOwnAccountElsewhere
+		res.Bucket, res.Category, res.ReviewReason = bucketNotCounted, categoryUncategorized, reasonOwnAccountElsewhere
 		return true
 	case "":
 		if in.Row.OwnTransfer || (mapped && entry.Class == "same_person_transfer") {
-			res.Bucket, res.Sub = bucketMove, "own_transfer"
+			res.Bucket, res.Sub = bucketMove, subOwnTransfer
 			return true
 		}
 	}
@@ -184,8 +190,8 @@ func cashflowBankRemainderRule(in cashflowInput, res *cashflowResult) bool {
 		return false
 	}
 	switch entry.Class {
-	case "exchange":
-		res.Bucket, res.Category, res.ReviewReason = bucketNotCounted, "Uncategorized", reasonExchange
+	case classExchange:
+		res.Bucket, res.Category, res.ReviewReason = bucketNotCounted, categoryUncategorized, reasonExchange
 		return true
 	case "generic_transfer", "cash_transfer":
 		res.Bucket, res.Category, res.ReviewReason = bucketSpending, cashflowOverrideOrUncategorized(in), reasonBankTransfers
