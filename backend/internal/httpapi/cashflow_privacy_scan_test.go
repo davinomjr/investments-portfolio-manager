@@ -4,16 +4,21 @@ import (
 	"bytes"
 	"database/sql"
 	"fmt"
+	"io/fs"
 	"log"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
 
 	"investments-portfolio-manager/backend/internal/config"
 	"investments-portfolio-manager/backend/internal/db"
+	"investments-portfolio-manager/backend/internal/models"
 	"investments-portfolio-manager/backend/internal/services"
 	"investments-portfolio-manager/backend/internal/testfixture"
 )
@@ -37,42 +42,90 @@ const (
 	privScanMarketISPB    = "77700003"
 	privScanConnectedISPB = "77700004"
 	privScanElsewhereISPB = "77700009"
-	privScanSyncs         = 2
-	privScanMinTables     = 5
-	privScanMinBodies     = 10
-	privScanMinLogLines   = 1
-	privScanMinDumpRows   = 10
-	privScanPageSize      = "2"
-	privScanFakeValue     = "FAKECATVALUE"
-	privScanFingerprint   = 64
-	privScanHexPattern    = `^[0-9a-f]{64}$`
-	privScanMetaKey       = "source_fingerprint"
-	privScanJobSQL        = `SELECT COALESCE(detail,'') FROM import_jobs ORDER BY id`
-	privScanTablesSQL     = `SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name`
-	privScanMetaSQL       = `SELECT key, value FROM cashflow_meta ORDER BY key`
-	privScanMapSQL        = e2eMapSQL
-	privScanDateLayout    = time.DateOnly
-	privScanMissingID     = "tx-privscan-missing"
-	privScanNeedleMissing = "needle-missing"
-	privScanSearchQuery   = "groceries"
-	privScanBucketIncome  = "income"
-	privScanBucketSpend   = "spending"
-	privScanBucketNot     = "not_counted_yet"
-	privScanBucketComm    = "committed"
-	privScanReasonBank    = "bank_transfers"
-	privScanReasonElse    = "own_account_elsewhere"
-	privScanReasonUncat   = "uncategorized"
-	privScanReasonExch    = "exchange"
-	privScanReasonBad     = "not-a-reason"
-	privScanEmptyValue    = ""
+
+	privScanTxSalary     = "tx-privscan-salary"
+	privScanTxRSU        = "tx-privscan-rsu"
+	privScanTxMarket     = "tx-privscan-market"
+	privScanTxElsewhere  = "tx-privscan-elsewhere"
+	privScanTxConnected  = "tx-privscan-connected"
+	privScanTxProvider   = "tx-privscan-provider"
+	privScanTxGroceries  = "tx-privscan-groceries"
+	privScanTxAnchor     = "tx-privscan-anchor"
+	privScanTxMissing    = "tx-privscan-missing"
+	privScanSalaryCents  = int64(300000)
+	privScanRSUCents     = int64(150000)
+	privScanMarketCents  = int64(25000)
+	privScanElseCents    = int64(20000)
+	privScanConnCents    = int64(-5000)
+	privScanProvCents    = int64(-7000)
+	privScanGroceryCents = int64(-10000)
+	privScanAnchorCents  = int64(-100)
+
+	privScanSearchPath   = "/cashflow/search?q="
+	privScanSearchTerm   = "groceries"
+	privScanLatestPath   = "/portfolio/import-jobs/latest?source=pluggy_accounts"
+	privScanAccountsPath = "/accounts"
+	privScanAllPageSize  = "500"
+	privScanSmallPage    = "2"
+
+	privScanBucketIncome     = "income"
+	privScanBucketSpending   = "spending"
+	privScanBucketCommitted  = "committed"
+	privScanBucketNotCounted = "not_counted_yet"
+	privScanBucketMove       = "move"
+	privScanBucketInvest     = "investment_income"
+
+	privScanReasonBank  = "bank_transfers"
+	privScanReasonElse  = "own_account_elsewhere"
+	privScanReasonUncat = "uncategorized"
+	privScanReasonExch  = "exchange"
+	privScanReasonBad   = "not-a-reason"
+	privScanFakeValue   = "FAKECATVALUE"
+	privScanEmptyValue  = ""
+
+	privScanSyncs               = 2
+	privScanMinTables           = 5
+	privScanMinBodies           = 10
+	privScanMinLogLines         = 1
+	privScanMinDumpRows         = 10
+	privScanFingerprint         = 64
+	privScanHexPattern          = `^[0-9a-f]{64}$`
+	privScanMetaKey             = "source_fingerprint"
+	privScanJobSQL              = `SELECT COALESCE(detail,'') FROM import_jobs ORDER BY id`
+	privScanTablesSQL           = `SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name`
+	privScanMetaSQL             = `SELECT key, value FROM cashflow_meta ORDER BY key`
+	privScanDropTransactionsSQL = `DROP TABLE transactions`
+	privScanFailedLogLine       = "transactions: list failed"
+	privScanDateLayout          = time.DateOnly
+	privScanMonthsBack          = 2
 )
 
+// privScanFixtureIDs is every transaction the fake Pluggy serves.
+var privScanFixtureIDs = []string{
+	privScanTxSalary, privScanTxRSU, privScanTxMarket, privScanTxElsewhere,
+	privScanTxConnected, privScanTxProvider, privScanTxGroceries, privScanTxAnchor,
+}
+
+// privScanBuckets is every bucket the classifier can return.
+var privScanBuckets = []string{
+	privScanBucketIncome, privScanBucketSpending, privScanBucketCommitted,
+	privScanBucketNotCounted, privScanBucketMove, privScanBucketInvest,
+}
+
+// privScanPrintPkgs are the packages whose non-test sources may not write
+// straight to stdout or stderr. Their output goes through log, which the
+// scan captures.
+var privScanPrintPkgs = []string{"services", "httpapi", "db"}
+
 var (
+	// The formatted forms only catch code that formats a document itself.
+	// The digit forms catch the raw value wherever it appears.
 	privScanOwnCPFRe     = regexp.MustCompile(`(?:^|\D)` + privScanOwnCPFDigits + `(?:\D|$)`)
 	privScanCompanyRe    = regexp.MustCompile(`(?:^|\D)` + privScanCompanyDigits + `(?:\D|$)`)
 	privScanOwnFmtRe     = regexp.MustCompile(regexp.QuoteMeta(privScanOwnCPFFmt))
 	privScanCompanyFmtRe = regexp.MustCompile(regexp.QuoteMeta(privScanCompanyFmt))
 	privScanHexRe        = regexp.MustCompile(privScanHexPattern)
+	privScanPrintRe      = regexp.MustCompile(`fmt\.Print|\bprintln\(|os\.Stderr|os\.Stdout`)
 )
 
 // privScanNeedle is one detector. label is the only thing a report names.
@@ -124,21 +177,21 @@ func privScanSetup(t *testing.T) *e2eFixture {
 	t.Helper()
 	now := time.Now().In(e2eBRT)
 	cur := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, e2eBRT)
-	m2 := cur.AddDate(0, -2, 0)
+	m2 := cur.AddDate(0, -privScanMonthsBack, 0)
 	type row struct {
 		id, desc, typ, category, payerDoc, payerISPB, recvDoc, recvISPB string
 		cents                                                           int64
 		date                                                            time.Time
 	}
 	rows := []row{
-		{id: "tx-privscan-salary", desc: "fake salary deposit", typ: e2eTxCredit, category: e2eSalaryCat, payerDoc: privScanOwnCPFDigits, payerISPB: privScanSalaryISPB, recvDoc: privScanOwnCPFDigits, cents: 300000, date: m2.AddDate(0, 0, 4)},
-		{id: "tx-privscan-rsu", desc: "fake rsu vest", typ: e2eTxCredit, payerDoc: privScanCompanyDigits, payerISPB: privScanProviderISPB, recvDoc: privScanOwnCPFDigits, cents: 150000, date: m2.AddDate(0, 0, 9)},
-		{id: "tx-privscan-market", desc: "fake marketplace sale", typ: e2eTxCredit, payerDoc: privScanOwnCPFDigits, payerISPB: privScanMarketISPB, recvDoc: privScanOwnCPFDigits, cents: 25000, date: m2.AddDate(0, 0, 11)},
-		{id: "tx-privscan-elsewhere", desc: "fake own elsewhere", typ: e2eTxCredit, payerDoc: privScanOwnCPFDigits, payerISPB: privScanElsewhereISPB, recvDoc: privScanOwnCPFDigits, cents: 20000, date: m2.AddDate(0, 0, 14)},
-		{id: "tx-privscan-connected", desc: "fake bank transfer", typ: e2eTxDebit, category: e2eTransferCat, recvDoc: privScanOwnCPFDigits, recvISPB: privScanConnectedISPB, cents: -5000, date: m2.AddDate(0, 0, 16)},
-		{id: "tx-privscan-provider", desc: "fake provider payment", typ: e2eTxDebit, recvDoc: privScanCompanyDigits, recvISPB: privScanProviderISPB, payerDoc: privScanOwnCPFDigits, cents: -7000, date: m2.AddDate(0, 0, 18)},
-		{id: "tx-privscan-groceries", desc: "fake groceries", typ: e2eTxDebit, category: e2eGroceriesCat, cents: -10000, date: m2.AddDate(0, 0, 21)},
-		{id: "tx-privscan-anchor", desc: "fake history anchor", typ: e2eTxDebit, category: e2eGroceriesCat, cents: -100, date: cur.AddDate(0, -3, 0)},
+		{id: privScanTxSalary, desc: "fake salary deposit", typ: e2eTxCredit, category: e2eSalaryCat, payerDoc: privScanOwnCPFDigits, payerISPB: privScanSalaryISPB, recvDoc: privScanOwnCPFDigits, cents: privScanSalaryCents, date: m2.AddDate(0, 0, 4)},
+		{id: privScanTxRSU, desc: "fake rsu vest", typ: e2eTxCredit, payerDoc: privScanCompanyDigits, payerISPB: privScanProviderISPB, recvDoc: privScanOwnCPFDigits, cents: privScanRSUCents, date: m2.AddDate(0, 0, 9)},
+		{id: privScanTxMarket, desc: "fake marketplace sale", typ: e2eTxCredit, payerDoc: privScanOwnCPFDigits, payerISPB: privScanMarketISPB, recvDoc: privScanOwnCPFDigits, cents: privScanMarketCents, date: m2.AddDate(0, 0, 11)},
+		{id: privScanTxElsewhere, desc: "fake own elsewhere", typ: e2eTxCredit, payerDoc: privScanOwnCPFDigits, payerISPB: privScanElsewhereISPB, recvDoc: privScanOwnCPFDigits, cents: privScanElseCents, date: m2.AddDate(0, 0, 14)},
+		{id: privScanTxConnected, desc: "fake bank transfer", typ: e2eTxDebit, category: e2eTransferCat, recvDoc: privScanOwnCPFDigits, recvISPB: privScanConnectedISPB, cents: privScanConnCents, date: m2.AddDate(0, 0, 16)},
+		{id: privScanTxProvider, desc: "fake provider payment", typ: e2eTxDebit, recvDoc: privScanCompanyDigits, recvISPB: privScanProviderISPB, payerDoc: privScanOwnCPFDigits, cents: privScanProvCents, date: m2.AddDate(0, 0, 18)},
+		{id: privScanTxGroceries, desc: "fake groceries", typ: e2eTxDebit, category: e2eGroceriesCat, cents: privScanGroceryCents, date: m2.AddDate(0, 0, 21)},
+		{id: privScanTxAnchor, desc: "fake history anchor", typ: e2eTxDebit, category: e2eGroceriesCat, cents: privScanAnchorCents, date: cur.AddDate(0, -3, 0)},
 	}
 
 	fake := testfixture.NewFakePluggy(t)
@@ -187,7 +240,7 @@ func privScanSetup(t *testing.T) *e2eFixture {
 		{e2eGroceriesCat, e2eSpendingClass, e2eGroceriesName},
 		{e2eTransferCat, e2eGenericClass, ""},
 	} {
-		if _, err := database.Exec(privScanMapSQL, m.cat, m.class, m.owner); err != nil {
+		if _, err := database.Exec(e2eMapSQL, m.cat, m.class, m.owner); err != nil {
 			t.Fatalf("insert category map: %v", err)
 		}
 	}
@@ -210,12 +263,45 @@ func privScanRaw(t *testing.T, h http.Handler, method, path, body string, authed
 	return rec
 }
 
+// privScanSync triggers the accounts job, polls it to completion and returns
+// the 202 body. It also checks the fake Pluggy transactions endpoint was hit.
+func privScanSync(t *testing.T, e *e2eFixture) string {
+	t.Helper()
+	before := e.fake.Requests(e2ePathPluggyTxs)
+	rec := privScanRaw(t, e.h, http.MethodPost, e2ePathSync, "", true)
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("trigger status = %d, want 202: %s", rec.Code, rec.Body.String())
+	}
+	job := mustDecodeJSON[models.ImportJobResponse](t, bytes.NewBufferString(rec.Body.String()))
+	deadline := time.Now().Add(e2ePollTimeout)
+	for {
+		var status, detail string
+		if err := e.db.QueryRow(e2eJobSQL, job.ID).Scan(&status, &detail); err != nil {
+			t.Fatalf("load job %d: %v", job.ID, err)
+		}
+		if status != e2eJobRunning {
+			if status != e2eJobCompleted {
+				t.Fatalf("job %d status = %q, want completed", job.ID, status)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("job %d still running after %s", job.ID, e2ePollTimeout)
+		}
+		time.Sleep(e2ePollEvery)
+	}
+	if after := e.fake.Requests(e2ePathPluggyTxs); after <= before {
+		t.Fatalf("pluggy transactions requests = %d after sync, was %d: sync did not fetch", after, before)
+	}
+	return rec.Body.String()
+}
+
 // privScanDumpTables reads every table sqlite_master lists, every column,
 // CAST to text so numbers and blobs are covered. Returns the text and the
 // per-table row counts.
-func privScanDumpTables(t *testing.T, db *sql.DB) (string, map[string]int) {
+func privScanDumpTables(t *testing.T, database *sql.DB) (string, map[string]int) {
 	t.Helper()
-	tableRows, err := db.Query(privScanTablesSQL)
+	tableRows, err := database.Query(privScanTablesSQL)
 	if err != nil {
 		t.Fatalf("list tables: %v", err)
 	}
@@ -235,7 +321,7 @@ func privScanDumpTables(t *testing.T, db *sql.DB) (string, map[string]int) {
 	var out strings.Builder
 	counts := map[string]int{}
 	for _, table := range tables {
-		rows, err := db.Query(fmt.Sprintf(`SELECT * FROM "%s"`, table))
+		rows, err := database.Query(fmt.Sprintf(`SELECT * FROM "%s"`, table))
 		if err != nil {
 			t.Fatalf("select %s: %v", table, err)
 		}
@@ -268,9 +354,9 @@ func privScanDumpTables(t *testing.T, db *sql.DB) (string, map[string]int) {
 	return out.String(), counts
 }
 
-func privScanCollectJobDetails(t *testing.T, db *sql.DB) []string {
+func privScanCollectJobDetails(t *testing.T, database *sql.DB) []string {
 	t.Helper()
-	rows, err := db.Query(privScanJobSQL)
+	rows, err := database.Query(privScanJobSQL)
 	if err != nil {
 		t.Fatalf("job details: %v", err)
 	}
@@ -296,11 +382,6 @@ func TestCashflowPrivacyScanWholeFeatureThroughHTTP(t *testing.T) {
 	defer log.SetOutput(prevOut)
 
 	e := privScanSetup(t)
-	for i := 0; i < privScanSyncs; i++ {
-		e.sync()
-	}
-
-	needles := privScanNeedles()
 	var samples []privScanSample
 	capture := func(where, body string) {
 		samples = append(samples, privScanSample{where: where, text: body})
@@ -314,18 +395,47 @@ func TestCashflowPrivacyScanWholeFeatureThroughHTTP(t *testing.T) {
 		return rec.Body.String()
 	}
 
+	// Two syncs. A clean run logs little by design, so the log is scanned
+	// whatever it holds; direct stdout and stderr writes are covered by
+	// TestCashflowPrivacyScanNoDirectPrints.
+	for i := 0; i < privScanSyncs; i++ {
+		capture(fmt.Sprintf("sync trigger %d", i+1), privScanSync(t, e))
+	}
+	get("import job latest", privScanLatestPath)
+	get("accounts", privScanAccountsPath)
+
 	get("summary", e2ePathSummary)
-	for _, bucket := range []string{privScanBucketIncome, privScanBucketSpend, privScanBucketNot, privScanBucketComm} {
-		path := e2ePathTransactions + "?bucket=" + bucket + "&page_size=" + privScanPageSize
-		get("transactions bucket "+bucket, path)
-		get("transactions bucket "+bucket+" page 2", path+"&page=2")
+
+	// Every bucket, every page. The ids collected here must be the fixture ids.
+	seen := map[string]bool{}
+	for _, bucket := range privScanBuckets {
+		for page := 1; ; page++ {
+			path := fmt.Sprintf("%s?bucket=%s&page_size=%s&page=%d", e2ePathTransactions, bucket, privScanAllPageSize, page)
+			body := get(fmt.Sprintf("transactions bucket %s page %d", bucket, page), path)
+			pageData := mustDecodeJSON[models.CashflowTransactionsPage](t, bytes.NewBufferString(body))
+			for _, item := range pageData.Items {
+				seen[item.ID] = true
+			}
+			if len(pageData.Items) == 0 || page*pageData.PageSize >= pageData.Total {
+				break
+			}
+		}
 	}
-	get("transactions all pages", e2ePathTransactions+"?page_size="+privScanPageSize)
-	get("transactions page 2", e2ePathTransactions+"?page_size="+privScanPageSize+"&page=2")
+	for _, id := range privScanFixtureIDs {
+		if !seen[id] {
+			t.Errorf("fixture transaction %s missing from every bucket", id)
+		}
+	}
+	if len(seen) != len(privScanFixtureIDs) {
+		t.Errorf("transactions across buckets = %d ids, want %d fixture ids", len(seen), len(privScanFixtureIDs))
+	}
+
+	get("transactions all pages", e2ePathTransactions+"?page_size="+privScanSmallPage)
+	get("transactions page 2", e2ePathTransactions+"?page_size="+privScanSmallPage+"&page=2")
 	for _, reason := range []string{privScanReasonBank, privScanReasonElse, privScanReasonUncat, privScanReasonExch} {
-		get("review "+reason, e2ePathReview+"?reason="+reason+"&page_size="+privScanPageSize)
+		get("review "+reason, e2ePathReview+"?reason="+reason+"&page_size="+privScanSmallPage)
 	}
-	get("review all", e2ePathReview+"?page_size="+privScanPageSize)
+	get("review all", e2ePathReview+"?page_size="+privScanSmallPage)
 
 	// The needle values as queries: they must match nothing and echo nothing.
 	for name, q := range map[string]string{
@@ -334,9 +444,9 @@ func TestCashflowPrivacyScanWholeFeatureThroughHTTP(t *testing.T) {
 		"search company fmt":    privScanCompanyFmt,
 		"search own cpf fmt":    privScanOwnCPFFmt,
 		"search salary ispb":    privScanSalaryISPB,
-		"search groceries":      privScanSearchQuery,
+		"search groceries":      privScanSearchTerm,
 	} {
-		rec := privScanRaw(t, e.h, http.MethodGet, "/cashflow/search?q="+q, "", true)
+		rec := privScanRaw(t, e.h, http.MethodGet, privScanSearchPath+q, "", true)
 		if rec.Code == http.StatusInternalServerError {
 			t.Fatalf("%s: status 500", name)
 		}
@@ -344,13 +454,12 @@ func TestCashflowPrivacyScanWholeFeatureThroughHTTP(t *testing.T) {
 	}
 
 	// Override success, then a 404 and a set of 400 bodies.
-	salaryID := "tx-privscan-salary"
-	if rec := privScanRaw(t, e.h, http.MethodPatch, fmt.Sprintf(e2ePathOverrideFmt, salaryID), e2eOffsetPatch, true); rec.Code != http.StatusOK {
+	if rec := privScanRaw(t, e.h, http.MethodPatch, fmt.Sprintf(e2ePathOverrideFmt, privScanTxSalary), e2eOffsetPatch, true); rec.Code != http.StatusOK {
 		t.Fatalf("override success status = %d", rec.Code)
 	} else {
 		capture("override success", rec.Body.String())
 	}
-	if rec := privScanRaw(t, e.h, http.MethodPatch, fmt.Sprintf(e2ePathOverrideFmt, privScanMissingID), `{"reviewed":true}`, true); rec.Code != http.StatusNotFound {
+	if rec := privScanRaw(t, e.h, http.MethodPatch, fmt.Sprintf(e2ePathOverrideFmt, privScanTxMissing), `{"reviewed":true}`, true); rec.Code != http.StatusNotFound {
 		t.Fatalf("override missing status = %d, want 404", rec.Code)
 	} else {
 		capture("override 404", rec.Body.String())
@@ -365,7 +474,7 @@ func TestCashflowPrivacyScanWholeFeatureThroughHTTP(t *testing.T) {
 		"override empty body":    privScanEmptyValue,
 	}
 	for name, body := range badBodies {
-		rec := privScanRaw(t, e.h, http.MethodPatch, fmt.Sprintf(e2ePathOverrideFmt, salaryID), body, true)
+		rec := privScanRaw(t, e.h, http.MethodPatch, fmt.Sprintf(e2ePathOverrideFmt, privScanTxSalary), body, true)
 		if rec.Code != http.StatusBadRequest {
 			t.Fatalf("%s: status = %d, want 400", name, rec.Code)
 		}
@@ -378,8 +487,8 @@ func TestCashflowPrivacyScanWholeFeatureThroughHTTP(t *testing.T) {
 	// Failing requests: no auth, and bad parameters.
 	unauth := map[string]*httptest.ResponseRecorder{
 		"401 summary":  privScanRaw(t, e.h, http.MethodGet, e2ePathSummary, "", false),
-		"401 override": privScanRaw(t, e.h, http.MethodPatch, fmt.Sprintf(e2ePathOverrideFmt, salaryID), e2eOffsetPatch, false),
-		"401 search":   privScanRaw(t, e.h, http.MethodGet, "/cashflow/search?q=groceries", "", false),
+		"401 override": privScanRaw(t, e.h, http.MethodPatch, fmt.Sprintf(e2ePathOverrideFmt, privScanTxSalary), e2eOffsetPatch, false),
+		"401 search":   privScanRaw(t, e.h, http.MethodGet, privScanSearchPath+privScanSearchTerm, "", false),
 	}
 	for name, rec := range unauth {
 		if rec.Code != http.StatusUnauthorized {
@@ -457,6 +566,7 @@ func TestCashflowPrivacyScanWholeFeatureThroughHTTP(t *testing.T) {
 	}
 
 	// Scan everything. A hit names where and which needle, never the value.
+	needles := privScanNeedles()
 	scanned := 0
 	for _, s := range samples {
 		if s.text != "" {
@@ -468,6 +578,62 @@ func TestCashflowPrivacyScanWholeFeatureThroughHTTP(t *testing.T) {
 	}
 	if scanned < privScanMinBodies {
 		t.Fatalf("scanned %d non-empty samples, want at least %d", scanned, privScanMinBodies)
+	}
+}
+
+// TestCashflowPrivacyScanNoDirectPrints fails if a non-test source in the
+// packages the scan covers writes straight to stdout or stderr. Such output
+// bypasses the log buffer the scan reads, so it would go unscanned.
+func TestCashflowPrivacyScanNoDirectPrints(t *testing.T) {
+	_, thisFile, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("runtime.Caller failed")
+	}
+	internal := filepath.Dir(filepath.Dir(thisFile))
+	for _, pkg := range privScanPrintPkgs {
+		root := filepath.Join(internal, pkg)
+		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if d.IsDir() {
+				if d.Name() == "vendor" {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+				return nil
+			}
+			data, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			if loc := privScanPrintRe.FindIndex(data); loc != nil {
+				rel, _ := filepath.Rel(internal, path)
+				t.Errorf("direct stdout/stderr write in %s", rel)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("walk %s: %v", pkg, err)
+		}
+	}
+}
+
+// TestCashflowPrivacyScanPrintPatternFindsWrites proves the print detector
+// matches each form it is meant to, so the walk above cannot pass vacuously.
+func TestCashflowPrivacyScanPrintPatternFindsWrites(t *testing.T) {
+	for _, s := range []string{
+		`fmt.Printf("x")`,
+		`fmt.Println(x)`,
+		`println("x")`,
+		`fmt.Fprintln(os.Stderr, x)`,
+		`os.Stdout.Write(b)`,
+	} {
+		if !privScanPrintRe.MatchString(s) {
+			t.Errorf("print pattern missed %q", s)
+		}
 	}
 }
 
