@@ -4,7 +4,7 @@ import { MOVE_LINE, type MoveLine, type Moves } from "./cashflow-types";
 // Typed by MoveLine, so a missing line is a compile error.
 const MOVE_LABEL: Record<MoveLine, string> = {
   [MOVE_LINE.CARD_PAYMENTS]: "Card Bill Payments",
-  [MOVE_LINE.OWN_TRANSFERS]: "Own Transfers",
+  [MOVE_LINE.OWN_TRANSFERS]: "Own Transfers (connected accounts)",
   [MOVE_LINE.INTO_LIQUIDITY]: "Into Liquidity (gross)",
   [MOVE_LINE.OUT_OF_LIQUIDITY]: "Out Of Liquidity (gross)",
   [MOVE_LINE.INTO_INVESTMENTS]: "Into Investments (gross)",
@@ -15,7 +15,7 @@ const MOVE_LABEL: Record<MoveLine, string> = {
 };
 
 const SWEEPS_NOTE = "These stay as cash in the account.";
-const SECTION_NOTE = "None of these count in income, spending or the savings rate.";
+export const MOVE_NOTE = "None of these count in income, spending or the savings rate.";
 
 export type MoveColumn = {
   month: string;
@@ -34,30 +34,27 @@ export type MoveRow = {
   note: string | null;
 };
 
-// Null when there is nothing to show, so the component can print its empty text.
-function hasMoves(moves: Moves): boolean {
-  return moves.months.length > 0 && moves.lines.length > 0;
-}
+export type MovesModel = {
+  columns: MoveColumn[];
+  rows: MoveRow[];
+  note: string;
+};
 
-export function moveColumns(moves: Moves): MoveColumn[] | null {
-  if (!hasMoves(moves)) return null;
-  return moves.months.map((month) => ({ month, label: shortLabel(month) }));
-}
-
+// Null when there are no months or no lines, so the component shows its empty text.
 // A missing cell is shown as a dash rather than a made-up zero.
-export function moveRows(moves: Moves): MoveRow[] | null {
-  if (!hasMoves(moves)) return null;
-  return moves.lines.map(({ line, cents }) => ({
-    key: line,
-    label: MOVE_LABEL[line],
-    cells: moves.months.map((month, index) => ({
-      month,
-      text: index < cents.length ? formatBrl(cents[index]) : NO_VALUE,
+export function moveTable(moves: Moves): MovesModel | null {
+  if (moves.months.length === 0 || moves.lines.length === 0) return null;
+  return {
+    columns: moves.months.map((month) => ({ month, label: shortLabel(month) })),
+    rows: moves.lines.map(({ line, cents }) => ({
+      key: line,
+      label: MOVE_LABEL[line],
+      cells: moves.months.map((month, index) => ({
+        month,
+        text: index < cents.length ? formatBrl(cents[index]) : NO_VALUE,
+      })),
+      note: line === MOVE_LINE.AUTOMATIC_SWEEPS ? SWEEPS_NOTE : null,
     })),
-    note: line === MOVE_LINE.AUTOMATIC_SWEEPS ? SWEEPS_NOTE : null,
-  }));
-}
-
-export function moveNotes(): string {
-  return SECTION_NOTE;
+    note: MOVE_NOTE,
+  };
 }
