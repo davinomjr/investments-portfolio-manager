@@ -131,12 +131,15 @@ describe("deltaTone", () => {
     expect(deltaTone(unknown)).toBe(MUTED_TONE);
   });
 
+  it.each([DELTA_FLAG.GOOD, DELTA_FLAG.BAD, DELTA_FLAG.NONE])("new month with flag %s is muted", (flag) => {
+    expect(deltaTone(delta(flag, 7, true))).toBe(MUTED_TONE);
+  });
+
   it("depends only on the flag, never on the sign of the percent", () => {
     for (const flag of Object.values(DELTA_FLAG)) {
       const tone = deltaTone(delta(flag, 7));
       expect(deltaTone(delta(flag, -7))).toBe(tone);
       expect(deltaTone(delta(flag, 0))).toBe(tone);
-      expect(deltaTone(delta(flag, null, true))).toBe(tone);
     }
   });
 });

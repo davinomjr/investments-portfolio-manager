@@ -130,10 +130,10 @@ describe("categoryRowsOf", () => {
     ]);
   });
 
-  it("shows the dash for a category with no usual value and keeps its delta flag", () => {
+  it("shows the dash and no colour for a new category, even when its flag is bad", () => {
     const rows = categoryRowsOf(
       thisMonthFixture({
-        categories: [{ category: "Travel", current_cents: 5000, usual_cents: null, delta: delta(DELTA_FLAG.NONE, null, true) }],
+        categories: [{ category: "Travel", current_cents: 5000, usual_cents: null, delta: delta(DELTA_FLAG.BAD, null, true) }],
       }),
     );
     expect(rows[0]).toEqual({ category: "Travel", current: "R$ 50", usual: NO_VALUE, delta: "new", tone: MUTED_TONE });

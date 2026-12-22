@@ -1,5 +1,5 @@
 import { deltaTone, formatBrl, formatDeltaText, formatMonthName, formatUsually } from "./cashflow-format";
-import type { Card, Delta, ThisMonth } from "./cashflow-types";
+import type { Card, ThisMonth } from "./cashflow-types";
 
 const FULL_COMPARISON_MONTHS = 3;
 const NO_EARLIER_COMPARISON = "no earlier months to compare";
@@ -31,19 +31,13 @@ export function monthsUsedNote(monthsUsed: number): string | null {
   return `${USUAL_NOTE_PREFIX} ${monthsUsed} full ${monthsUsed === 1 ? "month" : "months"}`;
 }
 
-// A new month has no comparison to colour, so it takes the muted tone that
-// deltaTone gives a missing delta.
-function toneOf(delta: Delta): string {
-  return delta.is_new ? deltaTone(null) : deltaTone(delta);
-}
-
 function cardOf(title: string, card: Card, day: number): ThisMonthCard {
   return {
     title,
     value: formatBrl(card.current_cents),
     usually: usuallyLine(card, day),
     delta: formatDeltaText(card.delta),
-    tone: toneOf(card.delta),
+    tone: deltaTone(card.delta),
   };
 }
 
@@ -63,6 +57,6 @@ export function categoryRowsOf(thisMonth: ThisMonth): ThisMonthCategoryRow[] {
     current: formatBrl(row.current_cents),
     usual: formatBrl(row.usual_cents),
     delta: formatDeltaText(row.delta),
-    tone: toneOf(row.delta),
+    tone: deltaTone(row.delta),
   }));
 }

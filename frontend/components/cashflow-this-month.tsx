@@ -17,12 +17,12 @@ export function CashflowThisMonth({ thisMonth }: { thisMonth: ThisMonth }) {
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         {cards.map((card) => (
-          <article key={card.title} className="flex min-w-0 flex-col gap-2 rounded-2xl border border-white/10 bg-white/5 p-4">
+          <div key={card.title} className="flex min-w-0 flex-col gap-2 rounded-2xl border border-white/10 bg-white/5 p-4">
             <p className="break-words text-xs uppercase tracking-[0.2em] text-white/55">{card.title}</p>
             <p className="break-words text-2xl font-semibold leading-tight">{card.value}</p>
             <p className="break-words text-xs text-white/55">{card.usually}</p>
             <p className={`break-words text-sm font-semibold ${card.tone}`}>{card.delta}</p>
-          </article>
+          </div>
         ))}
       </div>
 
@@ -33,7 +33,7 @@ export function CashflowThisMonth({ thisMonth }: { thisMonth: ThisMonth }) {
           <table className="w-full text-left text-sm">
             <thead className="text-xs uppercase tracking-[0.2em] text-white/55">
               <tr>
-                <th scope="col" className="min-w-0 px-2 py-2 font-medium md:px-4 md:py-3">Category</th>
+                <th scope="col" className="px-2 py-2 font-medium md:px-4 md:py-3">Category</th>
                 <th scope="col" className="px-2 py-2 text-right font-medium md:px-4 md:py-3">So Far</th>
                 <th scope="col" className="px-2 py-2 text-right font-medium md:px-4 md:py-3">Usual</th>
                 <th scope="col" className="px-2 py-2 text-right font-medium md:px-4 md:py-3">Diff</th>
@@ -42,7 +42,7 @@ export function CashflowThisMonth({ thisMonth }: { thisMonth: ThisMonth }) {
             <tbody>
               {categories.map((row) => (
                 <tr key={row.category} className="border-t border-white/10">
-                  <td className="min-w-0 break-words px-2 py-2 md:px-4 md:py-3">{row.category}</td>
+                  <td className="break-words px-2 py-2 md:px-4 md:py-3">{row.category}</td>
                   <td className="whitespace-nowrap px-2 py-2 text-right text-sm tabular-nums md:px-4 md:py-3">{row.current}</td>
                   <td className="whitespace-nowrap px-2 py-2 text-right text-sm tabular-nums md:px-4 md:py-3">{row.usual}</td>
                   <td className={`whitespace-nowrap px-2 py-2 text-right text-sm font-semibold tabular-nums md:px-4 md:py-3 ${row.tone}`}>
