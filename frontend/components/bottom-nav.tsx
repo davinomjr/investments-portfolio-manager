@@ -3,14 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState, useEffect } from "react";
-import { Home, ChartNoAxesCombined, Building2, ChartCandlestick } from "lucide-react";
-
-const ITEMS = [
-  { href: "/", label: "Portfolio", Icon: Home },
-  { href: "/results", label: "Stocks", Icon: ChartNoAxesCombined },
-  { href: "/fiis", label: "FIIs", Icon: Building2 },
-  { href: "/simulator", label: "Simulator", Icon: ChartCandlestick },
-] as const;
+import { NAV_ITEMS } from "@/lib/nav-items";
 
 export function BottomNav() {
   const pathname = usePathname();
@@ -30,7 +23,7 @@ export function BottomNav() {
       }}
     >
       <div className="flex items-center gap-2 rounded-full bg-[#0d0f14] px-3 py-2.5 shadow-2xl border border-white/[0.06]">
-        {ITEMS.map((item) => {
+        {NAV_ITEMS.map((item) => {
           const active = pathname === item.href;
           const pending = pendingHref === item.href && !active;
           return (

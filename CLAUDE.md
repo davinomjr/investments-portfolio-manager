@@ -43,6 +43,7 @@ investments-portfolio-manager/
 │   │   ├── layout.tsx        # Root layout + TopNav
 │   │   ├── page.tsx          # Portfolio dashboard (SSR)
 │   │   ├── results/page.tsx  # Quarterly results view
+│   │   ├── cashflow/page.tsx # Read-only monthly cash flow review
 │   │   └── simulator/page.tsx
 │   ├── components/           # All UI components
 │   └── lib/
