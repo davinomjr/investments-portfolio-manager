@@ -13,6 +13,8 @@ import { pickerMonths } from "@/lib/cashflow-month-review";
 import { CashflowLiquidity } from "@/components/cashflow-liquidity";
 import { CashflowTwelveMonths } from "@/components/cashflow-twelve-months";
 import { CashflowCategories } from "@/components/cashflow-categories";
+import { CashflowCommitted } from "@/components/cashflow-committed";
+import { CashflowBills } from "@/components/cashflow-bills";
 
 const STATUS_UNAUTHORIZED = 401;
 
@@ -61,6 +63,12 @@ export default async function CashflowPage() {
       <CashflowTwelveMonths months={summary.months} />
       <CashflowSection number={5} title="Categories">
         <CashflowCategories categories={summary.categories} />
+      </CashflowSection>
+      <CashflowSection number={7} title="Committed">
+        <CashflowCommitted committed={summary.committed} />
+      </CashflowSection>
+      <CashflowSection number={8} title="Card Bills">
+        <CashflowBills bills={summary.bills} currentYear={new Date().getFullYear()} />
       </CashflowSection>
     </main>
   );
