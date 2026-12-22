@@ -1,8 +1,12 @@
 package services
 
 import (
+	"context"
+	"sort"
 	"strconv"
 	"strings"
+
+	"investments-portfolio-manager/backend/internal/models"
 )
 
 const (
@@ -11,6 +15,35 @@ const (
 	cashflowSearchMaxLeadingGroup = 3
 	cashflowSearchCentsPerReal    = 100
 )
+
+// CashflowSearch returns one page of classified rows from every month whose description or
+// BRL amount matches every term of q, newest date first.
+func (s *Service) CashflowSearch(ctx context.Context, q string, page, pageSize int) (models.CashflowTransactionsPage, error) {
+	data, err := s.loadCashflow(ctx)
+	if err != nil {
+		return models.CashflowTransactionsPage{}, err
+	}
+	items, total := cashflowSearchRows(data, data.classifyAll(), cashflowSearchTerms(q), page, pageSize)
+	pageNo, size := cashflowPageBounds(page, pageSize)
+	return models.CashflowTransactionsPage{Items: items, Total: total, Page: pageNo, PageSize: size}, nil
+}
+
+// cashflowSearchRows filters, orders and pages the rows. Total counts every hit, not only the page.
+func cashflowSearchRows(d cashflowData, rows []cashflowClassified, terms []string, page, pageSize int) ([]models.CashflowTransaction, int) {
+	names := cashflowAccountNames(d)
+	query := newCashflowSearchQuery(terms)
+
+	matched := make([]cashflowClassified, 0, len(rows))
+	for _, r := range rows {
+		if query.match(r.Input.Row.Description, r.Result.Cents) {
+			matched = append(matched, r)
+		}
+	}
+	sort.SliceStable(matched, func(i, j int) bool { return cashflowNewestFirst(matched[i], matched[j]) })
+
+	page, size := cashflowPageBounds(page, pageSize)
+	return cashflowPageRows(matched, names, page, size), len(matched)
+}
 
 // Terms are split on any whitespace; a query is a conjunction of terms.
 func cashflowSearchTerms(q string) []string {

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strings"
 
 	"investments-portfolio-manager/backend/internal/services"
 )
@@ -24,6 +25,9 @@ const (
 
 	cashflowReviewParamReason  = "reason"
 	cashflowReviewDetailReason = "invalid reason"
+
+	cashflowSearchParamQuery  = "q"
+	cashflowSearchDetailQuery = "invalid q"
 )
 
 // handleCashflowSummary returns the cash flow summary for the configured items. Money is
@@ -110,6 +114,33 @@ func parseCashflowPaging(q url.Values) (page, size int, bad string) {
 		size = n
 	}
 	return page, size, ""
+}
+
+// cashflowSearchMaxQueryBytes caps the decoded q, in UTF-8 bytes after percent-decoding, so a
+// percent-encoded value cannot slip past the cap on its raw request length.
+const cashflowSearchMaxQueryBytes = 200
+
+// handleCashflowSearch returns one page of rows from every month matching q. q is required
+// and never echoed in an error.
+func (s *Server) handleCashflowSearch(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	query := q.Get(cashflowSearchParamQuery)
+	if strings.TrimSpace(query) == "" || len(query) > cashflowSearchMaxQueryBytes || !services.ValidCashflowSearchTerms(query) {
+		writeErr(w, cashflowSearchDetailQuery, http.StatusBadRequest)
+		return
+	}
+	page, size, bad := parseCashflowPaging(q)
+	if bad != "" {
+		writeErr(w, bad, http.StatusBadRequest)
+		return
+	}
+	res, err := s.Service.CashflowSearch(r.Context(), query, page, size)
+	if err != nil {
+		log.Printf("cashflow: search failed")
+		writeErr(w, "could not search cash flow transactions", http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, res, nil, http.StatusOK)
 }
 
 // handleCashflowReview returns one page of the To Review queue. An absent reason is the whole
