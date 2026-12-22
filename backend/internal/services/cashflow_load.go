@@ -52,7 +52,7 @@ type cashflowClassified struct {
 // loadCashflow reads the in-scope accounts and transactions. Scope is PluggyItemIDs,
 // so an empty list yields no accounts and no inputs.
 func (s *Service) loadCashflow(ctx context.Context) (cashflowData, error) {
-	today := s.pluggyNow().In(snapshotLocation).Format("2006-01-02")
+	today := s.pluggyNow().In(snapshotLocation).Format(cashflowDayLayout)
 	classes, err := s.loadCashflowClasses(ctx)
 	if err != nil {
 		return cashflowData{}, err
