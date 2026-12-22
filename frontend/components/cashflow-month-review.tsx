@@ -76,7 +76,7 @@ function MonthReviewBody({ review, outputs, liquidity }: { review: MonthReview; 
         {cards.map((card) => (
           <article key={card.title} className="flex min-w-0 flex-col gap-2 rounded-2xl border border-white/10 bg-white/5 p-4">
             <p className="break-words text-xs uppercase tracking-[0.2em] text-white/55">{card.title}</p>
-            <p className="break-words text-2xl font-semibold leading-tight">{card.value}</p>
+            <p className="break-words text-xl font-semibold leading-tight sm:text-2xl">{card.value}</p>
             {card.detail !== null ? <p className="break-words text-xs text-white/55">{card.detail}</p> : null}
           </article>
         ))}
