@@ -1,0 +1,277 @@
+// Mirrors the JSON of GET /cashflow/summary. Money is integer centavos (`_cents`).
+// Fields typed `| null` are nullable in the API response.
+
+export const DELTA_FLAG = {
+  NONE: "none",
+  GOOD: "good",
+  BAD: "bad",
+} as const;
+export type DeltaFlag = (typeof DELTA_FLAG)[keyof typeof DELTA_FLAG];
+
+export const BILL_STATUS = {
+  OPEN: "open",
+  CLOSED: "closed",
+} as const;
+export type BillStatus = (typeof BILL_STATUS)[keyof typeof BILL_STATUS];
+
+export const TERMINAL_STATUS = {
+  COMPLETED: "completed",
+  FAILED: "failed",
+} as const;
+export type TerminalStatus = (typeof TERMINAL_STATUS)[keyof typeof TERMINAL_STATUS];
+
+export const WARNING_CODE = {
+  SALARY_SOURCE_MISSING: "salary_source_missing",
+  PROVIDER_SOURCE_INCOMPLETE: "provider_source_incomplete",
+  MARKETPLACE_SOURCE_MISSING: "marketplace_source_missing",
+  CONNECTED_SOURCE_MISSING: "connected_source_missing",
+  LIQUIDITY_MARKERS_MISSING: "liquidity_markers_missing",
+  RESERVE_MISSING: "reserve_missing",
+  LIQUIDITY_TICKER_MISSING: "liquidity_ticker_missing",
+  CREDITS_WITHOUT_SOURCE: "credits_without_source",
+  ACCOUNT_NEVER_COMPLETED: "account_never_completed",
+  UNPARSED_DATES: "unparsed_dates",
+} as const;
+export type WarningCode = (typeof WARNING_CODE)[keyof typeof WARNING_CODE];
+
+export const REVIEW_REASON = {
+  BANK_TRANSFERS: "bank_transfers",
+  UNCATEGORIZED: "uncategorized",
+  EXCHANGE: "exchange",
+  OWN_ACCOUNT_ELSEWHERE: "own_account_elsewhere",
+} as const;
+export type ReviewReason = (typeof REVIEW_REASON)[keyof typeof REVIEW_REASON];
+
+export const MOVE_LINE = {
+  CARD_PAYMENTS: "card_payments",
+  OWN_TRANSFERS: "own_transfers",
+  INTO_LIQUIDITY: "into_liquidity",
+  OUT_OF_LIQUIDITY: "out_of_liquidity",
+  INTO_INVESTMENTS: "into_investments",
+  OUT_OF_INVESTMENTS: "out_of_investments",
+  INVESTMENT_TAXES: "investment_taxes",
+  AUTOMATIC_SWEEPS: "automatic_sweeps",
+  OTHER_MANUAL: "other_manual",
+} as const;
+export type MoveLine = (typeof MOVE_LINE)[keyof typeof MOVE_LINE];
+
+export type Delta = {
+  flag: DeltaFlag;
+  is_new: boolean;
+  pct: number | null;
+};
+
+export type Card = {
+  current_cents: number;
+  usual_cents: number | null;
+  delta: Delta;
+};
+
+export type CashflowStatus = {
+  syncing: boolean;
+  stale: boolean;
+  failed: boolean;
+  last_completed_at: string | null;
+  last_terminal: { status: TerminalStatus; detail: string; at: string } | null;
+  data_stops_at: string | null;
+  unhealthy_items: { name: string; reason: string }[];
+};
+
+export type CashflowWarning = {
+  code: WarningCode;
+  message: string;
+  count: number | null;
+};
+
+export type ThisMonth = {
+  day: number;
+  month: string;
+  months_used: number;
+  income: Card;
+  spending: Card;
+  surplus: Card;
+  invested_net: Card;
+  categories: {
+    category: string;
+    current_cents: number;
+    usual_cents: number | null;
+    delta: Delta;
+  }[];
+};
+
+export type MonthSummary = {
+  month: string;
+  current: boolean;
+  full: boolean;
+  accounts_covered: number;
+  accounts_in_scope: number;
+  income_cents: number;
+  salary_cents: number;
+  rsu_cents: number;
+  other_income_cents: number;
+  spending_cents: number;
+  surplus_cents: number;
+  invested_net_cents: number;
+  into_liquidity_net_cents: number;
+  left_in_accounts_cents: number;
+  investment_income_cents: number;
+  // A ratio from 0 to 1.
+  savings_rate: number | null;
+};
+
+export type MonthReview = {
+  surplus_cents: number;
+  invested_net_cents: number;
+  // A percentage from 0 to 100, not a ratio.
+  invested_pct_of_surplus: number | null;
+  // Ratios from 0 to 1.
+  savings_rate: number | null;
+  savings_rate_6m: number | null;
+  investment_income_cents: number;
+  income: {
+    salary_cents: number;
+    rsu_cents: number;
+    other_income_cents: number;
+    total_cents: number;
+  };
+  split: {
+    invested_net_cents: number;
+    into_liquidity_net_cents: number;
+    left_in_accounts_cents: number;
+    surplus_cents: number;
+  };
+};
+
+export type CategoryMonthCell = {
+  month: string;
+  cents: number;
+  delta: Delta;
+};
+
+export type CategoryRow = {
+  category: string;
+  months: CategoryMonthCell[];
+  average_cents: number;
+  last_month_delta: Delta;
+};
+
+export type CategoriesReport = {
+  months_used: number;
+  months: string[];
+  categories: CategoryRow[];
+  biggest_increases: { category: string; increase_cents: number }[];
+};
+
+export type CommittedRow = {
+  id: string;
+  account_id: string;
+  date: string;
+  effective_date: string;
+  category: string;
+  sub: string;
+  kind: string;
+  cents: number;
+  installment_number: number | null;
+  installment_total: number | null;
+};
+
+export type CommittedMonth = {
+  month: string;
+  cents: number;
+  count: number;
+  rows: CommittedRow[];
+};
+
+export type Committed = {
+  total_cents: number;
+  due_now: CommittedMonth | null;
+  months: CommittedMonth[];
+};
+
+export type Liquidity = {
+  configured: boolean;
+  as_of_date: string | null;
+  balance_cents: number | null;
+  reserve_setting_cents: number | null;
+  emergency_reserve_cents: number | null;
+  available_cents: number | null;
+  missing_cents: number | null;
+  coverage_months: number | null;
+  history: { month: string; balance_cents: number | null }[];
+};
+
+export type Bill = {
+  bill_id: string;
+  account_id: string;
+  card: string;
+  due_date: string;
+  closing_date: string;
+  status: BillStatus;
+  total_cents: number | null;
+  matches: boolean | null;
+  diff_cents: number | null;
+};
+
+export type Review = {
+  total: number;
+  by_reason: Record<ReviewReason, number>;
+};
+
+export type Moves = {
+  months: string[];
+  lines: { line: MoveLine; cents: number[] }[];
+};
+
+export type Observability = {
+  uncategorized_rows: number;
+  orphan_overrides: number;
+  override_categories_not_in_seed: number;
+  recent_credits_without_source: number;
+  accounts: {
+    type: string;
+    subtype: string;
+    history_complete_at: string;
+    history_first_complete_at: string;
+    has_transactions: boolean;
+  }[];
+};
+
+export type OutputsMonth = {
+  month: string;
+  surplus_cents: number;
+  invested_net_cents: number;
+  invested_applied_cents: number;
+  invested_redeemed_cents: number;
+  into_liquidity_net_cents: number;
+  into_liquidity_applied_cents: number;
+  into_liquidity_redeemed_cents: number;
+  left_in_accounts_cents: number;
+};
+
+export type Outputs = {
+  months: OutputsMonth[];
+  average_monthly_spending_cents: number | null;
+  liquidity_balance_cents: number | null;
+  reserve_setting_cents: number | null;
+  emergency_reserve_cents: number | null;
+  reserve_coverage_months: number | null;
+  months_used: number;
+  invested_unreliable: boolean;
+};
+
+export type CashflowSummary = {
+  status: CashflowStatus;
+  warnings: CashflowWarning[];
+  invested_unreliable: boolean;
+  this_month: ThisMonth;
+  months: MonthSummary[];
+  month_review: Record<string, MonthReview>;
+  categories: CategoriesReport;
+  committed: Committed;
+  liquidity: Liquidity;
+  bills: Bill[];
+  review: Review;
+  moves: Moves;
+  observability: Observability;
+  outputs: Outputs;
+};

@@ -1,3 +1,7 @@
+import type { CashflowSummary } from "./cashflow-types";
+
+export type { CashflowSummary } from "./cashflow-types";
+
 export type Position = {
   ticker: string;
   company_name?: string;
@@ -285,6 +289,27 @@ export async function removePosition(ticker: string): Promise<void> {
     const payload = await response.json().catch(() => ({}));
     throw new Error(payload.detail ?? "Failed to remove position.");
   }
+}
+
+// Messages are fixed per status so a backend error body never reaches the page.
+const CASHFLOW_UNAVAILABLE = "Cash flow is unavailable right now";
+const CASHFLOW_NOT_SIGNED_IN = "Not signed in";
+const CASHFLOW_LOAD_FAILED = "Could not load cash flow";
+const STATUS_INTERNAL_ERROR = 500;
+const STATUS_UNAUTHORIZED = 401;
+
+export function cashflowErrorMessage(status: number): string {
+  if (status === STATUS_INTERNAL_ERROR) return CASHFLOW_UNAVAILABLE;
+  if (status === STATUS_UNAUTHORIZED) return CASHFLOW_NOT_SIGNED_IN;
+  return CASHFLOW_LOAD_FAILED;
+}
+
+export async function fetchCashflowSummary(): Promise<CashflowSummary> {
+  const response = await serverFetch("/cashflow/summary");
+  if (!response.ok) {
+    throw new Error(cashflowErrorMessage(response.status));
+  }
+  return response.json();
 }
 
 export async function fetchMonteCarloSimulation(

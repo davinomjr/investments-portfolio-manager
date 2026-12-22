@@ -1,0 +1,149 @@
+import { describe, expect, it } from "vitest";
+import {
+  deltaTone,
+  formatBrl,
+  formatDeltaText,
+  formatMonthLong,
+  formatMonthShort,
+  formatPercentValue,
+  formatRatio,
+  formatThousands,
+  formatUsually,
+} from "./cashflow-format";
+import { DELTA_FLAG, type Delta } from "./cashflow-types";
+
+const NO_VALUE = "—";
+const GOOD_TONE = "text-emerald-300";
+const BAD_TONE = "text-rose-300";
+const MUTED_TONE = "text-white/45";
+
+function delta(flag: Delta["flag"], pct: number | null, isNew = false): Delta {
+  return { flag, is_new: isNew, pct };
+}
+
+describe("formatBrl", () => {
+  it.each([
+    ["null", null, NO_VALUE],
+    ["zero", 0, "R$ 0"],
+    ["whole reais", 100, "R$ 1"],
+    ["thousands separator", 123400, "R$ 1.234"],
+    ["millions separator", 123456789, "R$ 1.234.568"],
+    ["negative", -123400, "-R$ 1.234"],
+    ["negative under one real rounds to zero without sign", -49, "R$ 0"],
+    ["positive half rounds away from zero", 150, "R$ 2"],
+    ["positive just under half rounds down", 149, "R$ 1"],
+    ["negative half rounds away from zero", -150, "-R$ 2"],
+    ["negative just under half rounds toward zero", -149, "-R$ 1"],
+    ["fifty centavos rounds up to one real", 50, "R$ 1"],
+    ["forty-nine centavos rounds down to zero", 49, "R$ 0"],
+  ])("%s", (_name, input, expected) => {
+    expect(formatBrl(input)).toBe(expected);
+  });
+
+  it("rounds every half the same way for both signs", () => {
+    for (let reais = 0; reais < 2000; reais++) {
+      const half = reais * 100 + 50;
+      expect(formatBrl(-half)).toBe(`-${formatBrl(half)}`);
+    }
+  });
+});
+
+describe("formatThousands", () => {
+  it.each([
+    ["null", null, NO_VALUE],
+    ["zero", 0, "0,0k"],
+    ["one decimal", 1230000, "12,3k"],
+    ["rounds down below half a tenth", 1234999, "12,3k"],
+    ["half a tenth rounds up", 1235000, "12,4k"],
+    ["negative half a tenth rounds away from zero", -1235000, "-12,4k"],
+    ["small value rounds to zero tenths", 500, "0,0k"],
+    ["thousands separator in the integer part", 123456789000, "1.234.567,9k"],
+  ])("%s", (_name, input, expected) => {
+    expect(formatThousands(input)).toBe(expected);
+  });
+});
+
+describe("formatRatio and formatPercentValue", () => {
+  it.each([
+    ["null ratio", null, NO_VALUE],
+    ["zero ratio", 0, "0,0%"],
+    ["ratio to one decimal", 0.295, "29,5%"],
+    ["full ratio", 1, "100,0%"],
+    ["negative ratio", -0.125, "-12,5%"],
+    ["ratio half a tenth rounds up", 0.0005, "0,1%"],
+    ["negative ratio half a tenth rounds away", -0.0005, "-0,1%"],
+  ])("ratio: %s", (_name, input, expected) => {
+    expect(formatRatio(input)).toBe(expected);
+  });
+
+  it.each([
+    ["null value", null, NO_VALUE],
+    ["already a percentage", 42, "42,0%"],
+    ["percentage with a decimal", 42.25, "42,3%"],
+    ["percentage half a tenth rounds up", 42.25, "42,3%"],
+  ])("percentage value: %s", (_name, input, expected) => {
+    expect(formatPercentValue(input)).toBe(expected);
+  });
+});
+
+describe("formatDeltaText", () => {
+  it.each([
+    ["null delta", null, NO_VALUE],
+    ["positive percent", delta(DELTA_FLAG.BAD, 12.4), "+12%"],
+    ["positive half rounds up", delta(DELTA_FLAG.BAD, 12.5), "+13%"],
+    ["negative percent", delta(DELTA_FLAG.GOOD, -2.6), "-3%"],
+    ["negative half rounds away from zero", delta(DELTA_FLAG.GOOD, -2.5), "-3%"],
+    ["rounds to zero without sign", delta(DELTA_FLAG.NONE, -0.4), "0%"],
+    ["zero", delta(DELTA_FLAG.NONE, 0), "0%"],
+    ["null percent is new", delta(DELTA_FLAG.NONE, null), "new"],
+    ["is_new is new even with a percent", delta(DELTA_FLAG.BAD, 80, true), "new"],
+  ])("%s", (_name, input, expected) => {
+    expect(formatDeltaText(input)).toBe(expected);
+  });
+});
+
+describe("deltaTone", () => {
+  it.each([
+    ["good flag", delta(DELTA_FLAG.GOOD, 5), GOOD_TONE],
+    ["bad flag", delta(DELTA_FLAG.BAD, 5), BAD_TONE],
+    ["none flag", delta(DELTA_FLAG.NONE, 5), MUTED_TONE],
+    ["null delta", null, MUTED_TONE],
+  ])("%s", (_name, input, expected) => {
+    expect(deltaTone(input)).toBe(expected);
+  });
+
+  it("depends only on the flag, never on the sign of the percent", () => {
+    for (const flag of Object.values(DELTA_FLAG)) {
+      const tone = deltaTone(delta(flag, 7));
+      expect(deltaTone(delta(flag, -7))).toBe(tone);
+      expect(deltaTone(delta(flag, 0))).toBe(tone);
+      expect(deltaTone(delta(flag, null, true))).toBe(tone);
+    }
+  });
+});
+
+describe("formatMonthLong and formatMonthShort", () => {
+  it.each([
+    ["2026-11", "November 2026", "Nov"],
+    ["2026-01", "January 2026", "Jan"],
+    ["2026-12", "December 2026", "Dec"],
+  ])("%s", (input, long, short) => {
+    expect(formatMonthLong(input)).toBe(long);
+    expect(formatMonthShort(input)).toBe(short);
+  });
+
+  it.each(["2026-13", "2026-00", "26-11", "", null])("invalid input %j shows no value", (input) => {
+    expect(formatMonthLong(input)).toBe(NO_VALUE);
+    expect(formatMonthShort(input)).toBe(NO_VALUE);
+  });
+});
+
+describe("formatUsually", () => {
+  it.each([
+    ["null", null, NO_VALUE],
+    ["money", 120000, "usually R$ 1.200"],
+    ["zero", 0, "usually R$ 0"],
+  ])("%s", (_name, input, expected) => {
+    expect(formatUsually(input)).toBe(expected);
+  });
+});
