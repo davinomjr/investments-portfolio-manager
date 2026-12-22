@@ -24,7 +24,8 @@ const (
 		LEFT JOIN transaction_overrides o ON o.transaction_id = t.id
 		WHERE a.item_id IN (%s)
 		ORDER BY t.date, t.id`
-	cashflowClassMapSQL = `SELECT pluggy_category_id, class, owner_category FROM cashflow_category_map`
+	cashflowClassMapSQL  = `SELECT pluggy_category_id, class, owner_category FROM cashflow_category_map`
+	cashflowSeedNamesSQL = `SELECT name FROM cashflow_categories`
 )
 
 // cashflowAccount summarises one in-scope account. Empty strings mean NULL or no transactions.
@@ -35,11 +36,12 @@ type cashflowAccount struct {
 
 // cashflowData is everything the classifier needs, read in one pass.
 type cashflowData struct {
-	Today    string // BRT YYYY-MM-DD
-	Accounts []cashflowAccount
-	Inputs   []cashflowInput
-	Classes  map[string]cashflowClassEntry
-	Markers  []string
+	Today          string // BRT YYYY-MM-DD
+	Accounts       []cashflowAccount
+	Inputs         []cashflowInput
+	Classes        map[string]cashflowClassEntry
+	Markers        []string
+	SeedCategories map[string]bool
 }
 
 type cashflowClassified struct {
@@ -55,7 +57,11 @@ func (s *Service) loadCashflow(ctx context.Context) (cashflowData, error) {
 	if err != nil {
 		return cashflowData{}, err
 	}
-	data := cashflowData{Today: today, Classes: classes, Markers: s.Config.Cashflow.LiquidityMarkers}
+	seed, err := s.loadCashflowSeedCategories(ctx)
+	if err != nil {
+		return cashflowData{}, err
+	}
+	data := cashflowData{Today: today, Classes: classes, Markers: s.Config.Cashflow.LiquidityMarkers, SeedCategories: seed}
 
 	items := s.Config.PluggyItemIDs
 	if len(items) == 0 {
@@ -97,6 +103,26 @@ func (s *Service) loadCashflowClasses(ctx context.Context) (map[string]cashflowC
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("iterate cashflow category map: %w", err)
+	}
+	return out, nil
+}
+
+func (s *Service) loadCashflowSeedCategories(ctx context.Context) (map[string]bool, error) {
+	rows, err := s.DB.QueryContext(ctx, cashflowSeedNamesSQL)
+	if err != nil {
+		return nil, fmt.Errorf("query cashflow categories: %w", err)
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, fmt.Errorf("scan cashflow category: %w", err)
+		}
+		out[name] = true
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate cashflow categories: %w", err)
 	}
 	return out, nil
 }
