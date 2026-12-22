@@ -6,18 +6,28 @@ import (
 	"investments-portfolio-manager/backend/internal/config"
 )
 
+// Source classes written by classifySource and read by the cashflow classifier.
+const (
+	sourceSalary       = "salary"
+	sourceRSU          = "rsu"
+	sourceOtherIncome  = "other_income"
+	sourceProviderOut  = "provider_out"
+	sourceOwnConnected = "own_connected"
+	sourceOwnElsewhere = "own_elsewhere"
+)
+
 // classifySource derives the source class of one bank transaction. It is pure
 // and never logs or returns a document or ISPB. An ISPB alone never decides a
 // class: settlement banks are shared by many payers.
 func classifySource(txType, payerDoc, payerISPB, receiverDoc, receiverISPB string, own map[string]struct{}, cfg config.CashflowConfig) string {
 	var doc, rawISPB string
 	switch txType {
-	case "CREDIT":
+	case txTypeCredit:
 		doc, rawISPB = payerDoc, payerISPB
 		if companyID, ok := digitsOnlyCompany(payerDoc); ok && containsValue(cfg.ProviderCompanyIDs, companyID) {
-			return "rsu"
+			return sourceRSU
 		}
-	case "DEBIT":
+	case txTypeDebit:
 		doc, rawISPB = receiverDoc, receiverISPB
 	default:
 		return ""
@@ -29,24 +39,24 @@ func classifySource(txType, payerDoc, payerISPB, receiverDoc, receiverISPB strin
 	}
 
 	// Income rules win over the connected list on purpose.
-	if txType == "CREDIT" {
+	if txType == txTypeCredit {
 		switch {
 		case containsValue(cfg.SalaryISPBs, ispb):
-			return "salary"
+			return sourceSalary
 		case containsValue(cfg.ProviderISPBs, ispb):
-			return "rsu"
+			return sourceRSU
 		case containsValue(cfg.MarketplaceISPBs, ispb):
-			return "other_income"
+			return sourceOtherIncome
 		}
 	}
 	// A debit at a provider ISPB is money sent to the provider; it must not fall to own_connected.
-	if txType == "DEBIT" && containsValue(cfg.ProviderISPBs, ispb) {
-		return "provider_out"
+	if txType == txTypeDebit && containsValue(cfg.ProviderISPBs, ispb) {
+		return sourceProviderOut
 	}
 	if containsValue(cfg.ConnectedISPBs, ispb) {
-		return "own_connected"
+		return sourceOwnConnected
 	}
-	return "own_elsewhere"
+	return sourceOwnElsewhere
 }
 
 // validISPB trims spaces and accepts only exactly 8 ASCII digits, so masked,

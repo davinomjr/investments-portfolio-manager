@@ -1,0 +1,190 @@
+package services
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"strings"
+)
+
+// The IN list is the only part that varies, so it is filled in with placeholders at query time.
+const (
+	cashflowAccountsSQL = `SELECT a.id, a.type, a.subtype, COALESCE(a.history_complete_at, ''), COALESCE(a.history_first_complete_at, ''),
+		COALESCE(MIN(t.date), ''), COUNT(t.id)
+		FROM accounts a
+		LEFT JOIN transactions t ON t.account_id = a.id
+		WHERE a.item_id IN (%s)
+		GROUP BY a.id
+		ORDER BY a.id`
+	cashflowTransactionsSQL = `SELECT t.id, t.account_id, a.type, t.date, t.description, t.type, t.status,
+		t.pluggy_category_id, t.source_class, t.own_transfer, t.amount, t.amount_account_currency,
+		o.transaction_id, o.category, o.month_offset, o.kind, o.reviewed
+		FROM transactions t
+		JOIN accounts a ON a.id = t.account_id
+		LEFT JOIN transaction_overrides o ON o.transaction_id = t.id
+		WHERE a.item_id IN (%s)
+		ORDER BY t.date, t.id`
+	cashflowClassMapSQL = `SELECT pluggy_category_id, class, owner_category FROM cashflow_category_map`
+)
+
+// cashflowAccount summarises one in-scope account. Empty strings mean NULL or no transactions.
+type cashflowAccount struct {
+	ID, Type, Subtype, HistoryCompleteAt, HistoryFirstCompleteAt, FirstDate string
+	TxCount                                                                 int
+}
+
+// cashflowData is everything the classifier needs, read in one pass.
+type cashflowData struct {
+	Today    string // BRT YYYY-MM-DD
+	Accounts []cashflowAccount
+	Inputs   []cashflowInput
+	Classes  map[string]cashflowClassEntry
+	Markers  []string
+}
+
+type cashflowClassified struct {
+	Input  cashflowInput
+	Result cashflowResult
+}
+
+// loadCashflow reads the in-scope accounts and transactions. Scope is PluggyItemIDs,
+// so an empty list yields no accounts and no inputs.
+func (s *Service) loadCashflow(ctx context.Context) (cashflowData, error) {
+	today := s.pluggyNow().In(snapshotLocation).Format("2006-01-02")
+	classes, err := s.loadCashflowClasses(ctx)
+	if err != nil {
+		return cashflowData{}, err
+	}
+	data := cashflowData{Today: today, Classes: classes, Markers: s.Config.Cashflow.LiquidityMarkers}
+
+	items := s.Config.PluggyItemIDs
+	if len(items) == 0 {
+		return data, nil
+	}
+	placeholders, args := cashflowInScope(items)
+
+	if data.Accounts, err = s.loadCashflowAccounts(ctx, placeholders, args); err != nil {
+		return cashflowData{}, err
+	}
+	if data.Inputs, err = s.loadCashflowInputs(ctx, placeholders, args, data); err != nil {
+		return cashflowData{}, err
+	}
+	return data, nil
+}
+
+func cashflowInScope(items []string) (string, []any) {
+	args := make([]any, 0, len(items))
+	for _, id := range items {
+		args = append(args, id)
+	}
+	return strings.TrimSuffix(strings.Repeat("?,", len(items)), ","), args
+}
+
+func (s *Service) loadCashflowClasses(ctx context.Context) (map[string]cashflowClassEntry, error) {
+	rows, err := s.DB.QueryContext(ctx, cashflowClassMapSQL)
+	if err != nil {
+		return nil, fmt.Errorf("query cashflow category map: %w", err)
+	}
+	defer rows.Close()
+	out := map[string]cashflowClassEntry{}
+	for rows.Next() {
+		var id string
+		var entry cashflowClassEntry
+		if err := rows.Scan(&id, &entry.Class, &entry.Category); err != nil {
+			return nil, fmt.Errorf("scan cashflow category map: %w", err)
+		}
+		out[id] = entry
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate cashflow category map: %w", err)
+	}
+	return out, nil
+}
+
+func (s *Service) loadCashflowAccounts(ctx context.Context, placeholders string, args []any) ([]cashflowAccount, error) {
+	rows, err := s.DB.QueryContext(ctx, fmt.Sprintf(cashflowAccountsSQL, placeholders), args...)
+	if err != nil {
+		return nil, fmt.Errorf("query cashflow accounts: %w", err)
+	}
+	defer rows.Close()
+	var out []cashflowAccount
+	for rows.Next() {
+		var a cashflowAccount
+		if err := rows.Scan(&a.ID, &a.Type, &a.Subtype, &a.HistoryCompleteAt, &a.HistoryFirstCompleteAt, &a.FirstDate, &a.TxCount); err != nil {
+			return nil, fmt.Errorf("scan cashflow account: %w", err)
+		}
+		out = append(out, a)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate cashflow accounts: %w", err)
+	}
+	return out, nil
+}
+
+func (s *Service) loadCashflowInputs(ctx context.Context, placeholders string, args []any, data cashflowData) ([]cashflowInput, error) {
+	rows, err := s.DB.QueryContext(ctx, fmt.Sprintf(cashflowTransactionsSQL, placeholders), args...)
+	if err != nil {
+		return nil, fmt.Errorf("query cashflow transactions: %w", err)
+	}
+	defer rows.Close()
+	var out []cashflowInput
+	for rows.Next() {
+		var (
+			r                 cashflowRow
+			accountType       string
+			ownTransfer       int
+			amountAccount     sql.NullFloat64
+			overrideID        sql.NullString
+			category, kind    sql.NullString
+			monthOffset, rvwd sql.NullInt64
+		)
+		if err := rows.Scan(&r.ID, &r.AccountID, &accountType, &r.Date, &r.Description, &r.Type, &r.Status,
+			&r.PluggyCategoryID, &r.SourceClass, &ownTransfer, &r.Amount, &amountAccount,
+			&overrideID, &category, &monthOffset, &kind, &rvwd); err != nil {
+			return nil, fmt.Errorf("scan cashflow transaction: %w", err)
+		}
+		r.OwnTransfer = ownTransfer != 0
+		if amountAccount.Valid {
+			v := amountAccount.Float64
+			r.AmountAccountCurrency = &v
+		}
+		var override *cashflowOverride
+		if overrideID.Valid {
+			override = &cashflowOverride{Category: category.String}
+			if monthOffset.Valid {
+				m := int(monthOffset.Int64)
+				override.MonthOffset = &m
+			}
+			if kind.Valid {
+				k := kind.String
+				override.Kind = &k
+			}
+			if rvwd.Valid {
+				b := rvwd.Int64 != 0
+				override.Reviewed = &b
+			}
+		}
+		out = append(out, cashflowInput{
+			Row:         r,
+			AccountType: accountType,
+			Override:    override,
+			Classes:     data.Classes,
+			Markers:     data.Markers,
+			Today:       data.Today,
+		})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate cashflow transactions: %w", err)
+	}
+	return out, nil
+}
+
+// classifyAll runs the pure classifier over every input, keeping the input order.
+// The loader's SQL sets that order (date, then id).
+func (d cashflowData) classifyAll() []cashflowClassified {
+	out := make([]cashflowClassified, 0, len(d.Inputs))
+	for _, in := range d.Inputs {
+		out = append(out, cashflowClassified{Input: in, Result: classifyCashflow(in)})
+	}
+	return out
+}
