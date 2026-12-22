@@ -89,7 +89,7 @@ func TestLiquidityHistoryFromFakeData(t *testing.T) {
 func TestLiquidityWithoutReserve(t *testing.T) {
 	path := filepath.Join(t.TempDir(), testDBFile)
 	res := testBuild(t, path, testToday())
-	summary := liquiditySummary(t, path, res.EnvWithout(EnvReserve))
+	summary := liquiditySummary(t, path, res.envWithout(envReserve))
 
 	if summary.Liquidity.BalanceCents == nil {
 		t.Fatal("liquidity.balance_cents = nil, want a value without a reserve")
@@ -108,7 +108,7 @@ func TestLiquidityWithoutReserve(t *testing.T) {
 func TestLiquidityWithoutTickers(t *testing.T) {
 	path := filepath.Join(t.TempDir(), testDBFile)
 	res := testBuild(t, path, testToday())
-	liq := liquiditySummary(t, path, res.EnvWithout(EnvLiquidityTickers)).Liquidity
+	liq := liquiditySummary(t, path, res.envWithout(envLiquidityTickers)).Liquidity
 
 	if liq.Configured {
 		t.Fatal("liquidity.configured = true, want false without tickers")

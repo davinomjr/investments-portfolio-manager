@@ -52,7 +52,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	if err := applyScenario(res.DBPath, scenario); err != nil {
+	if err := applyScenario(res.DBPath, scenario, today); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
@@ -62,11 +62,11 @@ func main() {
 	}
 }
 
-func applyScenario(path string, scenario cashflowfake.Scenario) error {
+func applyScenario(path string, scenario cashflowfake.Scenario, today time.Time) error {
 	database, err := db.OpenSQLite(path)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = database.Close() }()
-	return cashflowfake.Apply(context.Background(), database, scenario, time.Now())
+	return cashflowfake.Apply(context.Background(), database, scenario, today)
 }

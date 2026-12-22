@@ -16,7 +16,9 @@ const (
 	liquidityEndCents    = 9500000
 	liquiditySnapshotSQL = `INSERT OR REPLACE INTO position_snapshots
 		(snapshot_date, ticker, asset_type, currency, quantity, avg_price, last_price, cost_basis_brl, market_value_brl, quote_status, captured_at)
-		VALUES (?, ?, 'FAKE', 'BRL', 1, ?, ?, ?, ?, 'fake', ?)`
+		VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?)`
+	fakeAssetType   = "FAKE"
+	fakeQuoteStatus = "fake"
 )
 
 // writeLiquiditySnapshots writes one fake balance per snapshot day. Days are
@@ -31,7 +33,8 @@ func writeLiquiditySnapshots(database *sql.DB, today time.Time) error {
 		}
 		value := float64(cents) / centsPerUnit
 		captured := day.Format(time.RFC3339)
-		if _, err := database.Exec(liquiditySnapshotSQL, day.Format(time.DateOnly), fakeLiquidityTicker, value, value, value, value, captured); err != nil {
+		if _, err := database.Exec(liquiditySnapshotSQL, day.Format(time.DateOnly), fakeLiquidityTicker,
+			fakeAssetType, fakeCurrency, value, value, value, value, fakeQuoteStatus, captured); err != nil {
 			return fmt.Errorf("cashflowfake: write liquidity snapshot: %w", err)
 		}
 	}

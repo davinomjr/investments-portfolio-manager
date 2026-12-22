@@ -26,6 +26,8 @@ func scenarioStatus(t *testing.T, scenario Scenario) models.CashflowStatus {
 	}
 	defer func() { _ = database.Close() }()
 
+	// The summary reads the real clock, so a job stamped at midnight would
+	// fall outside its running window. The stamps must use the real time.
 	if err := Apply(context.Background(), database, scenario, time.Now()); err != nil {
 		t.Fatalf("apply %s: %v", scenario, err)
 	}
@@ -112,6 +114,19 @@ func TestApplyUnknownScenarioChangesNothing(t *testing.T) {
 	}
 	if after := count(); after != before {
 		t.Fatalf("job rows = %d, want %d", after, before)
+	}
+}
+
+func TestApplyRecoversPanic(t *testing.T) {
+	// A nil database makes the first write panic. Apply must return the
+	// fixed error instead of letting the panic reach the command.
+	day, err := ParseToday(testFixedToday)
+	if err != nil {
+		t.Fatalf("parse today: %v", err)
+	}
+	err = Apply(context.Background(), nil, ScenarioFailed, day)
+	if err == nil || err.Error() != errApplyFailed {
+		t.Fatalf("error = %v, want %q", err, errApplyFailed)
 	}
 }
 

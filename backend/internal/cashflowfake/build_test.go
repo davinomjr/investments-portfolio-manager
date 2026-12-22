@@ -3,8 +3,12 @@ package cashflowfake
 import (
 	"context"
 	"database/sql"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -15,11 +19,14 @@ import (
 )
 
 const (
-	testDBFile     = "fake.db"
-	testMinRows    = 200
-	testMonthCount = 12
-	testCountSQL   = `SELECT COUNT(*) FROM transactions`
-	testDescSQL    = `SELECT description FROM transactions WHERE description <> ''`
+	testDBFile      = "fake.db"
+	testMinRows     = 200
+	testMonthCount  = 12
+	testCountSQL    = `SELECT COUNT(*) FROM transactions`
+	testDescSQL     = `SELECT description FROM transactions WHERE description <> ''`
+	testTxDumpSQL   = `SELECT id, date, amount, account_id, pluggy_category_id FROM transactions ORDER BY id`
+	testBillDumpSQL = `SELECT id, due_date, closing_date, total_amount, account_id FROM credit_card_bills ORDER BY id`
+	separator       = "|"
 )
 
 func testBuild(t *testing.T, path, today string) Result {
@@ -124,22 +131,82 @@ func TestBuildRefusesExistingFile(t *testing.T) {
 	}
 }
 
+func TestBuildRemovesFileWhenSyncFails(t *testing.T) {
+	saved := syncJob
+	syncJob = func(context.Context, *sql.DB, *services.Service) error {
+		return errors.New("injected sync failure")
+	}
+	t.Cleanup(func() { syncJob = saved })
+
+	path := filepath.Join(t.TempDir(), testDBFile)
+	day, err := ParseToday(testFixedToday)
+	if err != nil {
+		t.Fatalf("parse today: %v", err)
+	}
+	if _, err := Build(context.Background(), Options{DBPath: path, Today: day}); err == nil {
+		t.Fatal("build succeeded, want the injected failure")
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("stat after failed build = %v, want the file removed", err)
+	}
+}
+
+// dumpRows returns every row of query as one line per row, columns joined by
+// a pipe. synced_at is left out of the dump queries because it is wall-clock.
+func dumpRows(t *testing.T, path, query string) []string {
+	t.Helper()
+	database, err := db.OpenSQLite(path)
+	if err != nil {
+		t.Fatalf("open %s: %v", path, err)
+	}
+	defer func() { _ = database.Close() }()
+	rows, err := database.Query(query)
+	if err != nil {
+		t.Fatalf("query %q: %v", query, err)
+	}
+	defer rows.Close()
+	cols, err := rows.Columns()
+	if err != nil {
+		t.Fatalf("columns: %v", err)
+	}
+	var out []string
+	for rows.Next() {
+		vals := make([]any, len(cols))
+		ptrs := make([]any, len(cols))
+		for i := range vals {
+			ptrs[i] = &vals[i]
+		}
+		if err := rows.Scan(ptrs...); err != nil {
+			t.Fatalf("scan: %v", err)
+		}
+		parts := make([]string, len(vals))
+		for i, v := range vals {
+			parts[i] = fmt.Sprint(v)
+		}
+		out = append(out, strings.Join(parts, separator))
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("iterate: %v", err)
+	}
+	return out
+}
+
 func TestBuildIsDeterministic(t *testing.T) {
 	dir := t.TempDir()
-	first := testBuild(t, filepath.Join(dir, "a.db"), testToday())
-	second := testBuild(t, filepath.Join(dir, "b.db"), testToday())
+	first := filepath.Join(dir, "a.db")
+	second := filepath.Join(dir, "b.db")
+	testBuild(t, first, testFixedToday)
+	testBuild(t, second, testFixedToday)
 
-	counts := make([]int, 0, 2)
-	for _, res := range []Result{first, second} {
-		database, err := db.OpenSQLite(res.DBPath)
-		if err != nil {
-			t.Fatalf("open %s: %v", res.DBPath, err)
+	for _, query := range []string{testTxDumpSQL, testBillDumpSQL} {
+		a := dumpRows(t, first, query)
+		b := dumpRows(t, second, query)
+		if len(a) == 0 {
+			t.Fatalf("query %q returned no rows", query)
 		}
-		counts = append(counts, countRows(t, database))
-		_ = database.Close()
-	}
-	if counts[0] != counts[1] {
-		t.Fatalf("transaction counts differ: %d and %d", counts[0], counts[1])
+		if !slices.Equal(a, b) {
+			t.Fatalf("builds with the same day differ for %q: %d and %d rows", query, len(a), len(b))
+		}
 	}
 }
 

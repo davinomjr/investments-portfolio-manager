@@ -15,7 +15,7 @@ type Scenario string
 
 const (
 	ScenarioHealthy         Scenario = "healthy"
-	ScenarioFailed          Scenario = "failed"
+	ScenarioFailed          Scenario = jobFailed
 	ScenarioRunning         Scenario = "running"
 	ScenarioStale           Scenario = "stale"
 	ScenarioUnhealthy       Scenario = "unhealthy"
@@ -27,6 +27,7 @@ const (
 	errUnknownScenario = "cashflowfake: unknown scenario"
 	errNoFakeItem      = "cashflowfake: fake item row missing"
 	errNoLaterDay      = "cashflowfake: no day later this month for a due-now row"
+	errApplyFailed     = "cashflowfake: scenario write failed"
 
 	// Same source and failed status the accounts sync writes to import_jobs
 	// (running and completed are shared with build.go).
@@ -83,7 +84,13 @@ func ParseScenario(s string) (Scenario, error) {
 
 // Apply changes the built database into the named sync state. now is the
 // clock the timestamps are written relative to. healthy changes nothing.
-func Apply(ctx context.Context, database *sql.DB, scenario Scenario, now time.Time) error {
+// A failed row insert returns errApplyFailed rather than panicking.
+func Apply(ctx context.Context, database *sql.DB, scenario Scenario, now time.Time) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = errors.New(errApplyFailed)
+		}
+	}()
 	switch scenario {
 	case ScenarioHealthy:
 		return nil

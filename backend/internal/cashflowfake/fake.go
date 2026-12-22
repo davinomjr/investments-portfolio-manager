@@ -70,6 +70,8 @@ const (
 	fieldTotal    = "totalAmount"
 	fieldTotalCur = "totalAmountCurrencyCode"
 	updatedStatus = "UPDATED"
+	fieldBalance  = "balance"
+	fakeBalance   = 1000.5
 )
 
 // template is one recurring fake row: a day of the month, a Pluggy category
@@ -238,7 +240,7 @@ func itemJSON(id string) string {
 func accountJSON(id, typ, subtype, name string) string {
 	return fmt.Sprintf(`{"%s":"%s","%s":"%s","%s":"%s","%s":"%s","%s":"%s","%s":%g,"%s":"%s"}`,
 		fieldID, id, fieldType, typ, fieldSubtype, subtype, fieldName, name,
-		fieldCurrency, fakeCurrency, "balance", 1000.5, fieldTax, fakeTaxNumber)
+		fieldCurrency, fakeCurrency, fieldBalance, fakeBalance, fieldTax, fakeTaxNumber)
 }
 
 func mustJSON(h testfixture.Helper, v any) string {

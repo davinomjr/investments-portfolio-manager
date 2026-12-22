@@ -37,9 +37,9 @@ type Result struct {
 	Env    []EnvVar
 }
 
-// EnvWithout returns Env minus the variables with the given names. The data
+// envWithout returns Env minus the variables with the given names. The data
 // is unchanged, so the API started with the result sees that setting absent.
-func (r Result) EnvWithout(names ...string) []EnvVar {
+func (r Result) envWithout(names ...string) []EnvVar {
 	drop := make(map[string]struct{}, len(names))
 	for _, n := range names {
 		drop[n] = struct{}{}
@@ -58,19 +58,23 @@ func (r Result) EnvWithout(names ...string) []EnvVar {
 func (r Result) EnvOmitting(noReserve, noLiquidity bool) []EnvVar {
 	var names []string
 	if noReserve {
-		names = append(names, EnvReserve)
+		names = append(names, envReserve)
 	}
 	if noLiquidity {
-		names = append(names, EnvLiquidityTickers)
+		names = append(names, envLiquidityTickers)
 	}
-	return r.EnvWithout(names...)
+	return r.envWithout(names...)
 }
 
-// Names of the cash flow settings that EnvWithout can drop.
+// Names of the cash flow settings that envWithout can drop.
 const (
-	EnvReserve          = "CASHFLOW_RESERVE_BRL"
-	EnvLiquidityTickers = "CASHFLOW_LIQUIDITY_TICKERS"
+	envReserve          = "CASHFLOW_RESERVE_BRL"
+	envLiquidityTickers = "CASHFLOW_LIQUIDITY_TICKERS"
 )
+
+// syncJob runs one accounts sync to completion. A variable so a test can
+// inject a failure after the database file exists.
+var syncJob = runSync
 
 const (
 	errExists    = "cashflowfake: database file already exists"
@@ -139,7 +143,15 @@ func Build(ctx context.Context, opts Options) (res Result, err error) {
 	if err != nil {
 		return Result{}, err
 	}
-	defer func() { _ = database.Close() }()
+	// Runs after the recover below, so a failed build closes the file and
+	// then removes it. A refused create returns before this point and keeps
+	// the file it found.
+	defer func() {
+		_ = database.Close()
+		if err != nil {
+			_ = os.Remove(opts.DBPath)
+		}
+	}()
 
 	cfg := buildConfig()
 	if _, err := db.ResetHistoryOnSourceChange(database, cfg.Cashflow.SourceComplete(), cfg.Cashflow.SourceFingerprint()); err != nil {
@@ -161,7 +173,7 @@ func Build(ctx context.Context, opts Options) (res Result, err error) {
 	loadFake(h, fake, opts.Today)
 
 	service := services.New(database, cfg)
-	if err := runSync(ctx, database, service); err != nil {
+	if err := syncJob(ctx, database, service); err != nil {
 		return Result{}, err
 	}
 	// The first sync stamps the history start with the real clock, which
@@ -172,7 +184,7 @@ func Build(ctx context.Context, opts Options) (res Result, err error) {
 			return Result{}, fmt.Errorf("cashflowfake: set history start: %w", err)
 		}
 	}
-	if err := runSync(ctx, database, service); err != nil {
+	if err := syncJob(ctx, database, service); err != nil {
 		return Result{}, err
 	}
 	if err := writeLiquiditySnapshots(database, opts.Today); err != nil {
@@ -263,13 +275,15 @@ func envFor(path string, cfg config.Config) []EnvVar {
 		{Name: envProviderCompanies, Value: fakeProviderCompany},
 		{Name: envProviderISPBs, Value: fakeProviderISPB},
 		{Name: envConnectedISPBs, Value: fakeConnectedISPB},
-		{Name: EnvLiquidityTickers, Value: strings.Join(cfg.Cashflow.LiquidityTickers, ",")},
-		{Name: EnvReserve, Value: fakeReserveBRL},
+		{Name: envLiquidityTickers, Value: strings.Join(cfg.Cashflow.LiquidityTickers, ",")},
+		{Name: envReserve, Value: fakeReserveBRL},
 	}
 }
 
 // buildHelper satisfies testfixture.FakePluggyHelper outside a test. Fatalf
-// panics; Build recovers the panic and returns it as an error.
+// panics. Recovery covers only the goroutine that called Build or Apply; a
+// Fatalf inside the fake server's handler is recovered by net/http and
+// surfaces as a failed request.
 type buildHelper struct {
 	cleanups []func()
 }
