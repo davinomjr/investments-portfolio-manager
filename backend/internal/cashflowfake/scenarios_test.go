@@ -82,6 +82,9 @@ func TestApplyScenarioStatus(t *testing.T) {
 			if len(s.UnhealthyItems) != 1 || s.UnhealthyItems[0].Name != fakeBankName {
 				t.Fatalf("unhealthy_items = %+v, want one item named %q", s.UnhealthyItems, fakeBankName)
 			}
+			if !s.Failed {
+				t.Fatalf("failed = false, want true (a unit with a login error fails its sync)")
+			}
 		}},
 	}
 	for _, tt := range tests {

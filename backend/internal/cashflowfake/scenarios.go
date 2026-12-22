@@ -105,6 +105,9 @@ func Apply(ctx context.Context, database *sql.DB, scenario Scenario, now time.Ti
 		}
 		return nil
 	case ScenarioUnhealthy:
+		if err := insertJob(ctx, database, jobFailed, fakeFailDetail, now); err != nil {
+			return err
+		}
 		return breakItem(ctx, database)
 	case ScenarioPartialAccounts:
 		return addPartialAccount(ctx, database, now)
