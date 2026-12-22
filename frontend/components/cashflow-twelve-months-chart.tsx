@@ -19,7 +19,7 @@ import {
   chartBars,
   legendItems,
   placeTooltip,
-  viewportSize,
+  viewportRect,
   type ChartColumn,
 } from "@/lib/cashflow-chart";
 import { CARD_SOLID_BG_CLASS, DETAIL_INDENT_CLASS, MUTED_TEXT_CLASS } from "@/lib/cashflow-style";
@@ -215,10 +215,11 @@ function MonthTooltip({
       const naturalWidth = dialog.offsetWidth;
       const rect = anchor.getBoundingClientRect();
       const anchorRect = { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
-      const viewport = viewportSize({
+      const visual = window.visualViewport;
+      const viewport = viewportRect({
         innerWidth: window.innerWidth,
         innerHeight: window.innerHeight,
-        visualViewport: window.visualViewport ? { width: window.visualViewport.width, height: window.visualViewport.height } : null,
+        visualViewport: visual ? { left: visual.offsetLeft, top: visual.offsetTop, width: visual.width, height: visual.height } : null,
       });
       let result = placeTooltip({
         anchor: anchorRect,

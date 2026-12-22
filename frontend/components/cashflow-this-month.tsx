@@ -1,7 +1,9 @@
+import { sectionTitleId } from "@/components/cashflow-section";
 import { categoryRowsOf, cardsOf, monthsUsedNote, thisMonthHeading } from "@/lib/cashflow-this-month";
 import type { ThisMonth } from "@/lib/cashflow-types";
 
 const NO_SPENDING_TEXT = "No spending yet this month.";
+const SECTION_NUMBER = 1;
 
 export function CashflowThisMonth({ thisMonth }: { thisMonth: ThisMonth }) {
   const cards = cardsOf(thisMonth);
@@ -30,7 +32,7 @@ export function CashflowThisMonth({ thisMonth }: { thisMonth: ThisMonth }) {
         <p className="break-words text-sm text-white/55">{NO_SPENDING_TEXT}</p>
       ) : (
         <div className="min-w-0 overflow-x-auto rounded-2xl border border-white/10">
-          <table className="w-full text-left text-sm">
+          <table aria-labelledby={sectionTitleId(SECTION_NUMBER)} className="w-full text-left text-sm">
             <thead className="text-xs uppercase tracking-[0.2em] text-white/55">
               <tr>
                 <th scope="col" className="px-2 py-2 font-medium md:px-4 md:py-3">Category</th>

@@ -51,4 +51,13 @@ describe("fetchCashflowSummary", () => {
     expect((error as CashflowFetchError).message).toBe(expected);
     expect((error as CashflowFetchError).message).not.toContain(LEAKED_BODY);
   });
+
+  it("throws the fixed load-failed message when a 200 body is not JSON", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("<html>secret</html>", { status: 200 })));
+
+    const error = await fetchCashflowSummary().catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(CashflowFetchError);
+    expect((error as CashflowFetchError).message).toBe(CASHFLOW_LOAD_FAILED_MESSAGE);
+    expect((error as CashflowFetchError).message).not.toContain("secret");
+  });
 });

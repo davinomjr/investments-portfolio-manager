@@ -105,9 +105,10 @@ export function chartAccessibleName(month: MonthSummary): string {
   return `${when}: ${parts.join(", ")}`;
 }
 
-// The tooltip is fixed to the viewport. It sits above the anchor when that fits,
-// else below, and never leaves the viewport. A tooltip wider or taller than the
-// usable area is capped to it, and the cap scrolls or wraps inside the tooltip.
+// The tooltip is fixed to the viewport, in the same coordinates as the anchor. It
+// sits above the anchor when that fits, else below, and never leaves the viewport
+// rectangle. A tooltip wider or taller than the usable area is capped to it, and
+// the cap scrolls or wraps inside the tooltip.
 export function placeTooltip({
   anchor,
   tooltip,
@@ -116,34 +117,42 @@ export function placeTooltip({
 }: {
   anchor: Rect;
   tooltip: Size;
-  viewport: Size;
+  viewport: Rect;
   margin: number;
 }): TooltipPlacement {
   const usableWidth = Math.max(0, viewport.width - 2 * margin);
   const usableHeight = Math.max(0, viewport.height - 2 * margin);
+  const minTop = viewport.top + margin;
+  const bottomLimit = viewport.top + viewport.height - margin;
   const widthCapped = tooltip.width > usableWidth;
   const width = widthCapped ? usableWidth : tooltip.width;
   const maxWidth = widthCapped ? usableWidth : null;
-  const left = Math.max(margin, Math.min(anchor.left, viewport.width - margin - width));
+  const minLeft = viewport.left + margin;
+  const maxLeft = viewport.left + viewport.width - margin - width;
+  const left = Math.max(minLeft, Math.min(anchor.left, maxLeft));
 
   if (tooltip.height > usableHeight) {
-    return { left, top: margin, maxHeight: usableHeight, maxWidth };
+    return { left, top: minTop, maxHeight: usableHeight, maxWidth };
   }
 
   const aboveTop = anchor.top - margin - tooltip.height;
-  if (aboveTop >= margin) {
+  if (aboveTop >= minTop) {
     return { left, top: aboveTop, maxHeight: null, maxWidth };
   }
 
   const belowTop = anchor.top + anchor.height + margin;
-  const fitsBelow = belowTop + tooltip.height <= viewport.height - margin;
-  const top = fitsBelow ? belowTop : viewport.height - margin - tooltip.height;
+  const fitsBelow = belowTop + tooltip.height <= bottomLimit;
+  const top = fitsBelow ? belowTop : bottomLimit - tooltip.height;
   return { left, top, maxHeight: null, maxWidth };
 }
 
-// The visual viewport is what the reader sees; the window inner size can be a
-// larger layout viewport, and a tooltip placed against it can land off screen.
-export function viewportSize(source: { innerWidth: number; innerHeight: number; visualViewport: Size | null }): Size {
+// Fixed positioning is relative to the layout viewport, so the visual viewport's
+// offset is needed to place a tooltip inside what the reader sees while pinch-zoomed.
+export function viewportRect(source: {
+  innerWidth: number;
+  innerHeight: number;
+  visualViewport: Rect | null;
+}): Rect {
   if (source.visualViewport !== null) return source.visualViewport;
-  return { width: source.innerWidth, height: source.innerHeight };
+  return { left: 0, top: 0, width: source.innerWidth, height: source.innerHeight };
 }
