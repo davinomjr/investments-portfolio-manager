@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { banner, investedNotice, statusLine, warningRows } from "./cashflow-status";
+import { STATUS_TONE, banner, investedNotice, statusLine, warningRows } from "./cashflow-status";
 import { TERMINAL_STATUS, WARNING_CODE, type CashflowStatus, type CashflowWarning } from "./cashflow-types";
 
 const NOW = new Date("2026-12-22T12:00:00.000Z");
@@ -24,6 +24,8 @@ function status(overrides: Partial<CashflowStatus> = {}): CashflowStatus {
   };
 }
 
+const FAILED_TERMINAL = { status: TERMINAL_STATUS.FAILED, detail: "Pluggy auth failed", at: ago(MINUTE) };
+
 describe("statusLine", () => {
   it.each([
     ["59s", 59_000, "Accounts synced just now"],
@@ -33,48 +35,53 @@ describe("statusLine", () => {
     ["23h", 23 * HOUR, "Accounts synced 23h ago"],
     ["24h", DAY, "Accounts synced 1d ago"],
     ["48h", 2 * DAY, "Accounts synced 2d ago"],
-  ])("relative time at %s", (_label, elapsed, text) => {
-    expect(statusLine(status({ last_completed_at: ago(elapsed) }), NOW)).toEqual({ tone: "ok", text });
+  ])("relative time at %s", (_label, elapsed, outcome) => {
+    expect(statusLine(status({ last_completed_at: ago(elapsed) }), NOW)).toEqual({
+      tone: STATUS_TONE.OK,
+      outcome,
+      syncing: false,
+    });
   });
 
   it("reports not synced yet when last_completed_at is null", () => {
     expect(statusLine(status({ last_completed_at: null, last_terminal: null }), NOW)).toEqual({
-      tone: "ok",
-      text: "Accounts not synced yet",
+      tone: STATUS_TONE.OK,
+      outcome: "Accounts not synced yet",
+      syncing: false,
     });
   });
 
   it("shows failed with the data date when data_stops_at is set", () => {
-    const line = statusLine(
-      status({ failed: true, last_terminal: { status: TERMINAL_STATUS.FAILED, detail: "x", at: ago(MINUTE) }, data_stops_at: "2026-12-17" }),
-      NOW,
-    );
-    expect(line).toEqual({ tone: "failed", text: "Sync failed · data from Dec 17" });
+    const line = statusLine(status({ failed: true, last_terminal: FAILED_TERMINAL, data_stops_at: "2026-12-17" }), NOW);
+    expect(line).toEqual({ tone: STATUS_TONE.FAILED, outcome: "Sync failed · data from Dec 17", syncing: false });
   });
 
-  it("falls back to the last_completed_at date when data_stops_at is null", () => {
-    const line = statusLine(status({ failed: true, last_completed_at: "2026-12-16T09:00:00Z" }), NOW);
-    expect(line).toEqual({ tone: "failed", text: "Sync failed · data from Dec 16" });
-  });
-
-  it("shows just Sync failed when no date is known", () => {
-    const line = statusLine(status({ failed: true, last_completed_at: null, data_stops_at: null }), NOW);
-    expect(line).toEqual({ tone: "failed", text: "Sync failed" });
+  it("shows just Sync failed when data_stops_at is null, even with a completed date", () => {
+    const line = statusLine(status({ failed: true, last_completed_at: "2026-12-16T09:00:00Z", data_stops_at: null }), NOW);
+    expect(line).toEqual({ tone: STATUS_TONE.FAILED, outcome: "Sync failed", syncing: false });
   });
 
   it("uses the failed tone for stale data without failing", () => {
     const line = statusLine(status({ stale: true, last_completed_at: ago(3 * DAY) }), NOW);
-    expect(line).toEqual({ tone: "failed", text: "Accounts synced 3d ago" });
+    expect(line).toEqual({ tone: STATUS_TONE.FAILED, outcome: "Accounts synced 3d ago", syncing: false });
   });
 
-  it("appends the syncing suffix to the previous outcome after a completed job", () => {
+  it("uses the failed tone for an unhealthy item even with a fresh completed job", () => {
+    const line = statusLine(
+      status({ unhealthy_items: [{ name: "Banco A", reason: "LOGIN_ERROR" }] }),
+      NOW,
+    );
+    expect(line).toEqual({ tone: STATUS_TONE.FAILED, outcome: "Accounts synced 5m ago", syncing: false });
+  });
+
+  it("reports syncing separately after a completed job", () => {
     const line = statusLine(status({ syncing: true, last_completed_at: ago(5 * MINUTE) }), NOW);
-    expect(line).toEqual({ tone: "ok", text: "Accounts synced 5m ago · syncing" });
+    expect(line).toEqual({ tone: STATUS_TONE.OK, outcome: "Accounts synced 5m ago", syncing: true });
   });
 
-  it("keeps the failed text and tone while syncing after a failed job", () => {
+  it("keeps the failed outcome and tone while syncing after a failed job", () => {
     const line = statusLine(status({ syncing: true, failed: true, data_stops_at: "2026-12-17" }), NOW);
-    expect(line).toEqual({ tone: "failed", text: "Sync failed · data from Dec 17 · syncing" });
+    expect(line).toEqual({ tone: STATUS_TONE.FAILED, outcome: "Sync failed · data from Dec 17", syncing: true });
   });
 });
 
@@ -94,25 +101,56 @@ describe("banner", () => {
     });
   });
 
+  it("omits the stop date when data_stops_at is null, without falling back to last_completed_at", () => {
+    const result = banner(status({ stale: true, last_completed_at: "2026-12-18T08:00:00Z", data_stops_at: null }));
+    expect(result?.lines).toEqual(["No completed sync in the last 24 hours"]);
+  });
+
   it("shows the failed title even when the status is also stale", () => {
-    const result = banner(
-      status({ failed: true, stale: true, data_stops_at: "2026-12-17", last_terminal: { status: TERMINAL_STATUS.FAILED, detail: "Pluggy auth failed", at: ago(MINUTE) } }),
-    );
+    const result = banner(status({ failed: true, stale: true, data_stops_at: "2026-12-17", last_terminal: FAILED_TERMINAL }));
     expect(result?.title).toBe("Sync Failed");
   });
 
-  it("names the unhealthy institutions joined with commas", () => {
+  it("shows a connection problem for an unhealthy item after a fresh completed job", () => {
+    const result = banner(status({ unhealthy_items: [{ name: "Banco A", reason: "LOGIN_ERROR" }] }));
+    expect(result).toEqual({ title: "Connection Problem", lines: ["Not updating: Banco A"] });
+  });
+
+  it("names every unhealthy institution in the unhealthy-only banner", () => {
     const result = banner(
       status({
-        failed: true,
-        data_stops_at: "2026-12-17",
         unhealthy_items: [
           { name: "Banco A", reason: "LOGIN_ERROR" },
           { name: "Corretora B", reason: "OUTDATED" },
         ],
       }),
     );
-    expect(result?.lines[0]).toBe("Banco A, Corretora B");
+    expect(result?.lines[0]).toBe("Not updating: Banco A, Corretora B");
+  });
+
+  it("adds the stop date to the unhealthy-only banner when data_stops_at is set", () => {
+    const result = banner(status({ unhealthy_items: [{ name: "Banco A", reason: "LOGIN_ERROR" }], data_stops_at: "2026-12-21" }));
+    expect(result?.lines).toEqual(["Not updating: Banco A", "Data stops at Dec 21, 2026"]);
+  });
+
+  it("omits the last error line from the unhealthy-only banner", () => {
+    const result = banner(status({ unhealthy_items: [{ name: "Banco A", reason: "LOGIN_ERROR" }], last_terminal: FAILED_TERMINAL }));
+    expect(result?.lines).toEqual(["Not updating: Banco A"]);
+  });
+
+  it("keeps Sync Failed with the institution names when an item is also unhealthy", () => {
+    const result = banner(
+      status({
+        failed: true,
+        data_stops_at: "2026-12-17",
+        unhealthy_items: [{ name: "Banco A", reason: "LOGIN_ERROR" }],
+        last_terminal: FAILED_TERMINAL,
+      }),
+    );
+    expect(result).toEqual({
+      title: "Sync Failed",
+      lines: ["Banco A", "Data stops at Dec 17, 2026", "Pluggy auth failed"],
+    });
   });
 
   it("uses the last sync failed reason when no institution is unhealthy", () => {
@@ -121,9 +159,7 @@ describe("banner", () => {
   });
 
   it("shows the failed detail text when the last terminal job failed", () => {
-    const result = banner(
-      status({ failed: true, data_stops_at: "2026-12-17", last_terminal: { status: TERMINAL_STATUS.FAILED, detail: "Pluggy auth failed", at: ago(MINUTE) } }),
-    );
+    const result = banner(status({ failed: true, data_stops_at: "2026-12-17", last_terminal: FAILED_TERMINAL }));
     expect(result?.lines).toEqual(["Last sync failed", "Data stops at Dec 17, 2026", "Pluggy auth failed"]);
   });
 
@@ -142,15 +178,8 @@ describe("banner", () => {
   });
 
   it("still shows the failed banner while a retry is syncing", () => {
-    const result = banner(
-      status({ syncing: true, failed: true, data_stops_at: "2026-12-17", last_terminal: { status: TERMINAL_STATUS.FAILED, detail: "Pluggy auth failed", at: ago(MINUTE) } }),
-    );
+    const result = banner(status({ syncing: true, failed: true, data_stops_at: "2026-12-17", last_terminal: FAILED_TERMINAL }));
     expect(result?.title).toBe("Sync Failed");
-  });
-
-  it("takes the stop date from last_completed_at when data_stops_at is null", () => {
-    const result = banner(status({ stale: true, last_completed_at: "2026-12-18T08:00:00Z" }));
-    expect(result?.lines).toContain("Data stops at Dec 18, 2026");
   });
 });
 
@@ -187,6 +216,6 @@ describe("investedNotice", () => {
   });
 
   it("returns the fixed notice when the invested figures are unreliable", () => {
-    expect(investedNotice(true)).toBe("Invested figures may be unreliable until the warnings above are resolved.");
+    expect(investedNotice(true)).toBe("Invested figures may be unreliable.");
   });
 });
