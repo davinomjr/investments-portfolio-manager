@@ -20,3 +20,6 @@ export const GOOD_STROKE_CLASS = "stroke-emerald-300";
 export const BAD_STROKE_CLASS = "stroke-rose-300";
 export const NEUTRAL_STROKE_CLASS = "stroke-white/50";
 export const TRACK_STROKE_CLASS = "stroke-white/10";
+
+// Indents a sub-line under its parent line in a detail list.
+export const DETAIL_INDENT_CLASS = "pl-6";

@@ -2,6 +2,8 @@ import { DELTA_FLAG, type Delta } from "./cashflow-types";
 import { BAD_TEXT_CLASS, FAINT_TEXT_CLASS, GOOD_TEXT_CLASS } from "./cashflow-style";
 
 export const NO_VALUE = "—";
+export const SO_FAR_TEXT = "so far";
+export const CLOSE_TEXT = "Close";
 const FLOAT_SNAP_DECIMALS = 9;
 const DECIMAL_SEPARATOR = ",";
 const THOUSANDS_SEPARATOR = ".";

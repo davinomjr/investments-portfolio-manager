@@ -1,4 +1,4 @@
-import { formatBrl, formatMonthLong, shortLabel } from "./cashflow-format";
+import { formatBrl, formatMonthLong, SO_FAR_TEXT, shortLabel } from "./cashflow-format";
 import type { MonthSummary } from "./cashflow-types";
 
 // Sky, amber and violet keep the series apart from the green and red that mean
@@ -9,9 +9,6 @@ export const CHART_SERIES = {
   INVESTED: "invested",
 } as const;
 export type ChartSeries = (typeof CHART_SERIES)[keyof typeof CHART_SERIES];
-
-export const SO_FAR_TEXT = "so far";
-export const CLOSE_TEXT = "Close";
 
 export const CHART_MIN_WIDTH_CLASS = "min-w-[34rem]";
 export const PLOT_HEIGHT_CLASS = "h-40";
@@ -28,7 +25,6 @@ export const BAR_UNITS = 24;
 export const BAR_STEP_UNITS = 28;
 
 export const TOOLTIP_MARGIN_PX = 8;
-export const DETAIL_INDENT_CLASS = "pl-6";
 
 type SeriesDefinition = {
   key: ChartSeries;
@@ -72,7 +68,7 @@ export type TooltipPlacement = {
   left: number;
   top: number;
   maxHeight: number | null;
-  placement: "above" | "below";
+  maxWidth: number | null;
 };
 
 // One scale for all bars, so a month's height reads against every other month.
@@ -110,8 +106,8 @@ export function chartAccessibleName(month: MonthSummary): string {
 }
 
 // The tooltip is fixed to the viewport. It sits above the anchor when that fits,
-// else below, and never leaves the viewport. A tooltip taller than the usable
-// height is pinned to the top margin and scrolls inside maxHeight.
+// else below, and never leaves the viewport. A tooltip wider or taller than the
+// usable area is capped to it, and the cap scrolls or wraps inside the tooltip.
 export function placeTooltip({
   anchor,
   tooltip,
@@ -123,27 +119,24 @@ export function placeTooltip({
   viewport: Size;
   margin: number;
 }): TooltipPlacement {
+  const usableWidth = Math.max(0, viewport.width - 2 * margin);
   const usableHeight = Math.max(0, viewport.height - 2 * margin);
-  const maxLeft = viewport.width - margin - tooltip.width;
-  const left = Math.max(margin, Math.min(anchor.left, maxLeft));
+  const widthCapped = tooltip.width > usableWidth;
+  const width = widthCapped ? usableWidth : tooltip.width;
+  const maxWidth = widthCapped ? usableWidth : null;
+  const left = Math.max(margin, Math.min(anchor.left, viewport.width - margin - width));
 
   if (tooltip.height > usableHeight) {
-    const bottomOfTooltip = margin + usableHeight;
-    return {
-      left,
-      top: margin,
-      maxHeight: usableHeight,
-      placement: anchor.top >= bottomOfTooltip ? "above" : "below",
-    };
+    return { left, top: margin, maxHeight: usableHeight, maxWidth };
   }
 
   const aboveTop = anchor.top - margin - tooltip.height;
   if (aboveTop >= margin) {
-    return { left, top: aboveTop, maxHeight: null, placement: "above" };
+    return { left, top: aboveTop, maxHeight: null, maxWidth };
   }
 
   const belowTop = anchor.top + anchor.height + margin;
   const fitsBelow = belowTop + tooltip.height <= viewport.height - margin;
   const top = fitsBelow ? belowTop : viewport.height - margin - tooltip.height;
-  return { left, top, maxHeight: null, placement: "below" };
+  return { left, top, maxHeight: null, maxWidth };
 }

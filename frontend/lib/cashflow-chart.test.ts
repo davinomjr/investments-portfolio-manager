@@ -5,7 +5,7 @@ import type { MonthSummary } from "./cashflow-types";
 const MARGIN = 8;
 const TOOLTIP = { width: 260, height: 300 };
 
-// The five real device viewports from the design brief. 594x368 is the shortest.
+// Phone (folded and unfolded, upright and sideways) and desktop viewports; 594x368 is the shortest.
 const VIEWPORTS = [
   { width: 382, height: 580 },
   { width: 594, height: 368 },
@@ -107,8 +107,9 @@ describe("chartAccessibleName", () => {
 describe("placeTooltip", () => {
   function fits(result: TooltipPlacement, viewport: { width: number; height: number }, tooltip: { width: number; height: number }) {
     const height = result.maxHeight ?? tooltip.height;
+    const width = result.maxWidth ?? tooltip.width;
     expect(result.left).toBeGreaterThanOrEqual(MARGIN);
-    expect(result.left + tooltip.width).toBeLessThanOrEqual(viewport.width - MARGIN);
+    expect(result.left + width).toBeLessThanOrEqual(viewport.width - MARGIN);
     expect(result.top).toBeGreaterThanOrEqual(MARGIN);
     expect(result.top + height).toBeLessThanOrEqual(viewport.height - MARGIN);
   }
@@ -131,13 +132,12 @@ describe("placeTooltip", () => {
   it("places above the anchor when there is room, with no max height", () => {
     const viewport = { width: 951, height: 543 };
     const result = placeTooltip({ anchor: anchorAt(400, 400), tooltip: TOOLTIP, viewport, margin: MARGIN });
-    expect(result).toEqual({ left: 400, top: 400 - MARGIN - TOOLTIP.height, maxHeight: null, placement: "above" });
+    expect(result).toEqual({ left: 400, top: 400 - MARGIN - TOOLTIP.height, maxHeight: null, maxWidth: null });
   });
 
   it("places below the anchor when there is no room above", () => {
     const viewport = { width: 951, height: 543 };
     const result = placeTooltip({ anchor: anchorAt(400, 20), tooltip: TOOLTIP, viewport, margin: MARGIN });
-    expect(result.placement).toBe("below");
     expect(result.top).toBe(20 + 160 + MARGIN);
     fits(result, viewport, TOOLTIP);
   });
@@ -173,9 +173,30 @@ describe("placeTooltip", () => {
   it("at 382x580 a 260x300 tooltip for an anchor near the bottom stays above the anchor", () => {
     const viewport = { width: 382, height: 580 };
     const result = placeTooltip({ anchor: anchorAt(100, 500), tooltip: TOOLTIP, viewport, margin: MARGIN });
-    expect(result.placement).toBe("above");
     expect(result.top + TOOLTIP.height).toBeLessThanOrEqual(500);
     fits(result, viewport, TOOLTIP);
+  });
+
+  it("caps the width at the viewport margins when the tooltip is wider than the viewport, and pins left to the margin", () => {
+    const viewport = { width: 240, height: 500 };
+    const result = placeTooltip({ anchor: anchorAt(120, 200), tooltip: TOOLTIP, viewport, margin: MARGIN });
+    expect(result.maxWidth).toBe(viewport.width - 2 * MARGIN);
+    expect(result.left).toBe(MARGIN);
+    fits(result, viewport, TOOLTIP);
+  });
+
+  it("leaves the width uncapped when the tooltip fits horizontally", () => {
+    const result = placeTooltip({ anchor: anchorAt(120, 200), tooltip: TOOLTIP, viewport: { width: 382, height: 580 }, margin: MARGIN });
+    expect(result.maxWidth).toBeNull();
+  });
+
+  it("clears the max height when a resize makes the tooltip fit again", () => {
+    const tall = { width: 260, height: 400 };
+    const small = placeTooltip({ anchor: anchorAt(200, 150), tooltip: tall, viewport: { width: 594, height: 368 }, margin: MARGIN });
+    expect(small.maxHeight).toBe(368 - 2 * MARGIN);
+    const large = placeTooltip({ anchor: anchorAt(200, 150), tooltip: tall, viewport: { width: 594, height: 800 }, margin: MARGIN });
+    expect(large.maxHeight).toBeNull();
+    fits(large, { width: 594, height: 800 }, tall);
   });
 
   it("stays inside for random anchors, tooltip sizes and viewports", () => {
@@ -195,12 +216,11 @@ describe("placeTooltip", () => {
       };
       const result = placeTooltip({ anchor, tooltip, viewport, margin: MARGIN });
       const height = result.maxHeight ?? tooltip.height;
+      const width = result.maxWidth ?? tooltip.width;
       expect(result.top).toBeGreaterThanOrEqual(MARGIN);
       expect(result.top + height).toBeLessThanOrEqual(viewport.height - MARGIN);
-      if (tooltip.width <= viewport.width - 2 * MARGIN) {
-        expect(result.left).toBeGreaterThanOrEqual(MARGIN);
-        expect(result.left + tooltip.width).toBeLessThanOrEqual(viewport.width - MARGIN);
-      }
+      expect(result.left).toBeGreaterThanOrEqual(MARGIN);
+      expect(result.left + width).toBeLessThanOrEqual(viewport.width - MARGIN);
     }
   });
 });

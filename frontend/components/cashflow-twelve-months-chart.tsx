@@ -1,21 +1,18 @@
 "use client";
 
-import { useId, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef } from "react";
 import { detailRows } from "@/lib/cashflow-twelve-months";
-import { formatMonthLong } from "@/lib/cashflow-format";
+import { CLOSE_TEXT, formatMonthLong, SO_FAR_TEXT } from "@/lib/cashflow-format";
 import {
   BAR_STEP_UNITS,
   BAR_UNITS,
   CHART_MIN_WIDTH_CLASS,
-  CLOSE_TEXT,
-  DETAIL_INDENT_CLASS,
   COLUMN_INSET_UNITS,
   COLUMN_UNITS,
   CURRENT_MONTH_OPACITY_CLASS,
   HIT_TARGET_MIN_WIDTH_CLASS,
   PLOT_HEIGHT_CLASS,
   PLOT_UNITS,
-  SO_FAR_TEXT,
   TOOLTIP_MARGIN_PX,
   TOOLTIP_WIDTH_CLASS,
   chartAccessibleName,
@@ -23,20 +20,25 @@ import {
   legendItems,
   placeTooltip,
   type ChartColumn,
-  type TooltipPlacement,
 } from "@/lib/cashflow-chart";
-import { CARD_SOLID_BG_CLASS, MUTED_TEXT_CLASS } from "@/lib/cashflow-style";
+import { CARD_SOLID_BG_CLASS, DETAIL_INDENT_CLASS, MUTED_TEXT_CLASS } from "@/lib/cashflow-style";
 import type { MonthSummary } from "@/lib/cashflow-types";
 import { usePinnedDetail } from "@/lib/use-pinned-detail";
 
 const CHART_LABEL_TEXT = "Income, spending and invested by month";
 const DIALOG_LABEL_SUFFIX = "details";
+const HIT_TARGET_FOCUS_CLASS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-clay";
+const PLACEMENT_EVENTS = ["resize", "orientationchange"] as const;
 
 type MonthChartProps = {
   months: MonthSummary[];
+  // Called when a month is tapped here, so the table panel can close.
+  onPin: () => void;
+  // Each increment closes an open tooltip; the table uses it when its own month is tapped.
+  dismissSignal: number;
 };
 
-export function CashflowTwelveMonthsChart({ months }: MonthChartProps) {
+export function CashflowTwelveMonthsChart({ months, onPin, dismissSignal }: MonthChartProps) {
   const id = useId();
   const tooltipId = `${id}-tooltip`;
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -60,8 +62,13 @@ export function CashflowTwelveMonthsChart({ months }: MonthChartProps) {
     if (element !== null) element.scrollLeft = element.scrollWidth;
   }, []);
 
+  useEffect(() => {
+    if (dismissSignal > 0) dismiss();
+  }, [dismissSignal, dismiss]);
+
   const handleTap = (key: string) => {
     lastTappedRef.current = key;
+    onPin();
     tap(key);
   };
 
@@ -93,7 +100,11 @@ export function CashflowTwelveMonthsChart({ months }: MonthChartProps) {
         ))}
       </ul>
 
-      <div ref={scrollRef} className="min-w-0 overflow-x-auto">
+      <div
+        ref={scrollRef}
+        className="min-w-0 overflow-x-auto"
+        onScroll={pinned === null ? undefined : dismiss}
+      >
         <div className={`flex flex-col gap-2 ${CHART_MIN_WIDTH_CLASS}`}>
           <div className={`relative ${PLOT_HEIGHT_CLASS} border-b border-white/15`}>
             <svg
@@ -130,10 +141,11 @@ export function CashflowTwelveMonthsChart({ months }: MonthChartProps) {
                     ref={(element) => registerButton(month.month, element)}
                     type="button"
                     aria-label={chartAccessibleName(month)}
+                    aria-haspopup="dialog"
                     aria-expanded={expanded}
                     aria-controls={expanded ? tooltipId : undefined}
                     onClick={() => handleTap(month.month)}
-                    className={`relative h-full flex-1 ${HIT_TARGET_MIN_WIDTH_CLASS} rounded-xl transition-colors ${
+                    className={`relative h-full flex-1 ${HIT_TARGET_MIN_WIDTH_CLASS} rounded-xl transition-colors ${HIT_TARGET_FOCUS_CLASS} ${
                       expanded ? "bg-white/15" : "hover:bg-white/5"
                     }`}
                   />
@@ -166,7 +178,7 @@ export function CashflowTwelveMonthsChart({ months }: MonthChartProps) {
 function MonthLabel({ column }: { column: ChartColumn }) {
   return (
     <span
-      className={`min-w-11 flex-1 whitespace-nowrap text-center text-xs ${MUTED_TEXT_CLASS} ${column.current ? "italic" : ""}`}
+      className={`${HIT_TARGET_MIN_WIDTH_CLASS} flex-1 whitespace-nowrap text-center text-xs ${MUTED_TEXT_CLASS} ${column.current ? "italic" : ""}`}
     >
       {column.label}
       {column.current ? <span className="sr-only"> {SO_FAR_TEXT}</span> : null}
@@ -174,8 +186,10 @@ function MonthLabel({ column }: { column: ChartColumn }) {
   );
 }
 
-// Rendered only while pinned and keyed by month, so each open measures fresh
-// instead of reusing the previous month's maxHeight.
+// Rendered only while pinned and keyed by month, so each open starts from a
+// fresh element. Position and caps are written to the element, not held in
+// React state: React would not rewrite a cap it considers unchanged, so a stale
+// maxHeight could survive a resize and spill past the viewport.
 function MonthTooltip({
   month,
   id,
@@ -188,28 +202,34 @@ function MonthTooltip({
   onClose: () => void;
 }) {
   const dialogRef = useRef<HTMLDivElement>(null);
-  const [placement, setPlacement] = useState<TooltipPlacement | null>(null);
 
   useLayoutEffect(() => {
+    const dialog = dialogRef.current;
+    if (dialog === null || anchor === null) return;
+
     const place = () => {
-      const dialog = dialogRef.current;
-      if (dialog === null || anchor === null) return;
-      // A previous maxHeight would cap the measured height, so measure without it.
+      // Clear the caps so the tooltip is measured at its natural size.
+      dialog.style.maxWidth = "";
       dialog.style.maxHeight = "";
       const rect = anchor.getBoundingClientRect();
-      const visual = window.visualViewport;
-      setPlacement(
-        placeTooltip({
-          anchor: { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
-          tooltip: { width: dialog.offsetWidth, height: dialog.offsetHeight },
-          viewport: { width: visual?.width ?? window.innerWidth, height: visual?.height ?? window.innerHeight },
-          margin: TOOLTIP_MARGIN_PX,
-        }),
-      );
+      const result = placeTooltip({
+        anchor: { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
+        tooltip: { width: dialog.offsetWidth, height: dialog.offsetHeight },
+        viewport: { width: window.innerWidth, height: window.innerHeight },
+        margin: TOOLTIP_MARGIN_PX,
+      });
+      dialog.style.left = `${result.left}px`;
+      dialog.style.top = `${result.top}px`;
+      dialog.style.maxWidth = result.maxWidth === null ? "" : `${result.maxWidth}px`;
+      dialog.style.maxHeight = result.maxHeight === null ? "" : `${result.maxHeight}px`;
+      dialog.style.visibility = "visible";
     };
+
     place();
-    window.addEventListener("resize", place);
-    return () => window.removeEventListener("resize", place);
+    for (const event of PLACEMENT_EVENTS) window.addEventListener(event, place);
+    return () => {
+      for (const event of PLACEMENT_EVENTS) window.removeEventListener(event, place);
+    };
   }, [anchor]);
 
   const title = formatMonthLong(month.month);
@@ -219,15 +239,8 @@ function MonthTooltip({
       id={id}
       role="dialog"
       aria-label={`${title} ${DIALOG_LABEL_SUFFIX}`}
-      style={{
-        position: "fixed",
-        left: placement?.left ?? 0,
-        top: placement?.top ?? 0,
-        maxHeight: placement?.maxHeight ?? undefined,
-        overflowY: "auto",
-        visibility: placement === null ? "hidden" : "visible",
-      }}
-      className={`z-30 ${TOOLTIP_WIDTH_CLASS} max-w-[calc(100vw-1rem)] rounded-2xl border border-white/15 ${CARD_SOLID_BG_CLASS} p-4 shadow-xl`}
+      style={{ position: "fixed", left: 0, top: 0, visibility: "hidden", overflowY: "auto" }}
+      className={`z-30 ${TOOLTIP_WIDTH_CLASS} rounded-2xl border border-white/15 ${CARD_SOLID_BG_CLASS} p-4 shadow-xl`}
     >
       <div className="flex min-w-0 items-center justify-between gap-3">
         <h3 className="min-w-0 break-words text-base font-semibold">{title}</h3>
