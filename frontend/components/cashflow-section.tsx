@@ -1,8 +1,18 @@
-import type { ReactNode } from "react";
+import type { ReactNode, RefObject } from "react";
 
-export function CashflowSection({ number, title, children }: { number: number; title: string; children: ReactNode }) {
+export function CashflowSection({
+  number,
+  title,
+  containerRef,
+  children,
+}: {
+  number: number;
+  title: string;
+  containerRef?: RefObject<HTMLElement | null>;
+  children: ReactNode;
+}) {
   return (
-    <section className="min-w-0 rounded-[2rem] border border-white/15 bg-white/10 p-5 sm:p-6">
+    <section ref={containerRef} className="min-w-0 rounded-[2rem] border border-white/15 bg-white/10 p-5 sm:p-6">
       <div className="flex min-w-0 items-center gap-3">
         <span
           aria-hidden="true"
