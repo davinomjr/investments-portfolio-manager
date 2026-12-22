@@ -77,6 +77,19 @@ func TestAPIEnvScopesFakeItems(t *testing.T) {
 	}
 }
 
+func TestAPIEnvHealthyHasNoConfigWarnings(t *testing.T) {
+	path := filepath.Join(t.TempDir(), testDBFile)
+	res := testBuild(t, path, testToday())
+	s := apiSummaryFromEnv(t, path, res.Env, ScenarioHealthy)
+
+	if len(s.Warnings) != 0 {
+		t.Fatalf("warnings = %+v, want none", s.Warnings)
+	}
+	if s.InvestedUnreliable {
+		t.Fatal("invested_unreliable = true, want false")
+	}
+}
+
 func TestAPIEnvOptionalLinesDropOnlyTheirOwn(t *testing.T) {
 	path := filepath.Join(t.TempDir(), testDBFile)
 	res := testBuild(t, path, testToday())

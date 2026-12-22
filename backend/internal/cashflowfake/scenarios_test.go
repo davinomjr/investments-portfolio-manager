@@ -86,6 +86,17 @@ func TestApplyScenarioStatus(t *testing.T) {
 				t.Fatalf("failed = false, want true (a unit with a login error fails its sync)")
 			}
 		}},
+		{name: "item-only", scenario: ScenarioItemOnly, check: func(t *testing.T, s models.CashflowStatus) {
+			if s.Failed {
+				t.Fatalf("failed = true, want false (the accounts job completed)")
+			}
+			if s.Stale {
+				t.Fatalf("stale = true, want false (the accounts job is fresh)")
+			}
+			if len(s.UnhealthyItems) != 1 || s.UnhealthyItems[0].Name != fakeBankName {
+				t.Fatalf("unhealthy_items = %+v, want one item named %q", s.UnhealthyItems, fakeBankName)
+			}
+		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -87,8 +87,13 @@ const (
 	envProviderCompanies = "CASHFLOW_PROVIDER_COMPANY_IDS"
 	envProviderISPBs     = "CASHFLOW_PROVIDER_ISPBS"
 	envConnectedISPBs    = "CASHFLOW_CONNECTED_ISPBS"
+	envMarketplaceISPBs  = "CASHFLOW_MARKETPLACE_ISPBS"
+	envLiquidityMarkers  = "CASHFLOW_LIQUIDITY_MARKERS"
 
 	fakeLiquidityTicker = "FAKELIQ"
+	// No base row carries this text, so it only has to be set for the
+	// liquidity_markers_missing warning to stay off.
+	fakeLiquidityMarker = "FAKELIQMARK"
 	fakeReserveBRL      = "80000"
 	fakeReserveCents    = 8000000
 
@@ -104,6 +109,7 @@ const (
 	fakeProviderCompany = "12345678000190"
 	fakeProviderISPB    = "23456789"
 	fakeConnectedISPB   = "34567890"
+	fakeMarketplaceISPB = "45678901"
 
 	fakeBankName = "Fake Bank"
 	fakeCardName = "Fake Card"
@@ -231,7 +237,9 @@ func buildConfig() config.Config {
 			ProviderCompanyIDs: []string{fakeProviderCompany},
 			ProviderISPBs:      []string{fakeProviderISPB},
 			ConnectedISPBs:     []string{fakeConnectedISPB},
+			MarketplaceISPBs:   []string{fakeMarketplaceISPB},
 			LiquidityTickers:   []string{fakeLiquidityTicker},
+			LiquidityMarkers:   []string{fakeLiquidityMarker},
 			ReserveCents:       &reserve,
 		},
 	}
@@ -276,8 +284,10 @@ func envFor(path string, cfg config.Config) []EnvVar {
 		{Name: envProviderCompanies, Value: fakeProviderCompany},
 		{Name: envProviderISPBs, Value: fakeProviderISPB},
 		{Name: envConnectedISPBs, Value: fakeConnectedISPB},
+		{Name: envMarketplaceISPBs, Value: fakeMarketplaceISPB},
 		{Name: envItemIDs, Value: strings.Join(cfg.PluggyItemIDs, ",")},
 		{Name: envLiquidityTickers, Value: strings.Join(cfg.Cashflow.LiquidityTickers, ",")},
+		{Name: envLiquidityMarkers, Value: fakeLiquidityMarker},
 		{Name: envReserve, Value: fakeReserveBRL},
 	}
 }
