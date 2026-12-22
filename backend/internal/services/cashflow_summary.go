@@ -36,7 +36,13 @@ func (s *Service) CashflowSummary(ctx context.Context) (models.CashflowSummary, 
 	if err := cashflowSummaryGate(rows, raw); err != nil {
 		return models.CashflowSummary{}, err
 	}
-	return assembleCashflowSummary(d, rows), nil
+	status, err := s.cashflowStatus(ctx)
+	if err != nil {
+		return models.CashflowSummary{}, err
+	}
+	summary := assembleCashflowSummary(d, rows)
+	summary.Status = status
+	return summary, nil
 }
 
 func cashflowSummaryGate(rows []cashflowClassified, raw map[cashflowAccountMonth]cashflowSum) error {
