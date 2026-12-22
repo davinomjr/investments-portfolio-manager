@@ -2,7 +2,7 @@
 
 import { useId, useRef } from "react";
 import { formatMonthLong } from "@/lib/cashflow-format";
-import { CARD_SOLID_BG_CLASS, MUTED_TEXT_CLASS } from "@/lib/cashflow-style";
+import { CARD_SOLID_BG_CLASS, CELL_BORDER_CLASS, MUTED_TEXT_CLASS, STICKY_EDGE_CLASS } from "@/lib/cashflow-style";
 import { detailRows, monthColumns, tableRows, type DetailRow, type MonthColumn, type TableRow } from "@/lib/cashflow-twelve-months";
 import type { MonthSummary } from "@/lib/cashflow-types";
 import { usePinnedDetail } from "@/lib/use-pinned-detail";
@@ -15,9 +15,6 @@ const CLOSE_TEXT = "Close";
 const SO_FAR_TEXT = "so far";
 const LINE_HEADER_TEXT = "Line";
 const INDENT_CLASS = "pl-6";
-// The sticky label column sits over the cells when the table scrolls sideways.
-const STICKY_EDGE_CLASS = "sticky left-0 z-10 shadow-[4px_0_6px_-4px_rgba(0,0,0,0.5)]";
-const CELL_BORDER_CLASS = "border-t border-white/10";
 
 type CashflowTwelveMonthsProps = {
   months: MonthSummary[];

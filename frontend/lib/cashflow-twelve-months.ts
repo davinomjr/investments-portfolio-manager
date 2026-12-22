@@ -76,7 +76,7 @@ export type DetailRow = {
 };
 
 // "2026-11" → "Nov 26".
-function shortLabel(month: string): string {
+export function shortLabel(month: string): string {
   return `${formatMonthShort(month)} ${month.slice(SHORT_YEAR_START, SHORT_YEAR_END)}`;
 }
 

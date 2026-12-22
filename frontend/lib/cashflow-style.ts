@@ -5,6 +5,11 @@ export const MUTED_TEXT_CLASS = "text-white/55";
 export const CARD_SOLID_BG_CLASS = "bg-[#353745]";
 
 export const FAINT_TEXT_CLASS = "text-white/45";
+
+// The sticky label column sits over the cells when the table scrolls sideways.
+export const STICKY_EDGE_CLASS = "sticky left-0 z-10 shadow-[4px_0_6px_-4px_rgba(0,0,0,0.5)]";
+export const CELL_BORDER_CLASS = "border-t border-white/10";
+
 export const GOOD_TEXT_CLASS = "text-emerald-300";
 export const BAD_TEXT_CLASS = "text-rose-300";
 export const GOOD_BAR_CLASS = "bg-emerald-300/60";
