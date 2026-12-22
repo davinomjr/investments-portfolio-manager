@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { asOfText, donut, historyBars, historyLines, liquidityState, message, rows } from "./cashflow-liquidity";
+import { asOfText, donut, donutSummary, historyBars, historyLines, liquidityState, message, rows } from "./cashflow-liquidity";
 import { NO_VALUE } from "./cashflow-format";
 import type { Liquidity } from "./cashflow-types";
 
@@ -44,7 +44,7 @@ describe("rows", () => {
       { key: "emergency", label: "Emergency Reserve", value: "R$ 10.000", note: "target R$ 10.000" },
       { key: "available", label: "Available", value: "R$ 1.800", note: null },
       { key: "missing", label: "Missing", value: "R$ 0", note: null },
-      { key: "now", label: "Liquidity Now", value: "R$ 11.800", note: "As of Dec 22" },
+      { key: "now", label: "Liquidity Now", value: "R$ 11.800", note: "As of Dec 22, 2026" },
     ]);
   });
 
@@ -87,9 +87,23 @@ describe("donut", () => {
     expect(result.centre).toBe("0%");
   });
 
-  it("clamps negative and null values to zero", () => {
-    const result = donut(liquidity({ emergency_reserve_cents: -5, available_cents: 100, missing_cents: null }));
+  it("clamps negative values to zero", () => {
+    const result = donut(liquidity({ emergency_reserve_cents: -5, available_cents: 100, missing_cents: 0 }));
     expect(result.segments.map((segment) => segment.fraction)).toEqual([0, 1, 0]);
+  });
+
+  it("shows the dash and no segments when the reserve is set but there is no snapshot", () => {
+    const result = donut(liquidity({ emergency_reserve_cents: null, available_cents: null, missing_cents: null }));
+    expect(result).toEqual({ segments: [], centre: NO_VALUE });
+  });
+
+  it("rounds the centre down while anything is missing", () => {
+    expect(donut(liquidity({ emergency_reserve_cents: 996_000, available_cents: 0, missing_cents: 4_000 })).centre).toBe("99%");
+    expect(donut(liquidity({ emergency_reserve_cents: 1_000_000, available_cents: 0, missing_cents: 0 })).centre).toBe("100%");
+  });
+
+  it("keeps the centre below 100 while anything is missing, even when held reaches the reserve", () => {
+    expect(donut(liquidity({ emergency_reserve_cents: 2_000_000, available_cents: 0, missing_cents: 1 })).centre).toBe("99%");
   });
 
   it("shows the dash and no segments without a reserve", () => {
@@ -203,9 +217,20 @@ describe("historyLines", () => {
   });
 });
 
+describe("donutSummary", () => {
+  it("states the held share for screen readers", () => {
+    expect(donutSummary(BELOW)).toBe("Emergency reserve 82% funded");
+  });
+
+  it("is null without a reserve", () => {
+    expect(donutSummary(liquidity({ reserve_setting_cents: null, emergency_reserve_cents: null }))).toBeNull();
+  });
+});
+
 describe("asOfText", () => {
   it.each([
-    ["2026-12-22", "As of Dec 22"],
+    ["2026-12-22", "As of Dec 22, 2026"],
+    ["2027-01-03", "As of Jan 3, 2027"],
     [null, null],
     ["not a date", null],
   ])("formats %s", (input, expected) => {

@@ -36,8 +36,12 @@ const BALANCE_NOT_AVAILABLE_TEXT = "Liquidity balance not available";
 const NO_DATA_TEXT = "no data";
 const RESERVE_COMPLETE_TEXT = "Reserve complete";
 const BELOW_RESERVE_PREFIX = "Below the reserve by";
+const BELOW_RESERVE_SUFFIX = ", below the reserve";
+const COVERS_PREFIX = "covers";
 const TARGET_PREFIX = "target";
 const AS_OF_PREFIX = "As of";
+const DONUT_SUMMARY_PREFIX = "Emergency reserve";
+const DONUT_SUMMARY_SUFFIX = "funded";
 const MONTHS_SUFFIX = "months";
 const SEPARATOR = " · ";
 const PERCENT = 100;
@@ -88,7 +92,7 @@ export function liquidityState(liquidity: Liquidity): LiquidityState {
 // The reserve rows show the dash without a reserve, because their values
 // cannot be read against a target that is not set.
 export function rows(liquidity: Liquidity): LiquidityRow[] {
-  const hasReserve = liquidity.reserve_setting_cents !== null;
+  const hasReserve = liquidityState(liquidity) === LIQUIDITY_STATE.READY;
   return [
     {
       key: ROW_KEY.EMERGENCY,
@@ -119,15 +123,17 @@ export function rows(liquidity: Liquidity): LiquidityRow[] {
 
 // Segments are the held, available and missing amounts as fractions of their
 // sum. The centre is held / reserve, so it reads as the share of the target.
+// With no snapshot yet the held amount is unknown, so there is no ring to draw.
 export function donut(liquidity: Liquidity): Donut {
   const reserve = liquidity.reserve_setting_cents;
-  if (reserve === null || reserve <= 0) {
+  const heldCents = liquidity.emergency_reserve_cents;
+  if (reserve === null || reserve <= 0 || heldCents === null) {
     return { segments: [], centre: NO_VALUE };
   }
-  const held = nonNegative(liquidity.emergency_reserve_cents);
+  const held = nonNegative(heldCents);
   const available = nonNegative(liquidity.available_cents);
   const missing = nonNegative(liquidity.missing_cents);
-  const centre = `${Math.min(PERCENT, Math.round((held / reserve) * PERCENT))}%`;
+  const centre = `${fundedPercent(held, reserve, missing > 0)}%`;
 
   const sum = held + available + missing;
   if (sum === 0) return { segments: [], centre };
@@ -141,16 +147,32 @@ export function donut(liquidity: Liquidity): Donut {
   };
 }
 
+// The percentage is only 100 when nothing is missing, so a shortfall never
+// reads as fully funded.
+function fundedPercent(held: number, reserve: number, anyMissing: boolean): number {
+  const ratio = (held / reserve) * PERCENT;
+  if (anyMissing) return Math.min(PERCENT - 1, Math.floor(ratio));
+  return Math.min(PERCENT, Math.round(ratio));
+}
+
+// "Emergency reserve 82% funded", or null when there is no percentage to read.
+export function donutSummary(liquidity: Liquidity): string | null {
+  const { centre } = donut(liquidity);
+  if (centre === NO_VALUE) return null;
+  return `${DONUT_SUMMARY_PREFIX} ${centre} ${DONUT_SUMMARY_SUFFIX}`;
+}
+
 export function message(liquidity: Liquidity): LiquidityMessage {
-  if (!liquidity.configured) return { tone: MESSAGE_TONE.MUTED, text: LIQUIDITY_NOT_CONFIGURED_TEXT };
-  if (liquidity.reserve_setting_cents === null) return { tone: MESSAGE_TONE.MUTED, text: RESERVE_NOT_CONFIGURED_TEXT };
+  const state = liquidityState(liquidity);
+  if (state === LIQUIDITY_STATE.NOT_CONFIGURED) return { tone: MESSAGE_TONE.MUTED, text: LIQUIDITY_NOT_CONFIGURED_TEXT };
+  if (state === LIQUIDITY_STATE.NO_RESERVE) return { tone: MESSAGE_TONE.MUTED, text: RESERVE_NOT_CONFIGURED_TEXT };
   if (liquidity.missing_cents === null) return { tone: MESSAGE_TONE.MUTED, text: BALANCE_NOT_AVAILABLE_TEXT };
 
   const isBelow = liquidity.missing_cents > 0;
   const head = isBelow ? `${BELOW_RESERVE_PREFIX} ${formatBrl(liquidity.missing_cents)}` : RESERVE_COMPLETE_TEXT;
   const parts = [head];
   if (liquidity.coverage_months !== null) {
-    parts.push(`covers ${formatDecimal(liquidity.coverage_months)} ${MONTHS_SUFFIX}`);
+    parts.push(`${COVERS_PREFIX} ${formatDecimal(liquidity.coverage_months)} ${MONTHS_SUFFIX}`);
   }
   return { tone: isBelow ? MESSAGE_TONE.BAD : MESSAGE_TONE.GOOD, text: parts.join(SEPARATOR) };
 }
@@ -181,19 +203,19 @@ export function historyLines(history: Liquidity["history"], reserve: number | nu
   return history.map((point) => {
     const label = formatMonthShort(point.month);
     if (point.balance_cents === null) return `${label}: ${NO_DATA_TEXT}`;
-    const below = reserve !== null && point.balance_cents < reserve ? ", below the reserve" : "";
+    const below = reserve !== null && point.balance_cents < reserve ? BELOW_RESERVE_SUFFIX : "";
     return `${label}: ${formatBrl(point.balance_cents)}${below}`;
   });
 }
 
-// "2026-12-22" → "As of Dec 22".
+// "2026-12-22" → "As of Dec 22, 2026".
 export function asOfText(date: string | null): string | null {
   if (date === null) return null;
   const match = AS_OF_PATTERN.exec(date);
   if (match === null) return null;
   const month = formatMonthShort(`${match[1]}-${match[2]}`);
   if (month === NO_VALUE) return null;
-  return `${AS_OF_PREFIX} ${month} ${Number(match[3])}`;
+  return `${AS_OF_PREFIX} ${month} ${Number(match[3])}, ${match[1]}`;
 }
 
 function nonNegative(value: number | null): number {

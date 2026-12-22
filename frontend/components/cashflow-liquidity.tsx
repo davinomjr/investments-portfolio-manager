@@ -3,6 +3,7 @@ import {
   LIQUIDITY_STATE,
   MESSAGE_TONE,
   donut,
+  donutSummary,
   historyBars,
   historyLines,
   liquidityState,
@@ -12,7 +13,17 @@ import {
   type DonutKey,
   type MessageTone,
 } from "@/lib/cashflow-liquidity";
-import { BAD_BAR_CLASS, BAD_TEXT_CLASS, CARD_SOLID_BG_CLASS, GOOD_BAR_CLASS, GOOD_TEXT_CLASS, MUTED_TEXT_CLASS } from "@/lib/cashflow-style";
+import {
+  BAD_BAR_CLASS,
+  BAD_STROKE_CLASS,
+  BAD_TEXT_CLASS,
+  GOOD_BAR_CLASS,
+  GOOD_STROKE_CLASS,
+  GOOD_TEXT_CLASS,
+  MUTED_TEXT_CLASS,
+  NEUTRAL_STROKE_CLASS,
+  TRACK_STROKE_CLASS,
+} from "@/lib/cashflow-style";
 import type { Liquidity } from "@/lib/cashflow-types";
 
 const RESERVE_LABEL = "Reserve";
@@ -28,9 +39,9 @@ const TONE_TEXT_CLASS: Record<MessageTone, string> = {
 };
 
 const RING_STROKE_CLASS: Record<DonutKey, string> = {
-  [DONUT_KEY.HELD]: "stroke-emerald-300",
-  [DONUT_KEY.AVAILABLE]: "stroke-white/50",
-  [DONUT_KEY.MISSING]: "stroke-rose-300",
+  [DONUT_KEY.HELD]: GOOD_STROKE_CLASS,
+  [DONUT_KEY.AVAILABLE]: NEUTRAL_STROKE_CLASS,
+  [DONUT_KEY.MISSING]: BAD_STROKE_CLASS,
 };
 
 export function CashflowLiquidity({ liquidity }: { liquidity: Liquidity }) {
@@ -44,6 +55,7 @@ export function CashflowLiquidity({ liquidity }: { liquidity: Liquidity }) {
   const summary = message(liquidity);
   const chart = historyBars(liquidity.history, reserve);
   const chartLines = historyLines(liquidity.history, reserve);
+  const donutLine = donutSummary(liquidity);
 
   let offset = 0;
   return (
@@ -51,7 +63,7 @@ export function CashflowLiquidity({ liquidity }: { liquidity: Liquidity }) {
       <div className="flex min-w-0 flex-col gap-6 sm:flex-row sm:items-center sm:gap-8">
         <div className="relative h-36 w-36 shrink-0 self-center" aria-hidden="true">
           <svg viewBox="0 0 100 100" className="h-full w-full -rotate-90" focusable="false">
-            <circle cx="50" cy="50" r={RING_RADIUS} fill="none" strokeWidth={RING_STROKE} className="stroke-white/10" />
+            <circle cx="50" cy="50" r={RING_RADIUS} fill="none" strokeWidth={RING_STROKE} className={TRACK_STROKE_CLASS} />
             {ring.segments
               .filter((segment) => segment.fraction > 0)
               .map((segment) => {
@@ -92,8 +104,16 @@ export function CashflowLiquidity({ liquidity }: { liquidity: Liquidity }) {
       <p className={`break-words text-sm ${TONE_TEXT_CLASS[summary.tone]}`}>{summary.text}</p>
 
       <div className="flex min-w-0 flex-col gap-3">
-        <h3 className={`text-sm ${MUTED_TEXT_CLASS}`}>{HISTORY_TITLE}</h3>
-        <div className="min-w-0 overflow-x-auto pt-6" aria-hidden="true">
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-1">
+          <h3 className={`text-sm ${MUTED_TEXT_CLASS}`}>{HISTORY_TITLE}</h3>
+          {chart.reserveLine !== null ? (
+            <span className={`flex items-center gap-2 text-xs ${MUTED_TEXT_CLASS}`}>
+              <span aria-hidden="true" className="w-5 border-t border-dashed border-white/70" />
+              {RESERVE_LABEL}
+            </span>
+          ) : null}
+        </div>
+        <div className="min-w-0 overflow-x-auto" aria-hidden="true">
           <div className="flex min-w-0 flex-col gap-2">
             <div className="relative flex h-40 gap-1 border-b border-white/15">
               {chart.bars.map((bar, index) => (
@@ -112,9 +132,7 @@ export function CashflowLiquidity({ liquidity }: { liquidity: Liquidity }) {
                 <div
                   className="pointer-events-none absolute inset-x-0 border-t border-dashed border-white/70"
                   style={{ bottom: `${chart.reserveLine * 100}%` }}
-                >
-                  <span className={`absolute -top-3 left-0 rounded px-1 text-[10px] text-white/70 ${CARD_SOLID_BG_CLASS}`}>{RESERVE_LABEL}</span>
-                </div>
+                />
               ) : null}
             </div>
             <div className="flex gap-1">
@@ -128,6 +146,7 @@ export function CashflowLiquidity({ liquidity }: { liquidity: Liquidity }) {
           </div>
         </div>
         <ul className="sr-only">
+          {donutLine !== null ? <li>{donutLine}</li> : null}
           {chartLines.map((line) => (
             <li key={line}>{line}</li>
           ))}
