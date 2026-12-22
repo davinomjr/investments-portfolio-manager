@@ -15,6 +15,7 @@ import { CashflowTwelveMonths } from "@/components/cashflow-twelve-months";
 import { CashflowCategories } from "@/components/cashflow-categories";
 import { CashflowCommitted } from "@/components/cashflow-committed";
 import { CashflowBills } from "@/components/cashflow-bills";
+import { CashflowMoves } from "@/components/cashflow-moves";
 
 const STATUS_UNAUTHORIZED = 401;
 
@@ -69,6 +70,9 @@ export default async function CashflowPage() {
       </CashflowSection>
       <CashflowSection number={8} title="Card Bills">
         <CashflowBills bills={summary.bills} currentYear={Number(summary.this_month.month.slice(0, 4))} />
+      </CashflowSection>
+      <CashflowSection number={9} title="Moves">
+        <CashflowMoves moves={summary.moves} />
       </CashflowSection>
     </main>
   );
