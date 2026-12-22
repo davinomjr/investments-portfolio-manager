@@ -82,9 +82,11 @@ const (
 // cashflowRow is one stored transaction. Date is the BRT calendar day.
 type cashflowRow struct {
 	ID, AccountID, Date, Description, Type, Status, PluggyCategoryID, SourceClass string
-	Amount                                                                        float64
-	AmountAccountCurrency                                                         *float64
-	OwnTransfer                                                                   bool
+	// Empty when the row belongs to no bill.
+	BillID                string
+	Amount                float64
+	AmountAccountCurrency *float64
+	OwnTransfer           bool
 	// Nil when Pluggy sends no installment plan for the row.
 	InstallmentNumber, TotalInstallments *int
 }
