@@ -4,7 +4,7 @@ import "time"
 
 const (
 	cashflowSoFarMonths = 3
-	// A headline change inside this percent of |usual| is neutral, so small drift does not colour a card.
+	// A headline change inside this percent of |usual| is neutral, so small drift does not colour a card. It is a fixed product default (no settings screen), not derived from data.
 	cashflowCardNeutralPct = 3
 )
 

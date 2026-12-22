@@ -58,7 +58,7 @@ func (s *Service) cashflowStatus(ctx context.Context) (models.CashflowStatus, er
 	if hasCompleted {
 		stamp := cashflowStamp(completedAt)
 		out.LastCompletedAt = &stamp
-		date := completedAt.In(snapshotLocation).Format("2006-01-02")
+		date := completedAt.In(snapshotLocation).Format(cashflowDayLayout)
 		completedDate = &date
 	}
 
@@ -144,5 +144,5 @@ func (s *Service) cashflowUnhealthyItems(ctx context.Context) ([]models.Cashflow
 	if earliest.IsZero() {
 		return out, "", nil
 	}
-	return out, earliest.In(snapshotLocation).Format("2006-01-02"), nil
+	return out, earliest.In(snapshotLocation).Format(cashflowDayLayout), nil
 }
