@@ -1,6 +1,9 @@
 export const dynamic = "force-dynamic";
 
-import { fetchCashflowSummary } from "@/lib/api";
+import { redirect } from "next/navigation";
+import { CASHFLOW_LOAD_FAILED_MESSAGE, CASHFLOW_NOT_SIGNED_IN_MESSAGE, CashflowFetchError, fetchCashflowSummary } from "@/lib/api";
+
+const STATUS_UNAUTHORIZED = 401;
 
 export default async function CashflowPage() {
   let loadError: string | null = null;
@@ -8,7 +11,10 @@ export default async function CashflowPage() {
   try {
     await fetchCashflowSummary();
   } catch (error) {
-    loadError = error instanceof Error ? error.message : "Could not load cash flow.";
+    if (error instanceof CashflowFetchError && error.status === STATUS_UNAUTHORIZED) {
+      redirect("/login");
+    }
+    loadError = error instanceof Error ? error.message : CASHFLOW_LOAD_FAILED_MESSAGE;
   }
 
   if (loadError) {
