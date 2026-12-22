@@ -39,10 +39,7 @@ func ValidCashflowBucket(bucket string) bool {
 // cashflowTransactionRows filters, orders and pages the classified rows. Filtering happens
 // before paging, so total counts every match and not only the returned page.
 func cashflowTransactionRows(d cashflowData, rows []cashflowClassified, f CashflowTransactionFilter) (items []models.CashflowTransaction, total int) {
-	names := make(map[string]cashflowAccount, len(d.Accounts))
-	for _, a := range d.Accounts {
-		names[a.ID] = a
-	}
+	names := cashflowAccountNames(d)
 
 	matched := make([]cashflowClassified, 0, len(rows))
 	for _, r := range rows {
@@ -57,14 +54,7 @@ func cashflowTransactionRows(d cashflowData, rows []cashflowClassified, f Cashfl
 		}
 		matched = append(matched, r)
 	}
-	sort.SliceStable(matched, func(i, j int) bool {
-		a, b := matched[i].Input.Row, matched[j].Input.Row
-		if a.Date != b.Date {
-			return a.Date > b.Date
-		}
-		// The id breaks date ties so a row never repeats or disappears across pages.
-		return a.ID < b.ID
-	})
+	sort.SliceStable(matched, func(i, j int) bool { return cashflowNewestFirst(matched[i], matched[j]) })
 
 	page, size := cashflowTxPaging(f)
 	items = make([]models.CashflowTransaction, 0, size)
@@ -77,6 +67,25 @@ func cashflowTransactionRows(d cashflowData, rows []cashflowClassified, f Cashfl
 		items = append(items, cashflowTransactionView(matched[i], names[matched[i].Input.Row.AccountID]))
 	}
 	return items, len(matched)
+}
+
+// cashflowAccountNames indexes the loaded accounts by id.
+func cashflowAccountNames(d cashflowData) map[string]cashflowAccount {
+	names := make(map[string]cashflowAccount, len(d.Accounts))
+	for _, a := range d.Accounts {
+		names[a.ID] = a
+	}
+	return names
+}
+
+// cashflowNewestFirst orders by date descending, then id. The id breaks date ties so a row
+// never repeats or disappears across pages.
+func cashflowNewestFirst(a, b cashflowClassified) bool {
+	ra, rb := a.Input.Row, b.Input.Row
+	if ra.Date != rb.Date {
+		return ra.Date > rb.Date
+	}
+	return ra.ID < rb.ID
 }
 
 func cashflowTransactionView(r cashflowClassified, acc cashflowAccount) models.CashflowTransaction {
@@ -110,7 +119,12 @@ func cashflowTransactionView(r cashflowClassified, acc cashflowAccount) models.C
 
 // cashflowTxPaging applies the defaults and the cap. A page below one reads as the first page.
 func cashflowTxPaging(f CashflowTransactionFilter) (page, size int) {
-	page, size = f.Page, f.PageSize
+	return cashflowPageBounds(f.Page, f.PageSize)
+}
+
+// cashflowPageBounds is the paging rule both row endpoints share: the defaults, the cap and
+// a page below one reads as the first page.
+func cashflowPageBounds(page, size int) (int, int) {
 	if page < cashflowTxDefaultPage {
 		page = cashflowTxDefaultPage
 	}
