@@ -4,17 +4,17 @@ import { useId, useRef } from "react";
 import { formatMonthLong } from "@/lib/cashflow-format";
 import { CARD_SOLID_BG_CLASS, CELL_BORDER_CLASS, MUTED_TEXT_CLASS, STICKY_EDGE_CLASS } from "@/lib/cashflow-style";
 import { detailRows, monthColumns, tableRows, type DetailRow, type MonthColumn, type TableRow } from "@/lib/cashflow-twelve-months";
+import { CLOSE_TEXT, DETAIL_INDENT_CLASS, SO_FAR_TEXT } from "@/lib/cashflow-chart";
 import type { MonthSummary } from "@/lib/cashflow-types";
 import { usePinnedDetail } from "@/lib/use-pinned-detail";
 import { CashflowSection, sectionTitleId } from "@/components/cashflow-section";
+import { CashflowTwelveMonthsChart } from "@/components/cashflow-twelve-months-chart";
 
 const SECTION_NUMBER = 4;
 const SECTION_TITLE = "12 Months";
 const NO_MONTHS_TEXT = "No months yet.";
-const CLOSE_TEXT = "Close";
-const SO_FAR_TEXT = "so far";
 const LINE_HEADER_TEXT = "Line";
-const INDENT_CLASS = "pl-6";
+const INDENT_CLASS = DETAIL_INDENT_CLASS;
 
 type CashflowTwelveMonthsProps = {
   months: MonthSummary[];
@@ -70,6 +70,8 @@ export function CashflowTwelveMonths({ months }: CashflowTwelveMonthsProps) {
 
   return (
     <CashflowSection number={SECTION_NUMBER} title={SECTION_TITLE} containerRef={containerRef}>
+      <CashflowTwelveMonthsChart months={months} />
+
       <div className="min-w-0 overflow-x-auto">
         <table aria-labelledby={sectionTitleId(SECTION_NUMBER)} className="min-w-[48rem] border-separate border-spacing-0 text-sm tabular-nums">
           <thead>
