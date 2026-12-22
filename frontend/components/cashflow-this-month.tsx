@@ -1,4 +1,5 @@
 import { sectionTitleId } from "@/components/cashflow-section";
+import { MUTED_TEXT_CLASS } from "@/lib/cashflow-style";
 import { categoryRowsOf, cardsOf, monthsUsedNote, thisMonthHeading } from "@/lib/cashflow-this-month";
 import type { ThisMonth } from "@/lib/cashflow-types";
 
@@ -14,26 +15,26 @@ export function CashflowThisMonth({ thisMonth }: { thisMonth: ThisMonth }) {
     <div className="flex min-w-0 flex-col gap-5">
       <div className="min-w-0">
         <h3 className="break-words text-lg font-semibold">{thisMonthHeading(thisMonth.month, thisMonth.day)}</h3>
-        {note !== null ? <p className="mt-1 break-words text-sm text-white/55">{note}</p> : null}
+        {note !== null ? <p className={`mt-1 break-words text-sm ${MUTED_TEXT_CLASS}`}>{note}</p> : null}
       </div>
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         {cards.map((card) => (
           <div key={card.title} className="flex min-w-0 flex-col gap-2 rounded-2xl border border-white/10 bg-white/5 p-4">
-            <p className="break-words text-xs uppercase tracking-[0.2em] text-white/55">{card.title}</p>
+            <p className={`break-words text-xs uppercase tracking-[0.2em] ${MUTED_TEXT_CLASS}`}>{card.title}</p>
             <p className="break-words text-xl font-semibold leading-tight sm:text-2xl">{card.value}</p>
-            <p className="break-words text-xs text-white/55">{card.usually}</p>
+            <p className={`break-words text-xs ${MUTED_TEXT_CLASS}`}>{card.usually}</p>
             <p className={`break-words text-sm font-semibold ${card.tone}`}>{card.delta}</p>
           </div>
         ))}
       </div>
 
       {categories.length === 0 ? (
-        <p className="break-words text-sm text-white/55">{NO_SPENDING_TEXT}</p>
+        <p className={`break-words text-sm ${MUTED_TEXT_CLASS}`}>{NO_SPENDING_TEXT}</p>
       ) : (
         <div className="min-w-0 overflow-x-auto rounded-2xl border border-white/10">
           <table aria-labelledby={sectionTitleId(SECTION_NUMBER)} className="w-full text-left text-sm">
-            <thead className="text-xs uppercase tracking-[0.2em] text-white/55">
+            <thead className={`text-xs uppercase tracking-[0.2em] ${MUTED_TEXT_CLASS}`}>
               <tr>
                 <th scope="col" className="px-2 py-2 font-medium md:px-4 md:py-3">Category</th>
                 <th scope="col" className="px-2 py-2 text-right font-medium md:px-4 md:py-3">So Far</th>

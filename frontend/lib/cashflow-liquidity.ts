@@ -1,4 +1,4 @@
-import { NO_VALUE, formatBrl, formatDecimal, formatMonthShort } from "./cashflow-format";
+import { NO_VALUE, formatBrl, formatDecimal, formatMonDay, formatMonthShort, parseCalendarDate } from "./cashflow-format";
 import type { Liquidity } from "./cashflow-types";
 
 export const LIQUIDITY_STATE = {
@@ -45,7 +45,6 @@ const DONUT_SUMMARY_SUFFIX = "funded";
 const MONTHS_SUFFIX = "months";
 const SEPARATOR = " · ";
 const PERCENT = 100;
-const AS_OF_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 export type LiquidityRow = {
   key: RowKey;
@@ -210,12 +209,9 @@ export function historyLines(history: Liquidity["history"], reserve: number | nu
 
 // "2026-12-22" → "As of Dec 22, 2026".
 export function asOfText(date: string | null): string | null {
-  if (date === null) return null;
-  const match = AS_OF_PATTERN.exec(date);
-  if (match === null) return null;
-  const month = formatMonthShort(`${match[1]}-${match[2]}`);
-  if (month === NO_VALUE) return null;
-  return `${AS_OF_PREFIX} ${month} ${Number(match[3])}, ${match[1]}`;
+  const parsed = parseCalendarDate(date);
+  if (parsed === null) return null;
+  return `${AS_OF_PREFIX} ${formatMonDay(parsed, { alwaysYear: true })}`;
 }
 
 function nonNegative(value: number | null): number {

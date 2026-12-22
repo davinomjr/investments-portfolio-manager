@@ -22,9 +22,11 @@ import {
   viewportRect,
   type ChartColumn,
 } from "@/lib/cashflow-chart";
-import { CARD_SOLID_BG_CLASS, DETAIL_INDENT_CLASS, MUTED_TEXT_CLASS } from "@/lib/cashflow-style";
+import { CARD_SOLID_BG_CLASS, MUTED_TEXT_CLASS } from "@/lib/cashflow-style";
 import type { MonthSummary } from "@/lib/cashflow-types";
+import { useFocusReturn } from "@/lib/use-focus-return";
 import { usePinnedDetail } from "@/lib/use-pinned-detail";
+import { DetailLine } from "@/components/cashflow-detail-line";
 
 const CHART_LABEL_TEXT = "Income, spending and invested by month";
 const DIALOG_LABEL_SUFFIX = "details";
@@ -43,13 +45,8 @@ export function CashflowTwelveMonthsChart({ months, onPin, dismissSignal }: Mont
   const id = useId();
   const tooltipId = `${id}-tooltip`;
   const scrollRef = useRef<HTMLDivElement>(null);
-  const buttonRefs = useRef(new Map<string, HTMLButtonElement>());
   const lastTappedRef = useRef<string | null>(null);
-
-  const restoreFocus = (key: string | null) => {
-    if (key === null) return;
-    buttonRefs.current.get(key)?.focus({ preventScroll: true });
-  };
+  const { registerButton, restoreFocus, buttonFor } = useFocusReturn();
 
   // This instance keeps the default: a page scroll closes the floating tooltip,
   // which is fixed to the viewport and would otherwise drift from its month.
@@ -78,17 +75,9 @@ export function CashflowTwelveMonthsChart({ months, onPin, dismissSignal }: Mont
     restoreFocus(key);
   };
 
-  const registerButton = (key: string, element: HTMLButtonElement | null) => {
-    if (element === null) {
-      buttonRefs.current.delete(key);
-    } else {
-      buttonRefs.current.set(key, element);
-    }
-  };
-
   const columns = chartBars(months);
   const pinnedMonth = months.find((month) => month.month === pinned) ?? null;
-  const pinnedAnchor = pinned === null ? null : (buttonRefs.current.get(pinned) ?? null);
+  const pinnedAnchor = pinned === null ? null : buttonFor(pinned);
 
   return (
     <section ref={containerRef} aria-label={CHART_LABEL_TEXT} className="flex min-w-0 flex-col gap-3">
@@ -269,15 +258,7 @@ function MonthTooltip({
       </div>
       <ul className="mt-2 flex min-w-0 flex-col">
         {detailRows(month).map((line) => (
-          <li
-            key={line.key}
-            className={`flex min-w-0 items-baseline justify-between gap-4 border-t border-white/10 py-2 text-sm first:border-t-0 ${
-              line.depth === 1 ? DETAIL_INDENT_CLASS : ""
-            } ${line.muted ? MUTED_TEXT_CLASS : ""}`}
-          >
-            <span className="min-w-0 break-words">{line.label}</span>
-            <span className="whitespace-nowrap tabular-nums">{line.value}</span>
-          </li>
+          <DetailLine key={line.key} line={line} />
         ))}
       </ul>
     </div>

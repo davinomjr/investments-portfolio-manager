@@ -1,6 +1,6 @@
-import { deltaTone, formatBrl, formatDeltaText, shortLabel } from "./cashflow-format";
-import { BAD_TEXT_CLASS, GOOD_TEXT_CLASS, MUTED_TEXT_CLASS } from "./cashflow-style";
-import { DELTA_FLAG, type CategoriesReport, type Delta } from "./cashflow-types";
+import { deltaTone, flaggedTone, formatBrl, formatDeltaText, shortLabel } from "./cashflow-format";
+import { MUTED_TEXT_CLASS } from "./cashflow-style";
+import type { CategoriesReport, Delta } from "./cashflow-types";
 
 // The API sends months_used as the number of full months averaged, capped at 6.
 const FULL_AVERAGE_MONTHS = 6;
@@ -36,14 +36,7 @@ export function categoryColumns(report: CategoriesReport): CategoryColumn[] {
 // Only a flagged amount is coloured. A new month has no comparison, so it stays muted.
 function amountTone(delta: Delta): string {
   if (delta.is_new) return MUTED_TEXT_CLASS;
-  switch (delta.flag) {
-    case DELTA_FLAG.GOOD:
-      return GOOD_TEXT_CLASS;
-    case DELTA_FLAG.BAD:
-      return BAD_TEXT_CLASS;
-    default:
-      return "";
-  }
+  return flaggedTone(delta) ?? "";
 }
 
 export function categoryRows(report: CategoriesReport): CategoryTableRow[] {

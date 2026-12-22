@@ -1,3 +1,16 @@
+import { formatMonDay, parseCalendarDate } from "./cashflow-format";
+import {
+  BAD_BODY_CLASS,
+  BAD_CARD_CLASS,
+  BAD_DOT_CLASS,
+  BAD_HEADING_CLASS,
+  BAD_TEXT_CLASS,
+  GOOD_BODY_CLASS,
+  GOOD_CARD_CLASS,
+  GOOD_DOT_CLASS,
+  GOOD_HEADING_CLASS,
+  GOOD_TEXT_CLASS,
+} from "./cashflow-style";
 import { TERMINAL_STATUS, type CashflowStatus, type CashflowWarning, type WarningCode } from "./cashflow-types";
 
 export const STATUS_TONE = {
@@ -9,18 +22,18 @@ export type StatusTone = (typeof STATUS_TONE)[keyof typeof STATUS_TONE];
 // The one place the status colours are declared; header and banner read from it.
 export const STATUS_TONE_STYLE: Record<StatusTone, { dot: string; text: string; card: string; heading: string; body: string }> = {
   [STATUS_TONE.OK]: {
-    dot: "bg-emerald-300",
-    text: "text-emerald-300",
-    card: "border-emerald-300/30 bg-emerald-500/10",
-    heading: "text-emerald-100",
-    body: "text-emerald-50/85",
+    dot: GOOD_DOT_CLASS,
+    text: GOOD_TEXT_CLASS,
+    card: GOOD_CARD_CLASS,
+    heading: GOOD_HEADING_CLASS,
+    body: GOOD_BODY_CLASS,
   },
   [STATUS_TONE.FAILED]: {
-    dot: "bg-rose-300",
-    text: "text-rose-300",
-    card: "border-rose-300/40 bg-rose-500/10",
-    heading: "text-rose-100",
-    body: "text-rose-50/85",
+    dot: BAD_DOT_CLASS,
+    text: BAD_TEXT_CLASS,
+    card: BAD_CARD_CLASS,
+    heading: BAD_HEADING_CLASS,
+    body: BAD_BODY_CLASS,
   },
 };
 
@@ -45,33 +58,9 @@ const DATA_STOPS_PREFIX = "Data stops at ";
 
 const INVESTED_UNRELIABLE_TEXT = "Invested figures may be unreliable.";
 
-const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
-const MONTHS_PER_YEAR = MONTH_NAMES.length;
-// A bare YYYY-MM-DD, as the backend sends data_stops_at.
-const CALENDAR_DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
-
 const MS_PER_MINUTE = 60_000;
 const MS_PER_HOUR = 60 * MS_PER_MINUTE;
 const MS_PER_DAY = 24 * MS_PER_HOUR;
-
-type CalendarDate = { year: number; monthIndex: number; day: number };
-
-function parseCalendarDate(value: string | null): CalendarDate | null {
-  if (value === null) return null;
-  const match = CALENDAR_DATE_PATTERN.exec(value);
-  if (match === null) return null;
-  const monthIndex = Number(match[2]) - 1;
-  if (monthIndex < 0 || monthIndex >= MONTHS_PER_YEAR) return null;
-  return { year: Number(match[1]), monthIndex, day: Number(match[3]) };
-}
-
-function formatMonDay(date: CalendarDate): string {
-  return `${MONTH_NAMES[date.monthIndex]} ${date.day}`;
-}
-
-function formatMonDayYear(date: CalendarDate): string {
-  return `${formatMonDay(date)}, ${date.year}`;
-}
 
 function relativeSince(elapsedMs: number): string {
   if (elapsedMs < MS_PER_MINUTE) return "just now";
@@ -115,7 +104,7 @@ export function banner(status: CashflowStatus): Banner | null {
   if (!status.failed && !status.stale && !hasUnhealthy) return null;
 
   const stopsAt = parseCalendarDate(status.data_stops_at);
-  const stopLine = stopsAt === null ? [] : [`${DATA_STOPS_PREFIX}${formatMonDayYear(stopsAt)}`];
+  const stopLine = stopsAt === null ? [] : [`${DATA_STOPS_PREFIX}${formatMonDay(stopsAt, { alwaysYear: true })}`];
 
   if (!status.failed && !status.stale) {
     return { title: BANNER_TITLE.CONNECTION, lines: [`${NOT_UPDATING_PREFIX}${names.join(", ")}`, ...stopLine] };
