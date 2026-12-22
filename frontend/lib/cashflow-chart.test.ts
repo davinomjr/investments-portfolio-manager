@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chartAccessibleName, chartBars, CHART_SERIES, legendItems, placeTooltip, type TooltipPlacement } from "./cashflow-chart";
+import { chartAccessibleName, chartBars, CHART_SERIES, legendItems, placeTooltip, type TooltipPlacement, viewportSize } from "./cashflow-chart";
 import type { MonthSummary } from "./cashflow-types";
 
 const MARGIN = 8;
@@ -188,6 +188,25 @@ describe("placeTooltip", () => {
   it("leaves the width uncapped when the tooltip fits horizontally", () => {
     const result = placeTooltip({ anchor: anchorAt(120, 200), tooltip: TOOLTIP, viewport: { width: 382, height: 580 }, margin: MARGIN });
     expect(result.maxWidth).toBeNull();
+  });
+
+  it("re-placing with the height measured under the width cap keeps the tooltip inside", () => {
+    const viewport = { width: 240, height: 400 };
+    const first = placeTooltip({ anchor: anchorAt(120, 200), tooltip: TOOLTIP, viewport, margin: MARGIN });
+    expect(first.maxWidth).toBe(224);
+    // Under the 224px cap the text wraps, so the box is taller than it was uncapped.
+    const second = placeTooltip({ anchor: anchorAt(120, 200), tooltip: { width: 260, height: 420 }, viewport, margin: MARGIN });
+    expect(second.maxHeight).toBe(384);
+    expect(second.top).toBe(MARGIN);
+    fits(second, viewport, { width: 260, height: 420 });
+  });
+
+  it("uses the visual viewport size when the browser reports one", () => {
+    expect(viewportSize({ innerWidth: 980, innerHeight: 1200, visualViewport: { width: 382, height: 580 } })).toEqual({ width: 382, height: 580 });
+  });
+
+  it("falls back to the window inner size without a visual viewport", () => {
+    expect(viewportSize({ innerWidth: 382, innerHeight: 580, visualViewport: null })).toEqual({ width: 382, height: 580 });
   });
 
   it("clears the max height when a resize makes the tooltip fit again", () => {

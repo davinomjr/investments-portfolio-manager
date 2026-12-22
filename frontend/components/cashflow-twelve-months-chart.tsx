@@ -19,6 +19,7 @@ import {
   chartBars,
   legendItems,
   placeTooltip,
+  viewportSize,
   type ChartColumn,
 } from "@/lib/cashflow-chart";
 import { CARD_SOLID_BG_CLASS, DETAIL_INDENT_CLASS, MUTED_TEXT_CLASS } from "@/lib/cashflow-style";
@@ -208,16 +209,33 @@ function MonthTooltip({
     if (dialog === null || anchor === null) return;
 
     const place = () => {
-      // Clear the caps so the tooltip is measured at its natural size.
+      // Clear the caps so the natural width is measured first.
       dialog.style.maxWidth = "";
       dialog.style.maxHeight = "";
+      const naturalWidth = dialog.offsetWidth;
       const rect = anchor.getBoundingClientRect();
-      const result = placeTooltip({
-        anchor: { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
-        tooltip: { width: dialog.offsetWidth, height: dialog.offsetHeight },
-        viewport: { width: window.innerWidth, height: window.innerHeight },
+      const anchorRect = { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
+      const viewport = viewportSize({
+        innerWidth: window.innerWidth,
+        innerHeight: window.innerHeight,
+        visualViewport: window.visualViewport ? { width: window.visualViewport.width, height: window.visualViewport.height } : null,
+      });
+      let result = placeTooltip({
+        anchor: anchorRect,
+        tooltip: { width: naturalWidth, height: dialog.offsetHeight },
+        viewport,
         margin: TOOLTIP_MARGIN_PX,
       });
+      // A width cap changes the wrapping, so the height is measured again under it.
+      if (result.maxWidth !== null) {
+        dialog.style.maxWidth = `${result.maxWidth}px`;
+        result = placeTooltip({
+          anchor: anchorRect,
+          tooltip: { width: naturalWidth, height: dialog.offsetHeight },
+          viewport,
+          margin: TOOLTIP_MARGIN_PX,
+        });
+      }
       dialog.style.left = `${result.left}px`;
       dialog.style.top = `${result.top}px`;
       dialog.style.maxWidth = result.maxWidth === null ? "" : `${result.maxWidth}px`;

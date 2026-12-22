@@ -140,3 +140,10 @@ export function placeTooltip({
   const top = fitsBelow ? belowTop : viewport.height - margin - tooltip.height;
   return { left, top, maxHeight: null, maxWidth };
 }
+
+// The visual viewport is what the reader sees; the window inner size can be a
+// larger layout viewport, and a tooltip placed against it can land off screen.
+export function viewportSize(source: { innerWidth: number; innerHeight: number; visualViewport: Size | null }): Size {
+  if (source.visualViewport !== null) return source.visualViewport;
+  return { width: source.innerWidth, height: source.innerHeight };
+}
