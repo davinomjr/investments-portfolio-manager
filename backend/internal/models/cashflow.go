@@ -148,6 +148,8 @@ type CashflowOutputs struct {
 	ReserveSettingCents         *int64                `json:"reserve_setting_cents"`
 	EmergencyReserveCents       *int64                `json:"emergency_reserve_cents"`
 	ReserveCoverageMonths       *float64              `json:"reserve_coverage_months"`
+	// True when liquidity moves cannot be told apart from real investments.
+	InvestedUnreliable bool `json:"invested_unreliable"`
 }
 
 // CashflowLiquidity is the liquid balance from the configured tickers' position snapshots.
@@ -169,18 +171,65 @@ type CashflowLiquidityMonth struct {
 	BalanceCents *int64 `json:"balance_cents"`
 }
 
+// CashflowWarningCode identifies a configuration gap in the cash flow summary.
+type CashflowWarningCode string
+
+const (
+	CashflowWarningSalarySourceMissing      CashflowWarningCode = "salary_source_missing"
+	CashflowWarningProviderSourceIncomplete CashflowWarningCode = "provider_source_incomplete"
+	CashflowWarningMarketplaceSourceMissing CashflowWarningCode = "marketplace_source_missing"
+	CashflowWarningConnectedSourceMissing   CashflowWarningCode = "connected_source_missing"
+	CashflowWarningLiquidityMarkersMissing  CashflowWarningCode = "liquidity_markers_missing"
+	CashflowWarningReserveMissing           CashflowWarningCode = "reserve_missing"
+	CashflowWarningLiquidityTickerMissing   CashflowWarningCode = "liquidity_ticker_missing"
+	CashflowWarningCreditsWithoutSource     CashflowWarningCode = "credits_without_source"
+	CashflowWarningAccountNeverCompleted    CashflowWarningCode = "account_never_completed"
+	CashflowWarningUnparsedDates            CashflowWarningCode = "unparsed_dates"
+)
+
+// CashflowObservability counts data the classifier could not place cleanly. All counts are
+// zero when nothing is wrong; Accounts is never null.
+type CashflowObservability struct {
+	UncategorizedRows           int                            `json:"uncategorized_rows"`
+	OrphanOverrides             int                            `json:"orphan_overrides"`
+	OverrideCategoriesNotInSeed int                            `json:"override_categories_not_in_seed"`
+	RecentCreditsWithoutSource  int                            `json:"recent_credits_without_source"`
+	Accounts                    []CashflowObservabilityAccount `json:"accounts"`
+}
+
+// CashflowObservabilityAccount carries only generic labels and stored completion stamps:
+// never the account id or name.
+type CashflowObservabilityAccount struct {
+	Type                   string `json:"type"`
+	Subtype                string `json:"subtype"`
+	HistoryCompleteAt      string `json:"history_complete_at"`
+	HistoryFirstCompleteAt string `json:"history_first_complete_at"`
+	HasTransactions        bool   `json:"has_transactions"`
+}
+
+// CashflowWarning is a fixed-text notice. Message never carries configured values; Count is
+// set only where a number of items is meaningful.
+type CashflowWarning struct {
+	Code    CashflowWarningCode `json:"code"`
+	Message string              `json:"message"`
+	Count   *int                `json:"count"`
+}
+
 type CashflowSummary struct {
-	ThisMonth   CashflowThisMonth              `json:"this_month"`
-	Months      []CashflowMonth                `json:"months"`
-	MonthReview map[string]CashflowMonthReview `json:"month_review"`
-	Categories  CashflowCategories             `json:"categories"`
-	Committed   CashflowCommitted              `json:"committed"`
-	Outputs     CashflowOutputs                `json:"outputs"`
-	Liquidity   CashflowLiquidity              `json:"liquidity"`
-	Status      CashflowStatus                 `json:"status"`
-	Bills       []CashflowBill                 `json:"bills"`
-	Review      CashflowReview                 `json:"review"`
-	Moves       CashflowMoves                  `json:"moves"`
+	ThisMonth          CashflowThisMonth              `json:"this_month"`
+	Months             []CashflowMonth                `json:"months"`
+	MonthReview        map[string]CashflowMonthReview `json:"month_review"`
+	Categories         CashflowCategories             `json:"categories"`
+	Committed          CashflowCommitted              `json:"committed"`
+	Outputs            CashflowOutputs                `json:"outputs"`
+	Liquidity          CashflowLiquidity              `json:"liquidity"`
+	Status             CashflowStatus                 `json:"status"`
+	Bills              []CashflowBill                 `json:"bills"`
+	Review             CashflowReview                 `json:"review"`
+	Moves              CashflowMoves                  `json:"moves"`
+	Warnings           []CashflowWarning              `json:"warnings"`
+	InvestedUnreliable bool                           `json:"invested_unreliable"`
+	Observability      CashflowObservability          `json:"observability"`
 }
 
 // CashflowMoves holds, for each month in Months, the centavos that only moved.
