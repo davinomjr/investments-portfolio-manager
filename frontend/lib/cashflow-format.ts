@@ -1,6 +1,7 @@
 import { DELTA_FLAG, type Delta } from "./cashflow-types";
 
 const NO_VALUE = "—";
+const FLOAT_SNAP_DECIMALS = 9;
 const DECIMAL_SEPARATOR = ",";
 const THOUSANDS_SEPARATOR = ".";
 const CENTAVOS_PER_REAL = 100;
@@ -32,9 +33,20 @@ const MONTH_NAMES = [
 const MONTH_PATTERN = /^(\d{4})-(\d{2})$/;
 
 // Rounds half away from zero. Math.round rounds -2.5 to -2, which would make
-// negative amounts round differently from positive ones.
+// negative amounts round differently from positive ones. The value is first
+// snapped to 9 decimals: scaled floats such as 0.0285 * 1000 = 28.499999999999996
+// would otherwise round down.
 function roundHalfAway(value: number): number {
-  return value < 0 ? -Math.round(-value) : Math.round(value);
+  const snapped = Number(value.toFixed(FLOAT_SNAP_DECIMALS));
+  return snapped < 0 ? -Math.round(-snapped) : Math.round(snapped);
+}
+
+// Values at or above this magnitude have no fixed-point rendering here, so they
+// show the no-value dash like NaN and Infinity do.
+const MAX_DISPLAYABLE_MAGNITUDE = 1e21;
+
+function isDisplayable(value: number | null): value is number {
+  return value !== null && Number.isFinite(value) && Math.abs(value) < MAX_DISPLAYABLE_MAGNITUDE;
 }
 
 function groupThousands(wholeNumber: number, separator: string): string {
@@ -48,14 +60,14 @@ function signPrefix(rounded: number): string {
 
 // Whole reais with pt-BR thousands separators: 123400 → "R$ 1.234".
 export function formatBrl(cents: number | null): string {
-  if (cents === null) return NO_VALUE;
+  if (!isDisplayable(cents)) return NO_VALUE;
   const reais = roundHalfAway(cents / CENTAVOS_PER_REAL);
   return `${signPrefix(reais)}R$ ${groupThousands(Math.abs(reais), THOUSANDS_SEPARATOR)}`;
 }
 
 // Thousands with one decimal, for the 12-month table: 1230000 → "12,3k".
 export function formatThousands(cents: number | null): string {
-  if (cents === null) return NO_VALUE;
+  if (!isDisplayable(cents)) return NO_VALUE;
   const tenths = roundHalfAway(cents / CENTAVOS_PER_TENTH_OF_THOUSAND);
   const magnitude = Math.abs(tenths);
   const whole = groupThousands(Math.floor(magnitude / 10), THOUSANDS_SEPARATOR);
@@ -63,8 +75,7 @@ export function formatThousands(cents: number | null): string {
   return `${signPrefix(tenths)}${whole}${DECIMAL_SEPARATOR}${decimal}k`;
 }
 
-function formatPercentTenths(tenths: number | null): string {
-  if (tenths === null) return NO_VALUE;
+function formatPercentTenths(tenths: number): string {
   const magnitude = Math.abs(tenths);
   const whole = Math.floor(magnitude / 10);
   return `${signPrefix(tenths)}${whole}${DECIMAL_SEPARATOR}${magnitude % 10}%`;
@@ -72,12 +83,14 @@ function formatPercentTenths(tenths: number | null): string {
 
 // A ratio from 0 to 1, shown as a percentage with one decimal: 0.295 → "29,5%".
 export function formatRatio(ratio: number | null): string {
-  return formatPercentTenths(ratio === null ? null : roundHalfAway(ratio * 1000));
+  if (!isDisplayable(ratio)) return NO_VALUE;
+  return formatPercentTenths(roundHalfAway(ratio * 1000));
 }
 
 // A value already on the 0 to 100 scale: 42.25 → "42,3%".
 export function formatPercentValue(value: number | null): string {
-  return formatPercentTenths(value === null ? null : roundHalfAway(value * 10));
+  if (!isDisplayable(value)) return NO_VALUE;
+  return formatPercentTenths(roundHalfAway(value * 10));
 }
 
 // Whole-percent change text: "+12%", "-3%", or "new" for a first month.
@@ -97,7 +110,7 @@ export function deltaTone(delta: Delta | null): string {
       return TONE.GOOD;
     case DELTA_FLAG.BAD:
       return TONE.BAD;
-    case DELTA_FLAG.NONE:
+    default:
       return TONE.MUTED;
   }
 }
@@ -118,7 +131,7 @@ export function formatMonthShort(month: string | null): string {
 
 // The "usually" comparison line, e.g. "usually R$ 1.200".
 export function formatUsually(cents: number | null): string {
-  if (cents === null) return NO_VALUE;
+  if (!isDisplayable(cents)) return NO_VALUE;
   return `${USUALLY_PREFIX} ${formatBrl(cents)}`;
 }
 

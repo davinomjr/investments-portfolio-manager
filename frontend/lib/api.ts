@@ -292,16 +292,16 @@ export async function removePosition(ticker: string): Promise<void> {
 }
 
 // Messages are fixed per status so a backend error body never reaches the page.
-const CASHFLOW_UNAVAILABLE = "Cash flow is unavailable right now";
-const CASHFLOW_NOT_SIGNED_IN = "Not signed in";
-const CASHFLOW_LOAD_FAILED = "Could not load cash flow";
+export const CASHFLOW_UNAVAILABLE_MESSAGE = "Cash flow is unavailable right now.";
+export const CASHFLOW_NOT_SIGNED_IN_MESSAGE = "Not signed in.";
+export const CASHFLOW_LOAD_FAILED_MESSAGE = "Could not load cash flow.";
 const STATUS_INTERNAL_ERROR = 500;
 const STATUS_UNAUTHORIZED = 401;
 
 export function cashflowErrorMessage(status: number): string {
-  if (status === STATUS_INTERNAL_ERROR) return CASHFLOW_UNAVAILABLE;
-  if (status === STATUS_UNAUTHORIZED) return CASHFLOW_NOT_SIGNED_IN;
-  return CASHFLOW_LOAD_FAILED;
+  if (status === STATUS_INTERNAL_ERROR) return CASHFLOW_UNAVAILABLE_MESSAGE;
+  if (status === STATUS_UNAUTHORIZED) return CASHFLOW_NOT_SIGNED_IN_MESSAGE;
+  return CASHFLOW_LOAD_FAILED_MESSAGE;
 }
 
 export async function fetchCashflowSummary(): Promise<CashflowSummary> {

@@ -40,6 +40,12 @@ describe("formatBrl", () => {
     expect(formatBrl(input)).toBe(expected);
   });
 
+  it.each([NaN, Infinity, -Infinity, 1e21, -1e21])("non-finite or huge amount %s shows no value", (input) => {
+    expect(formatBrl(input)).toBe(NO_VALUE);
+    expect(formatThousands(input)).toBe(NO_VALUE);
+    expect(formatUsually(input)).toBe(NO_VALUE);
+  });
+
   it("rounds every half the same way for both signs", () => {
     for (let reais = 0; reais < 2000; reais++) {
       const half = reais * 100 + 50;
@@ -72,15 +78,22 @@ describe("formatRatio and formatPercentValue", () => {
     ["negative ratio", -0.125, "-12,5%"],
     ["ratio half a tenth rounds up", 0.0005, "0,1%"],
     ["negative ratio half a tenth rounds away", -0.0005, "-0,1%"],
+    ["ratio whose float product lands just under half", 0.0285, "2,9%"],
+    ["negative twin of the float case", -0.0285, "-2,9%"],
   ])("ratio: %s", (_name, input, expected) => {
     expect(formatRatio(input)).toBe(expected);
+  });
+
+  it.each([NaN, Infinity, -Infinity, 1e21, -1e21])("non-finite or huge ratio %s shows no value", (input) => {
+    expect(formatRatio(input)).toBe(NO_VALUE);
+    expect(formatPercentValue(input)).toBe(NO_VALUE);
   });
 
   it.each([
     ["null value", null, NO_VALUE],
     ["already a percentage", 42, "42,0%"],
     ["percentage with a decimal", 42.25, "42,3%"],
-    ["percentage half a tenth rounds up", 42.25, "42,3%"],
+    ["negative percentage half a tenth rounds away", -42.25, "-42,3%"],
   ])("percentage value: %s", (_name, input, expected) => {
     expect(formatPercentValue(input)).toBe(expected);
   });
@@ -110,6 +123,11 @@ describe("deltaTone", () => {
     ["null delta", null, MUTED_TONE],
   ])("%s", (_name, input, expected) => {
     expect(deltaTone(input)).toBe(expected);
+  });
+
+  it("falls back to the muted tone for an unknown flag", () => {
+    const unknown = { flag: "surprise" as Delta["flag"], is_new: false, pct: 5 };
+    expect(deltaTone(unknown)).toBe(MUTED_TONE);
   });
 
   it("depends only on the flag, never on the sign of the percent", () => {
