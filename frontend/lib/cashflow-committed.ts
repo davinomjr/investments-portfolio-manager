@@ -1,4 +1,4 @@
-import { formatBrl, formatMonthLong } from "./cashflow-format";
+import { formatBrl, formatMonthLong, NO_VALUE } from "./cashflow-format";
 import type { Committed, CommittedMonth } from "./cashflow-types";
 
 export const COMMITTED_LABEL = {
@@ -7,7 +7,7 @@ export const COMMITTED_LABEL = {
   TOTAL: "Total",
 } as const;
 
-// Months after Due Now that get their own row. Any month beyond these folds into Later.
+// Calendar months after the current one that get their own row. Any month beyond them folds into Later.
 export const COMMITTED_MONTHS_SHOWN = 4;
 
 export type CommittedDisplayRow = {
@@ -23,39 +23,56 @@ function purchasesText(count: number): string {
   return `${count} ${count === 1 ? "purchase" : "purchases"}`;
 }
 
-function monthRow(month: CommittedMonth, label: string, emphasis: boolean): CommittedDisplayRow {
+// "2026-12" plus 1 → "2027-01". Zero-padded months keep string order the same as calendar order.
+function addMonths(month: string, count: number): string {
+  const [year, monthNumber] = month.split("-").map(Number);
+  const index = year * 12 + (monthNumber - 1) + count;
+  return `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, "0")}`;
+}
+
+function monthRow(month: CommittedMonth, label: string): CommittedDisplayRow {
   return {
     key: `month:${month.month}`,
     label,
     amount: formatBrl(month.cents),
     purchases: purchasesText(month.count),
-    emphasis,
+    emphasis: false,
     total: false,
   };
 }
 
-// The API keeps months after the current one in `months` and puts the current month, and any
-// overdue ones, in `due_now`. Returns null when nothing is committed so the caller can show its empty state.
-export function committedRows(committed: Committed): CommittedDisplayRow[] | null {
+// The API puts the current month, and any overdue ones, in `due_now`, and lists only later months that
+// have rows, so the calendar window is computed from currentMonth rather than read from list positions.
+// Returns null when nothing is committed so the caller can show its empty state.
+export function committedRows(committed: Committed, currentMonth: string): CommittedDisplayRow[] | null {
   if (committed.due_now === null && committed.months.length === 0) return null;
 
   const rows: CommittedDisplayRow[] = [];
   if (committed.due_now !== null) {
-    rows.push({ ...monthRow(committed.due_now, COMMITTED_LABEL.DUE_NOW, true), key: "due-now" });
+    rows.push({
+      key: "due-now",
+      label: COMMITTED_LABEL.DUE_NOW,
+      amount: formatBrl(committed.due_now.cents),
+      purchases: purchasesText(committed.due_now.count),
+      emphasis: true,
+      total: false,
+    });
   }
 
-  const shown = committed.months.slice(0, COMMITTED_MONTHS_SHOWN);
-  for (const month of shown) {
-    rows.push(monthRow(month, formatMonthLong(month.month), false));
+  const windowEnd = addMonths(currentMonth, COMMITTED_MONTHS_SHOWN);
+  for (let offset = 1; offset <= COMMITTED_MONTHS_SHOWN; offset += 1) {
+    const calendarMonth = addMonths(currentMonth, offset);
+    const entry = committed.months.find((candidate) => candidate.month === calendarMonth);
+    if (entry !== undefined) rows.push(monthRow(entry, formatMonthLong(calendarMonth)));
   }
 
-  const later = committed.months.slice(COMMITTED_MONTHS_SHOWN);
+  const later = committed.months.filter((month) => month.month > windowEnd);
   if (later.length > 0) {
     rows.push({
       key: "later",
       label: COMMITTED_LABEL.LATER,
       amount: formatBrl(later.reduce((sum, month) => sum + month.cents, 0)),
-      purchases: purchasesText(later.reduce((sum, month) => sum + month.count, 0)),
+      purchases: NO_VALUE,
       emphasis: false,
       total: false,
     });

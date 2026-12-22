@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { BILL_MATCH, BILL_MATCH_TEXT, billRows, dueDateText } from "./cashflow-bills";
+import { BILL_MATCH, BILL_MATCH_SYMBOL, BILL_MATCH_TEXT, billRows, dueDateText } from "./cashflow-bills";
+import { NO_VALUE } from "./cashflow-format";
 import { BILL_STATUS, type Bill } from "./cashflow-types";
 
 const YEAR = 2026;
@@ -29,7 +30,7 @@ describe("dueDateText", () => {
   });
 
   it("shows the no-value dash for a malformed date", () => {
-    expect(dueDateText("05/03/2026", YEAR)).toBe("—");
+    expect(dueDateText("05/03/2026", YEAR)).toBe(NO_VALUE);
   });
 });
 
@@ -40,34 +41,37 @@ describe("billRows", () => {
 
   it("marks an open bill as Open with no symbol and the dash for a missing total", () => {
     const [row] = billRows([bill({ status: BILL_STATUS.OPEN, total_cents: null, matches: null, diff_cents: null })], YEAR);
-    expect(row).toMatchObject({ card: "Nubank", due: "Mar 5", total: "—", match: { state: BILL_MATCH.OPEN, text: BILL_MATCH_TEXT.OPEN } });
+    expect(row).toMatchObject({
+      card: "Nubank",
+      due: "Mar 5",
+      total: NO_VALUE,
+      match: { state: BILL_MATCH.OPEN, symbol: null, text: BILL_MATCH_TEXT.OPEN },
+    });
   });
 
   it("marks an open bill as Open even when it has a total", () => {
     const [row] = billRows([bill({ status: BILL_STATUS.OPEN, total_cents: 50_000, matches: null, diff_cents: null })], YEAR);
-    expect(row).toMatchObject({ total: "R$ 500", match: { state: BILL_MATCH.OPEN, text: BILL_MATCH_TEXT.OPEN } });
+    expect(row).toMatchObject({ total: "R$ 500", match: { state: BILL_MATCH.OPEN, symbol: null, text: BILL_MATCH_TEXT.OPEN } });
   });
 
-  it("marks a closed bill with no total as No Total", () => {
+  it("marks a closed bill with no total as No total", () => {
     const [row] = billRows([bill({ total_cents: null, matches: null, diff_cents: null })], YEAR);
-    expect(row).toMatchObject({ total: "—", match: { state: BILL_MATCH.NO_TOTAL, text: BILL_MATCH_TEXT.NO_TOTAL } });
+    expect(row).toMatchObject({ total: NO_VALUE, match: { state: BILL_MATCH.NO_TOTAL, symbol: null, text: BILL_MATCH_TEXT.NO_TOTAL } });
   });
 
-  it("marks a matching closed bill with a check", () => {
+  it("marks a matching closed bill with a check symbol and the word Matches", () => {
     const [row] = billRows([bill({ matches: true, diff_cents: 0 })], YEAR);
-    expect(row).toMatchObject({ total: "R$ 1.234", match: { state: BILL_MATCH.MATCHED, text: "✓ Matches" } });
+    expect(row).toMatchObject({
+      total: "R$ 1.234",
+      match: { state: BILL_MATCH.MATCHED, symbol: BILL_MATCH_SYMBOL.MATCHED, text: "Matches" },
+    });
   });
 
   it("shows the absolute difference when the bill differs", () => {
     const [over] = billRows([bill({ matches: false, diff_cents: 1_250 })], YEAR);
     const [under] = billRows([bill({ matches: false, diff_cents: -1_250 })], YEAR);
-    expect(over.match).toEqual({ state: BILL_MATCH.DIFFERS, text: "✗ Differs by R$ 13" });
-    expect(under.match).toEqual({ state: BILL_MATCH.DIFFERS, text: "✗ Differs by R$ 13" });
-  });
-
-  it("shows Differs without an amount when the difference is null", () => {
-    const [row] = billRows([bill({ matches: false, diff_cents: null })], YEAR);
-    expect(row.match).toEqual({ state: BILL_MATCH.DIFFERS, text: BILL_MATCH_TEXT.DIFFERS_NO_AMOUNT });
+    expect(over.match).toEqual({ state: BILL_MATCH.DIFFERS, symbol: BILL_MATCH_SYMBOL.DIFFERS, text: "Differs by R$ 13" });
+    expect(under.match).toEqual({ state: BILL_MATCH.DIFFERS, symbol: BILL_MATCH_SYMBOL.DIFFERS, text: "Differs by R$ 13" });
   });
 
   it("keeps the API order", () => {

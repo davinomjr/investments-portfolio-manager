@@ -65,10 +65,10 @@ export default async function CashflowPage() {
         <CashflowCategories categories={summary.categories} />
       </CashflowSection>
       <CashflowSection number={7} title="Committed">
-        <CashflowCommitted committed={summary.committed} />
+        <CashflowCommitted committed={summary.committed} currentMonth={summary.this_month.month} />
       </CashflowSection>
       <CashflowSection number={8} title="Card Bills">
-        <CashflowBills bills={summary.bills} currentYear={new Date().getFullYear()} />
+        <CashflowBills bills={summary.bills} currentYear={Number(summary.this_month.month.slice(0, 4))} />
       </CashflowSection>
     </main>
   );

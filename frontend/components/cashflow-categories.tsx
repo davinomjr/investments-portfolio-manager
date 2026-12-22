@@ -1,5 +1,5 @@
 import { biggestIncreases, categoryColumns, categoryRows, monthsUsedNote } from "@/lib/cashflow-categories";
-import { CARD_SOLID_BG_CLASS, CELL_BORDER_CLASS, MUTED_TEXT_CLASS, STICKY_EDGE_CLASS } from "@/lib/cashflow-style";
+import { CARD_SOLID_BG_CLASS, CELL_BORDER_CLASS, HEADER_CELL_CLASS, MUTED_TEXT_CLASS, STICKY_EDGE_CLASS } from "@/lib/cashflow-style";
 import type { CategoriesReport } from "@/lib/cashflow-types";
 import { sectionTitleId } from "@/components/cashflow-section";
 
@@ -10,7 +10,6 @@ const CATEGORY_HEADER = "Category";
 const AVERAGE_HEADER = "Average";
 const LAST_MONTH_HEADER = "Last Month";
 const MUTED_NOTE_CLASS = `break-words text-sm ${MUTED_TEXT_CLASS}`;
-const HEADER_CELL_CLASS = "whitespace-nowrap px-3 py-2 text-right font-normal text-white/75";
 const NUMBER_CELL_CLASS = `whitespace-nowrap ${CELL_BORDER_CLASS} px-3 py-2 text-right`;
 const LABEL_CELL_CLASS = `${STICKY_EDGE_CLASS} ${CARD_SOLID_BG_CLASS} ${CELL_BORDER_CLASS} px-3 py-2 text-left font-normal whitespace-nowrap`;
 

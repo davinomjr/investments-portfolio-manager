@@ -1,14 +1,14 @@
+import { sectionTitleId } from "@/components/cashflow-section";
 import { BILL_NOTE, billRows } from "@/lib/cashflow-bills";
-import { CARD_SOLID_BG_CLASS, CELL_BORDER_CLASS, MUTED_TEXT_CLASS, STICKY_EDGE_CLASS } from "@/lib/cashflow-style";
+import { BODY_CELL_CLASS, CARD_SOLID_BG_CLASS, CELL_BORDER_CLASS, HEADER_CELL_CLASS, MUTED_TEXT_CLASS, STICKY_EDGE_CLASS } from "@/lib/cashflow-style";
 import type { Bill } from "@/lib/cashflow-types";
 
+const SECTION_NUMBER = 8;
 const EMPTY_TEXT = "No card bills.";
 const CARD_HEADER = "Card";
 const DUE_HEADER = "Due";
 const TOTAL_HEADER = "Total";
 const MATCH_HEADER = "Match";
-const HEADER_CELL_CLASS = "whitespace-nowrap px-3 py-2 text-right font-normal text-white/75";
-const BODY_CELL_CLASS = `whitespace-nowrap ${CELL_BORDER_CLASS} px-3 py-2 text-right`;
 const MATCH_TAG_CLASS = "inline-block rounded-full border border-white/25 px-2 py-0.5 text-xs text-white/75";
 
 export function CashflowBills({ bills, currentYear }: { bills: Bill[]; currentYear: number }) {
@@ -20,7 +20,7 @@ export function CashflowBills({ bills, currentYear }: { bills: Bill[]; currentYe
   return (
     <div className="flex min-w-0 flex-col gap-3">
       <div className="min-w-0 overflow-x-auto">
-        <table className="min-w-[24rem] border-separate border-spacing-0 text-sm tabular-nums">
+        <table aria-labelledby={sectionTitleId(SECTION_NUMBER)} className="min-w-[24rem] border-separate border-spacing-0 text-sm tabular-nums">
           <thead>
             <tr>
               <th scope="col" className={`${STICKY_EDGE_CLASS} ${CARD_SOLID_BG_CLASS} px-3 py-2 text-left font-normal ${MUTED_TEXT_CLASS}`}>
@@ -32,7 +32,7 @@ export function CashflowBills({ bills, currentYear }: { bills: Bill[]; currentYe
               <th scope="col" className={HEADER_CELL_CLASS}>
                 {TOTAL_HEADER}
               </th>
-              <th scope="col" className={`${HEADER_CELL_CLASS} text-right`}>
+              <th scope="col" className={HEADER_CELL_CLASS}>
                 {MATCH_HEADER}
               </th>
             </tr>
@@ -49,7 +49,10 @@ export function CashflowBills({ bills, currentYear }: { bills: Bill[]; currentYe
                 <td className={BODY_CELL_CLASS}>{row.due}</td>
                 <td className={BODY_CELL_CLASS}>{row.total}</td>
                 <td className={BODY_CELL_CLASS}>
-                  <span className={MATCH_TAG_CLASS}>{row.match.text}</span>
+                  <span className={MATCH_TAG_CLASS}>
+                    {row.match.symbol !== null ? <span aria-hidden="true">{row.match.symbol} </span> : null}
+                    {row.match.text}
+                  </span>
                 </td>
               </tr>
             ))}

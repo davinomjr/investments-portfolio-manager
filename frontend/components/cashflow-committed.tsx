@@ -1,23 +1,23 @@
+import { sectionTitleId } from "@/components/cashflow-section";
 import { committedRows } from "@/lib/cashflow-committed";
-import { CELL_BORDER_CLASS, CARD_SOLID_BG_CLASS, MUTED_TEXT_CLASS, STICKY_EDGE_CLASS } from "@/lib/cashflow-style";
+import { BODY_CELL_CLASS, CARD_SOLID_BG_CLASS, CELL_BORDER_CLASS, HEADER_CELL_CLASS, MUTED_TEXT_CLASS, STICKY_EDGE_CLASS } from "@/lib/cashflow-style";
 import type { Committed } from "@/lib/cashflow-types";
 
+const SECTION_NUMBER = 7;
 const EMPTY_TEXT = "No committed purchases.";
 const MONTH_HEADER = "Month";
 const AMOUNT_HEADER = "Amount";
 const PURCHASES_HEADER = "Purchases";
-const HEADER_CELL_CLASS = "whitespace-nowrap px-3 py-2 text-right font-normal text-white/75";
-const BODY_CELL_CLASS = `whitespace-nowrap ${CELL_BORDER_CLASS} px-3 py-2 text-right`;
 
-export function CashflowCommitted({ committed }: { committed: Committed }) {
-  const rows = committedRows(committed);
+export function CashflowCommitted({ committed, currentMonth }: { committed: Committed; currentMonth: string }) {
+  const rows = committedRows(committed, currentMonth);
   if (rows === null) {
     return <p className={`break-words text-sm ${MUTED_TEXT_CLASS}`}>{EMPTY_TEXT}</p>;
   }
 
   return (
     <div className="min-w-0 overflow-x-auto">
-      <table className="min-w-[20rem] border-separate border-spacing-0 text-sm tabular-nums">
+      <table aria-labelledby={sectionTitleId(SECTION_NUMBER)} className="min-w-[20rem] border-separate border-spacing-0 text-sm tabular-nums">
         <thead>
           <tr>
             <th scope="col" className={`${STICKY_EDGE_CLASS} ${CARD_SOLID_BG_CLASS} px-3 py-2 text-left font-normal ${MUTED_TEXT_CLASS}`}>
