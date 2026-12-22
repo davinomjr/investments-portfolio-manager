@@ -70,6 +70,7 @@ func (r Result) EnvOmitting(noReserve, noLiquidity bool) []EnvVar {
 const (
 	envReserve          = "CASHFLOW_RESERVE_BRL"
 	envLiquidityTickers = "CASHFLOW_LIQUIDITY_TICKERS"
+	envItemIDs          = "PLUGGY_ITEM_IDS"
 )
 
 // syncJob runs one accounts sync to completion. A variable so a test can
@@ -275,6 +276,7 @@ func envFor(path string, cfg config.Config) []EnvVar {
 		{Name: envProviderCompanies, Value: fakeProviderCompany},
 		{Name: envProviderISPBs, Value: fakeProviderISPB},
 		{Name: envConnectedISPBs, Value: fakeConnectedISPB},
+		{Name: envItemIDs, Value: strings.Join(cfg.PluggyItemIDs, ",")},
 		{Name: envLiquidityTickers, Value: strings.Join(cfg.Cashflow.LiquidityTickers, ",")},
 		{Name: envReserve, Value: fakeReserveBRL},
 	}
