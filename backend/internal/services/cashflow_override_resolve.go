@@ -1,0 +1,76 @@
+package services
+
+// cashflowOverrideState is the stored override of one row. Nil pointers and an
+// empty category mean unset.
+type cashflowOverrideState struct {
+	Category    string
+	MonthOffset *int
+	Kind        *string
+	Reviewed    *bool
+}
+
+const errOverrideReviewedNeedsKind cashflowOverrideError = "reviewed needs a kind"
+
+// cashflowResolveOverride applies a patch to a row's stored override. It returns
+// remove=true when nothing is left to store, so the row's override is deleted.
+// A row that is not counted yet has no reviewed state until it has a kind.
+func cashflowResolveOverride(cur cashflowOverrideState, p cashflowOverridePatch, ctx cashflowOverrideContext) (cashflowOverrideState, bool, error) {
+	fields, err := cashflowApplyOverrideFields(cashflowOverrideFields{
+		Category:    cur.Category,
+		MonthOffset: copyPtr(cur.MonthOffset),
+		Kind:        copyPtr(cur.Kind),
+	}, p, ctx)
+	if err != nil {
+		return cashflowOverrideState{}, false, err
+	}
+
+	notCounted := ctx.NaturalKind == ""
+	noKind := fields.Kind == nil
+	res := cashflowOverrideState{
+		Category:    fields.Category,
+		MonthOffset: fields.MonthOffset,
+		Kind:        fields.Kind,
+		Reviewed:    copyPtr(cur.Reviewed),
+	}
+
+	if p.Reviewed.Set {
+		switch {
+		case p.Reviewed.Null || !p.Reviewed.Value:
+			// false is never stored: un-reviewing removes the flag.
+			res.Reviewed = nil
+		case notCounted && noKind:
+			return cashflowOverrideState{}, false, errOverrideReviewedNeedsKind
+		default:
+			res.Reviewed = reviewedMark()
+		}
+	} else if writeSetsField(p) && !(notCounted && noKind) {
+		res.Reviewed = reviewedMark()
+	}
+
+	if notCounted && noKind {
+		res.Reviewed = nil
+	}
+
+	remove := res.Category == "" && res.MonthOffset == nil && res.Kind == nil && res.Reviewed == nil
+	return res, remove, nil
+}
+
+// writeSetsField reports whether the patch sets a value. Clearing a field is not an edit that implies reviewed; the row stays in the queue.
+func writeSetsField(p cashflowOverridePatch) bool {
+	return (p.Category.Set && !p.Category.Null && p.Category.Value != "") ||
+		(p.MonthOffset.Set && !p.MonthOffset.Null && p.MonthOffset.Value != 0) ||
+		(p.Kind.Set && !p.Kind.Null)
+}
+
+func reviewedMark() *bool {
+	v := true
+	return &v
+}
+
+func copyPtr[T any](p *T) *T {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
+}
