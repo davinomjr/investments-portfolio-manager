@@ -1,12 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { biggestIncreases, categoryColumns, categoryRows, monthsUsedNote } from "./cashflow-categories";
-import { NO_VALUE } from "./cashflow-format";
+import { BAD_TEXT_CLASS, GOOD_TEXT_CLASS, MUTED_TEXT_CLASS } from "./cashflow-style";
 import { DELTA_FLAG, type CategoriesReport, type CategoryMonthCell, type CategoryRow, type Delta } from "./cashflow-types";
 
-const GOOD_TONE = "text-emerald-300";
-const BAD_TONE = "text-rose-300";
-const MUTED_TONE = "text-white/45";
-
+const DEFAULT_TONE = "";
+// The last-month column keeps deltaTone's muted class.
+const DELTA_MUTED_TONE = "text-white/45";
 const MONTHS = ["2026-01", "2026-02", "2026-03"];
 
 function delta(overrides: Partial<Delta> = {}): Delta {
@@ -57,10 +56,11 @@ describe("categoryRows", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0].name).toBe("Groceries");
     expect(rows[0].cells.map((c) => c.text)).toEqual(["R$ 700", "R$ 1.234", "R$ 0"]);
+    expect(rows[0].cells.map((c) => c.month)).toEqual(MONTHS);
     expect(rows[0].average).toBe("R$ 1.234");
   });
 
-  it("colours cells by flag, not by the sign of the percentage", () => {
+  it("colours flagged amounts by flag and leaves unflagged amounts with the default text colour", () => {
     const rows = categoryRows(
       report({
         categories: [
@@ -72,29 +72,16 @@ describe("categoryRows", () => {
         ],
       }),
     );
-    expect(rows[0].cells.map((c) => c.tone)).toEqual([GOOD_TONE, BAD_TONE, MUTED_TONE]);
+    expect(rows[0].cells.map((c) => c.tone)).toEqual([GOOD_TEXT_CLASS, BAD_TEXT_CLASS, DEFAULT_TONE]);
   });
 
-  it("leaves a new month uncoloured whatever its flag", () => {
+  it("keeps a new month muted whatever its flag", () => {
     const rows = categoryRows(
       report({
         categories: [category("Travel", [cell("2026-01", 50_000, delta({ flag: DELTA_FLAG.BAD, is_new: true, pct: null }))])],
       }),
     );
-    expect(rows[0].cells[0]).toEqual({ text: "R$ 500", tone: MUTED_TONE });
-  });
-
-  it("shows the dash and no colour for a month the category has no cell for", () => {
-    const rows = categoryRows(
-      report({
-        categories: [category("Gym", [cell("2026-01", 900_000, delta({ flag: DELTA_FLAG.BAD, pct: 50 }))])],
-      }),
-    );
-    expect(rows[0].cells).toEqual([
-      { text: "R$ 9.000", tone: BAD_TONE },
-      { text: NO_VALUE, tone: MUTED_TONE },
-      { text: NO_VALUE, tone: MUTED_TONE },
-    ]);
+    expect(rows[0].cells[0]).toEqual({ month: "2026-01", text: "R$ 500", tone: MUTED_TEXT_CLASS });
   });
 
   it("gives the last-month difference text and tone from its delta", () => {
@@ -108,9 +95,9 @@ describe("categoryRows", () => {
       }),
     );
     expect(rows.map((r) => r.last)).toEqual([
-      { text: "+12%", tone: BAD_TONE },
-      { text: "-10%", tone: GOOD_TONE },
-      { text: "new", tone: MUTED_TONE },
+      { text: "+12%", tone: BAD_TEXT_CLASS },
+      { text: "-10%", tone: GOOD_TEXT_CLASS },
+      { text: "new", tone: DELTA_MUTED_TONE },
     ]);
   });
 });
@@ -120,54 +107,28 @@ describe("biggestIncreases", () => {
     expect(biggestIncreases(report())).toEqual([]);
   });
 
-  it("keeps the API order and takes at most three", () => {
+  it("maps the API list as received", () => {
     const items = biggestIncreases(
       report({
         biggest_increases: [
           { category: "A", increase_cents: 400_000 },
-          { category: "B", increase_cents: 300_000 },
-          { category: "C", increase_cents: 200_000 },
-          { category: "D", increase_cents: 100_000 },
+          { category: "B", increase_cents: 123_400 },
         ],
       }),
     );
-    expect(items.map((i) => i.category)).toEqual(["A", "B", "C"]);
-  });
-
-  it("skips zero and negative increases", () => {
-    const items = biggestIncreases(
-      report({
-        biggest_increases: [
-          { category: "A", increase_cents: 0 },
-          { category: "B", increase_cents: -5_000 },
-          { category: "C", increase_cents: 123_400 },
-        ],
-      }),
-    );
-    expect(items).toEqual([{ category: "C", text: "R$ 1.234 more than usual" }]);
-  });
-
-  it("returns fewer than three when there are fewer positive increases", () => {
-    const items = biggestIncreases(
-      report({
-        biggest_increases: [
-          { category: "A", increase_cents: 5_000 },
-          { category: "B", increase_cents: 0 },
-        ],
-      }),
-    );
-    expect(items).toEqual([{ category: "A", text: "R$ 50 more than usual" }]);
+    expect(items).toEqual([
+      { category: "A", text: "R$ 4.000 more than usual" },
+      { category: "B", text: "R$ 1.234 more than usual" },
+    ]);
   });
 });
 
 describe("monthsUsedNote", () => {
   it.each([
     [6, null],
-    [7, null],
     [5, "Average uses the last 5 full months"],
     [2, "Average uses the last 2 full months"],
     [1, "Average uses the last 1 full month"],
-    [0, "No full months yet"],
   ])("months used %i gives %s", (monthsUsed, want) => {
     expect(monthsUsedNote(monthsUsed)).toBe(want);
   });

@@ -148,6 +148,14 @@ export function formatMonthShort(month: string | null): string {
   return MONTH_NAMES[parts.monthIndex].slice(0, 3);
 }
 
+const SHORT_YEAR_START = 2;
+const SHORT_YEAR_END = 4;
+
+// "2026-11" → "Nov 26".
+export function shortLabel(month: string): string {
+  return `${formatMonthShort(month)} ${month.slice(SHORT_YEAR_START, SHORT_YEAR_END)}`;
+}
+
 // The "usually" comparison line, e.g. "usually R$ 1.200".
 export function formatUsually(cents: number | null): string {
   if (!isDisplayable(cents)) return NO_VALUE;

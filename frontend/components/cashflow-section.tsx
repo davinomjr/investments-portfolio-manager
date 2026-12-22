@@ -1,5 +1,10 @@
 import type { ReactNode, RefObject } from "react";
 
+// Numbers are unique on the page, so the id is stable and unique without a prop.
+export function sectionTitleId(number: number): string {
+  return `cashflow-section-${number}-title`;
+}
+
 export function CashflowSection({
   number,
   title,
@@ -20,7 +25,9 @@ export function CashflowSection({
         >
           {number}
         </span>
-        <h2 className="min-w-0 break-words text-2xl font-semibold leading-tight sm:text-3xl">{title}</h2>
+        <h2 id={sectionTitleId(number)} className="min-w-0 break-words text-2xl font-semibold leading-tight sm:text-3xl">
+          {title}
+        </h2>
       </div>
       <div className="mt-5 flex min-w-0 flex-col gap-5">{children}</div>
     </section>

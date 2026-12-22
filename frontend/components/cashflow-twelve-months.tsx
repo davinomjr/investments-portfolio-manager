@@ -6,7 +6,7 @@ import { CARD_SOLID_BG_CLASS, CELL_BORDER_CLASS, MUTED_TEXT_CLASS, STICKY_EDGE_C
 import { detailRows, monthColumns, tableRows, type DetailRow, type MonthColumn, type TableRow } from "@/lib/cashflow-twelve-months";
 import type { MonthSummary } from "@/lib/cashflow-types";
 import { usePinnedDetail } from "@/lib/use-pinned-detail";
-import { CashflowSection } from "@/components/cashflow-section";
+import { CashflowSection, sectionTitleId } from "@/components/cashflow-section";
 
 const SECTION_NUMBER = 4;
 const SECTION_TITLE = "12 Months";
@@ -71,7 +71,7 @@ export function CashflowTwelveMonths({ months }: CashflowTwelveMonthsProps) {
   return (
     <CashflowSection number={SECTION_NUMBER} title={SECTION_TITLE} containerRef={containerRef}>
       <div className="min-w-0 overflow-x-auto">
-        <table className="min-w-[48rem] border-separate border-spacing-0 text-sm tabular-nums">
+        <table aria-labelledby={sectionTitleId(SECTION_NUMBER)} className="min-w-[48rem] border-separate border-spacing-0 text-sm tabular-nums">
           <thead>
             <tr>
               <th scope="col" className={`${STICKY_EDGE_CLASS} ${CARD_SOLID_BG_CLASS} px-3 py-2 text-left font-normal ${MUTED_TEXT_CLASS}`}>

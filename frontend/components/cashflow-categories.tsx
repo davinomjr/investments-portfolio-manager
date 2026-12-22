@@ -1,17 +1,22 @@
 import { biggestIncreases, categoryColumns, categoryRows, monthsUsedNote } from "@/lib/cashflow-categories";
 import { CARD_SOLID_BG_CLASS, CELL_BORDER_CLASS, MUTED_TEXT_CLASS, STICKY_EDGE_CLASS } from "@/lib/cashflow-style";
 import type { CategoriesReport } from "@/lib/cashflow-types";
+import { sectionTitleId } from "@/components/cashflow-section";
 
+const SECTION_NUMBER = 5;
 const EMPTY_TEXT = "No spending in the last full months.";
 const INCREASES_TITLE = "Biggest Increases";
 const CATEGORY_HEADER = "Category";
 const AVERAGE_HEADER = "Average";
 const LAST_MONTH_HEADER = "Last Month";
+const MUTED_NOTE_CLASS = `break-words text-sm ${MUTED_TEXT_CLASS}`;
 const HEADER_CELL_CLASS = "whitespace-nowrap px-3 py-2 text-right font-normal text-white/75";
+const NUMBER_CELL_CLASS = `whitespace-nowrap ${CELL_BORDER_CLASS} px-3 py-2 text-right`;
+const LABEL_CELL_CLASS = `${STICKY_EDGE_CLASS} ${CARD_SOLID_BG_CLASS} ${CELL_BORDER_CLASS} px-3 py-2 text-left font-normal whitespace-nowrap`;
 
 export function CashflowCategories({ categories }: { categories: CategoriesReport }) {
   if (categories.categories.length === 0) {
-    return <p className={`break-words text-sm ${MUTED_TEXT_CLASS}`}>{EMPTY_TEXT}</p>;
+    return <p className={MUTED_NOTE_CLASS}>{EMPTY_TEXT}</p>;
   }
 
   const note = monthsUsedNote(categories.months_used);
@@ -21,7 +26,7 @@ export function CashflowCategories({ categories }: { categories: CategoriesRepor
 
   return (
     <>
-      {note !== null ? <p className={`break-words text-sm ${MUTED_TEXT_CLASS}`}>{note}</p> : null}
+      {note !== null ? <p className={MUTED_NOTE_CLASS}>{note}</p> : null}
 
       {increases.length > 0 ? (
         <div className="flex min-w-0 flex-col gap-2">
@@ -38,7 +43,7 @@ export function CashflowCategories({ categories }: { categories: CategoriesRepor
       ) : null}
 
       <div className="min-w-0 overflow-x-auto">
-        <table className="min-w-[36rem] border-separate border-spacing-0 text-sm tabular-nums">
+        <table aria-labelledby={sectionTitleId(SECTION_NUMBER)} className="min-w-[36rem] border-separate border-spacing-0 text-sm tabular-nums">
           <thead>
             <tr>
               <th scope="col" className={`${STICKY_EDGE_CLASS} ${CARD_SOLID_BG_CLASS} px-3 py-2 text-left font-normal ${MUTED_TEXT_CLASS}`}>
@@ -60,22 +65,16 @@ export function CashflowCategories({ categories }: { categories: CategoriesRepor
           <tbody>
             {rows.map((row) => (
               <tr key={row.key}>
-                <th
-                  scope="row"
-                  className={`${STICKY_EDGE_CLASS} ${CARD_SOLID_BG_CLASS} ${CELL_BORDER_CLASS} px-3 py-2 text-left font-normal whitespace-nowrap`}
-                >
+                <th scope="row" className={LABEL_CELL_CLASS}>
                   {row.name}
                 </th>
-                {row.cells.map((cell, index) => (
-                  <td
-                    key={columns[index].month}
-                    className={`whitespace-nowrap ${CELL_BORDER_CLASS} px-3 py-2 text-right ${cell.tone}`}
-                  >
+                {row.cells.map((cell) => (
+                  <td key={cell.month} className={`${NUMBER_CELL_CLASS} ${cell.tone}`}>
                     {cell.text}
                   </td>
                 ))}
-                <td className={`whitespace-nowrap ${CELL_BORDER_CLASS} px-3 py-2 text-right`}>{row.average}</td>
-                <td className={`whitespace-nowrap ${CELL_BORDER_CLASS} px-3 py-2 text-right ${row.last.tone}`}>{row.last.text}</td>
+                <td className={NUMBER_CELL_CLASS}>{row.average}</td>
+                <td className={`${NUMBER_CELL_CLASS} ${row.last.tone}`}>{row.last.text}</td>
               </tr>
             ))}
           </tbody>
