@@ -21,12 +21,18 @@ type cashflowAverages struct {
 	CategoryCents map[string]int64
 }
 
+// averageWindow is the last full months the averages and the moves section both use,
+// at most cashflowAverageMonths of them, never the current month.
+func (d cashflowData) averageWindow() []string {
+	full := d.fullMonths()
+	return full[len(full)-min(len(full), cashflowAverageMonths):]
+}
+
 // spendingAverages averages spending over the last full months, up to cashflowAverageMonths.
 // A full month with no summary counts as zero spending.
 func (d cashflowData) spendingAverages(summaries map[string]cashflowMonthSummary) cashflowAverages {
-	full := d.fullMonths()
-	n := min(len(full), cashflowAverageMonths)
-	months := full[len(full)-n:]
+	months := d.averageWindow()
+	n := len(months)
 	out := cashflowAverages{MonthsUsed: n, Months: months, CategoryCents: map[string]int64{}}
 	if n == 0 {
 		return out

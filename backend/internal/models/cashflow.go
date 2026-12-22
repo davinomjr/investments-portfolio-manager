@@ -180,6 +180,34 @@ type CashflowSummary struct {
 	Status      CashflowStatus                 `json:"status"`
 	Bills       []CashflowBill                 `json:"bills"`
 	Review      CashflowReview                 `json:"review"`
+	Moves       CashflowMoves                  `json:"moves"`
+}
+
+// CashflowMoves holds, for each month in Months, the centavos that only moved.
+// Cents is aligned with Months.
+type CashflowMoves struct {
+	Months []string           `json:"months"`
+	Lines  []CashflowMoveLine `json:"lines"`
+}
+
+// CashflowMoveLineKey is the API key of one moves line.
+type CashflowMoveLineKey string
+
+const (
+	CashflowMoveCardPayments     CashflowMoveLineKey = "card_payments"
+	CashflowMoveOwnTransfers     CashflowMoveLineKey = "own_transfers"
+	CashflowMoveIntoLiquidity    CashflowMoveLineKey = "into_liquidity"
+	CashflowMoveOutOfLiquidity   CashflowMoveLineKey = "out_of_liquidity"
+	CashflowMoveIntoInvestments  CashflowMoveLineKey = "into_investments"
+	CashflowMoveOutOfInvestments CashflowMoveLineKey = "out_of_investments"
+	CashflowMoveInvestmentTaxes  CashflowMoveLineKey = "investment_taxes"
+	CashflowMoveAutoSweeps       CashflowMoveLineKey = "automatic_sweeps"
+	CashflowMoveOtherManual      CashflowMoveLineKey = "other_manual"
+)
+
+type CashflowMoveLine struct {
+	Line  CashflowMoveLineKey `json:"line"`
+	Cents []int64             `json:"cents"`
 }
 
 // CashflowReview counts the rows waiting for the owner. ByReason always has its four known keys.

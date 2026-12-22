@@ -80,6 +80,7 @@ func assembleCashflowSummary(d cashflowData, rows []cashflowClassified) models.C
 		Categories:  cashflowCategoriesModel(summaries, averages),
 		Committed:   cashflowCommittedModel(committed),
 		Outputs:     cashflowOutputsModel(full, summaries, averages),
+		Moves:       d.movesSection(rows),
 	}
 }
 
