@@ -2,6 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 import { formatMonthLong } from "@/lib/cashflow-format";
+import { MUTED_TEXT_CLASS } from "@/lib/cashflow-style";
 import {
   defaultMonth,
   incomeRows,
@@ -32,7 +33,7 @@ export function CashflowMonthReview({ monthKeys, monthReview, outputs, liquidity
   const [selected, setSelected] = useState<string | null>(defaultMonth(monthKeys));
 
   if (monthKeys.length === 0) {
-    return <p className="break-words text-sm text-white/55">{NO_FULL_MONTHS_TEXT}</p>;
+    return <p className={`break-words text-sm ${MUTED_TEXT_CLASS}`}>{NO_FULL_MONTHS_TEXT}</p>;
   }
 
   const month = selected !== null && monthKeys.includes(selected) ? selected : monthKeys[0];
@@ -41,7 +42,7 @@ export function CashflowMonthReview({ monthKeys, monthReview, outputs, liquidity
   return (
     <div className="flex min-w-0 flex-col gap-5">
       <div className="flex min-w-0 flex-col gap-2">
-        <label htmlFor={MONTH_SELECT_ID} className="text-xs uppercase tracking-[0.2em] text-white/55">
+        <label htmlFor={MONTH_SELECT_ID} className={`text-xs uppercase tracking-[0.2em] ${MUTED_TEXT_CLASS}`}>
           {MONTH_LABEL}
         </label>
         <select
@@ -59,7 +60,7 @@ export function CashflowMonthReview({ monthKeys, monthReview, outputs, liquidity
       </div>
 
       {review === undefined ? (
-        <p className="break-words text-sm text-white/55">{NO_DATA_TEXT}</p>
+        <p className={`break-words text-sm ${MUTED_TEXT_CLASS}`}>{NO_DATA_TEXT}</p>
       ) : (
         <MonthReviewBody review={review} outputs={outputs} liquidity={liquidity} />
       )}
@@ -75,9 +76,9 @@ function MonthReviewBody({ review, outputs, liquidity }: { review: MonthReview; 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
         {cards.map((card) => (
           <article key={card.title} className="flex min-w-0 flex-col gap-2 rounded-2xl border border-white/10 bg-white/5 p-4">
-            <p className="break-words text-xs uppercase tracking-[0.2em] text-white/55">{card.title}</p>
+            <p className={`break-words text-xs uppercase tracking-[0.2em] ${MUTED_TEXT_CLASS}`}>{card.title}</p>
             <p className="break-words text-xl font-semibold leading-tight sm:text-2xl">{card.value}</p>
-            {card.detail !== null ? <p className="break-words text-xs text-white/55">{card.detail}</p> : null}
+            {card.detail !== null ? <p className={`break-words text-xs ${MUTED_TEXT_CLASS}`}>{card.detail}</p> : null}
           </article>
         ))}
       </div>
@@ -88,7 +89,7 @@ function MonthReviewBody({ review, outputs, liquidity }: { review: MonthReview; 
         </ReviewPanel>
         <ReviewPanel title={SPLIT_TITLE}>
           <ReviewRowList rows={splitRows(review)} />
-          <p className="break-words text-xs text-white/55">{splitNote(review.split)}</p>
+          <p className={`break-words text-xs ${MUTED_TEXT_CLASS}`}>{splitNote(review.split)}</p>
         </ReviewPanel>
       </div>
     </>
@@ -111,7 +112,7 @@ function ReviewRowList({ rows }: { rows: ReviewRow[] }) {
         <li
           key={row.label}
           className={`flex min-w-0 items-baseline justify-between gap-4 border-t border-white/10 py-2 text-sm first:border-t-0 ${
-            row.muted ? "text-white/55" : ""
+            row.muted ? MUTED_TEXT_CLASS : ""
           }`}
         >
           <span className={`min-w-0 break-words ${row.strong ? "font-semibold" : ""}`}>{row.label}</span>

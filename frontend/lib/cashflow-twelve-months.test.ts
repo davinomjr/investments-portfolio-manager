@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { detailRows, monthColumns, tableRows, TWELVE_MONTH_ROW } from "./cashflow-twelve-months";
+import { NO_VALUE } from "./cashflow-format";
 import type { MonthSummary } from "./cashflow-types";
 
-const NO_VALUE = "—";
 
 function month(overrides: Partial<MonthSummary> = {}): MonthSummary {
   return {

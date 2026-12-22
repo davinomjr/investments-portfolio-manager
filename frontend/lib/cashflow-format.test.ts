@@ -11,10 +11,10 @@ import {
   formatRatio,
   formatThousands,
   formatUsually,
+  NO_VALUE,
 } from "./cashflow-format";
 import { DELTA_FLAG, type Delta } from "./cashflow-types";
 
-const NO_VALUE = "—";
 const GOOD_TONE = "text-emerald-300";
 const BAD_TONE = "text-rose-300";
 const MUTED_TONE = "text-white/45";

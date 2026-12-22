@@ -1,6 +1,6 @@
 import { DELTA_FLAG, type Delta } from "./cashflow-types";
 
-const NO_VALUE = "—";
+export const NO_VALUE = "—";
 const FLOAT_SNAP_DECIMALS = 9;
 const DECIMAL_SEPARATOR = ",";
 const THOUSANDS_SEPARATOR = ".";
