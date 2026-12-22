@@ -10,6 +10,7 @@ import { CashflowSection } from "@/components/cashflow-section";
 import { CashflowThisMonth } from "@/components/cashflow-this-month";
 import { CashflowMonthReview } from "@/components/cashflow-month-review";
 import { pickerMonths } from "@/lib/cashflow-month-review";
+import { CashflowLiquidity } from "@/components/cashflow-liquidity";
 import { CashflowTwelveMonths } from "@/components/cashflow-twelve-months";
 
 const STATUS_UNAUTHORIZED = 401;
@@ -52,6 +53,9 @@ export default async function CashflowPage() {
           outputs={{ average_monthly_spending_cents: summary.outputs.average_monthly_spending_cents, months_used: summary.outputs.months_used }}
           liquidity={{ coverage_months: summary.liquidity.coverage_months, reserve_setting_cents: summary.liquidity.reserve_setting_cents }}
         />
+      </CashflowSection>
+      <CashflowSection number={3} title="Liquidity">
+        <CashflowLiquidity liquidity={summary.liquidity} />
       </CashflowSection>
       <CashflowTwelveMonths months={summary.months} />
     </main>
