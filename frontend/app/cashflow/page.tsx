@@ -6,6 +6,8 @@ import type { CashflowSummary } from "@/lib/cashflow-types";
 import { CashflowBanner } from "@/components/cashflow-banner";
 import { CashflowHeader } from "@/components/cashflow-header";
 import { CashflowWarnings } from "@/components/cashflow-warnings";
+import { CashflowSection } from "@/components/cashflow-section";
+import { CashflowThisMonth } from "@/components/cashflow-this-month";
 
 const STATUS_UNAUTHORIZED = 401;
 
@@ -37,6 +39,9 @@ export default async function CashflowPage() {
       <CashflowHeader status={summary.status} now={new Date()} />
       <CashflowBanner status={summary.status} />
       <CashflowWarnings warnings={summary.warnings} investedUnreliable={summary.invested_unreliable} />
+      <CashflowSection number={1} title="This Month So Far">
+        <CashflowThisMonth thisMonth={summary.this_month} />
+      </CashflowSection>
     </main>
   );
 }

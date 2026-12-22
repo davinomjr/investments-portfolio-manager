@@ -122,6 +122,13 @@ export function formatMonthLong(month: string | null): string {
   return `${MONTH_NAMES[parts.monthIndex]} ${parts.year}`;
 }
 
+// "2026-11" → "November".
+export function formatMonthName(month: string | null): string {
+  const parts = parseMonth(month);
+  if (parts === null) return NO_VALUE;
+  return MONTH_NAMES[parts.monthIndex];
+}
+
 // "2026-11" → "Nov".
 export function formatMonthShort(month: string | null): string {
   const parts = parseMonth(month);

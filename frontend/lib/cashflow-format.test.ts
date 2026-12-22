@@ -4,6 +4,7 @@ import {
   formatBrl,
   formatDeltaText,
   formatMonthLong,
+  formatMonthName,
   formatMonthShort,
   formatPercentValue,
   formatRatio,
@@ -137,6 +138,19 @@ describe("deltaTone", () => {
       expect(deltaTone(delta(flag, 0))).toBe(tone);
       expect(deltaTone(delta(flag, null, true))).toBe(tone);
     }
+  });
+});
+
+describe("formatMonthName", () => {
+  it.each([
+    ["2026-11", "November"],
+    ["2026-01", "January"],
+  ])("%s", (input, name) => {
+    expect(formatMonthName(input)).toBe(name);
+  });
+
+  it.each(["2026-13", "", null])("invalid input %j shows no value", (input) => {
+    expect(formatMonthName(input)).toBe(NO_VALUE);
   });
 });
 
