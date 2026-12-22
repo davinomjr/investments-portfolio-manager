@@ -1,18 +1,18 @@
-import { formatBrl, formatPercentValue, formatRatio } from "./cashflow-format";
+import { formatBrl, formatDecimal, formatPercentValue, formatRatio } from "./cashflow-format";
 import type { Liquidity, MonthReview, MonthSummary, Outputs } from "./cashflow-types";
 
 const NO_VALUE = "—";
 const ZERO_BRL = formatBrl(0);
 const POSITIVE_SIGN = "+";
-const NEGATIVE_SIGN = "-";
-const DECIMAL_SEPARATOR = ",";
-const TENTHS_PER_UNIT = 10;
-const MONTHS_UNIT = "months";
 const SIX_MONTH_PREFIX = "6-month: ";
 const OF_SURPLUS_SUFFIX = " of surplus";
 const NO_SURPLUS_NOTE = "No surplus";
 const RESERVE_NOT_CONFIGURED = "Reserve not configured";
 const NOT_COUNTED_LABEL = "Investment income (not counted)";
+const SPLIT_ADDS_UP_TEXT = "The three lines always add up to the surplus.";
+const SPLIT_MISMATCH_TEXT = "The lines do not add up to the surplus.";
+const FULL_MONTH_UNIT = { ONE: "full month", MANY: "full months" } as const;
+const MONTHS_UNIT = "months";
 
 export const REVIEW_CARD_TITLE = {
   SURPLUS: "Surplus",
@@ -39,33 +39,34 @@ export const INCOME_LABEL = {
 export type ReviewCard = { title: string; value: string; detail: string | null };
 export type ReviewRow = { label: string; value: string; muted: boolean; strong: boolean };
 export type MonthReviewOutputs = Pick<Outputs, "average_monthly_spending_cents" | "months_used">;
-export type MonthReviewLiquidity = Pick<Liquidity, "coverage_months">;
+export type MonthReviewLiquidity = Pick<Liquidity, "coverage_months" | "reserve_setting_cents">;
 
-// Full past months only: the current month is still open and partial months are not comparable.
-export function pickerMonths(months: MonthSummary[]): string[] {
-  return months
-    .filter((m) => m.full && !m.current)
-    .map((m) => m.month)
+// Only the current month is excluded: the review record holds full months, and months
+// older than the 12 in the summary still have a key there. A month marked partial is skipped.
+export function pickerMonths(monthReview: Record<string, MonthReview>, months: MonthSummary[]): string[] {
+  const excluded = new Set(months.filter((m) => m.current || !m.full).map((m) => m.month));
+  return Object.keys(monthReview)
+    .filter((month) => !excluded.has(month))
     .sort((a, b) => b.localeCompare(a));
 }
 
-export function defaultMonth(months: MonthSummary[]): string | null {
-  return pickerMonths(months)[0] ?? null;
+// The picker list is already newest first, so the first entry is the last full month.
+export function defaultMonth(monthKeys: string[]): string | null {
+  return monthKeys[0] ?? null;
 }
 
-// The sign is written out for gains only; a zero or a dash stays unsigned.
+// The sign is shown for gains only; zero and dashes stay unsigned.
 function signedBrl(cents: number): string {
   const text = formatBrl(cents);
   return cents > 0 && text !== ZERO_BRL && text !== NO_VALUE ? `${POSITIVE_SIGN}${text}` : text;
 }
 
-function formatCoverageMonths(months: number | null): string {
-  if (months === null || !Number.isFinite(months)) return NO_VALUE;
-  const tenths = Math.round(months * TENTHS_PER_UNIT);
-  const magnitude = Math.abs(tenths);
-  const sign = tenths < 0 ? NEGATIVE_SIGN : "";
-  const whole = Math.floor(magnitude / TENTHS_PER_UNIT);
-  return `${sign}${whole}${DECIMAL_SEPARATOR}${magnitude % TENTHS_PER_UNIT} ${MONTHS_UNIT}`;
+function formatCoverageMonths(months: number): string {
+  return `${formatDecimal(months)} ${MONTHS_UNIT}`;
+}
+
+function fullMonthsNote(count: number): string {
+  return `last ${count} ${count === 1 ? FULL_MONTH_UNIT.ONE : FULL_MONTH_UNIT.MANY}`;
 }
 
 export function reviewCards(review: MonthReview, spending: MonthReviewOutputs, liquidity: MonthReviewLiquidity): ReviewCard[] {
@@ -74,10 +75,17 @@ export function reviewCards(review: MonthReview, spending: MonthReviewOutputs, l
       ? `${formatPercentValue(review.invested_pct_of_surplus)}${OF_SURPLUS_SUFFIX}`
       : NO_SURPLUS_NOTE;
   const average = spending.average_monthly_spending_cents;
-  const reserve =
-    liquidity.coverage_months === null
-      ? { value: NO_VALUE, detail: RESERVE_NOT_CONFIGURED }
-      : { value: formatCoverageMonths(liquidity.coverage_months), detail: null };
+
+  // The backend also returns null coverage when a reserve is set but cannot be measured yet,
+  // so the "not configured" note depends on the reserve setting alone.
+  let reserve: { value: string; detail: string | null };
+  if (liquidity.coverage_months !== null) {
+    reserve = { value: formatCoverageMonths(liquidity.coverage_months), detail: null };
+  } else if (liquidity.reserve_setting_cents === null) {
+    reserve = { value: NO_VALUE, detail: RESERVE_NOT_CONFIGURED };
+  } else {
+    reserve = { value: NO_VALUE, detail: null };
+  }
 
   return [
     { title: REVIEW_CARD_TITLE.SURPLUS, value: signedBrl(review.surplus_cents), detail: null },
@@ -90,7 +98,7 @@ export function reviewCards(review: MonthReview, spending: MonthReviewOutputs, l
     {
       title: REVIEW_CARD_TITLE.AVERAGE_SPENDING,
       value: formatBrl(average),
-      detail: average === null ? null : `last ${spending.months_used} full months`,
+      detail: average === null ? null : fullMonthsNote(spending.months_used),
     },
     { title: REVIEW_CARD_TITLE.RESERVE_COVERAGE, value: reserve.value, detail: reserve.detail },
   ];
@@ -121,4 +129,9 @@ export function splitRows(review: MonthReview): ReviewRow[] {
 
 export function splitAddsUp(split: MonthReview["split"]): boolean {
   return split.invested_net_cents + split.into_liquidity_net_cents + split.left_in_accounts_cents === split.surplus_cents;
+}
+
+// The sentence under the split rows; it reports a mismatch rather than hiding it.
+export function splitNote(split: MonthReview["split"]): string {
+  return splitAddsUp(split) ? SPLIT_ADDS_UP_TEXT : SPLIT_MISMATCH_TEXT;
 }

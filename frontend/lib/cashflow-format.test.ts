@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   deltaTone,
   formatBrl,
+  formatDecimal,
   formatDeltaText,
   formatMonthLong,
   formatMonthName,
@@ -67,6 +68,19 @@ describe("formatThousands", () => {
     ["thousands separator in the integer part", 123456789000, "1.234.567,9k"],
   ])("%s", (_name, input, expected) => {
     expect(formatThousands(input)).toBe(expected);
+  });
+});
+
+describe("formatDecimal", () => {
+  it.each([
+    { input: 4.26, expected: "4,3" },
+    { input: 4.0, expected: "4,0" },
+    { input: -0.04, expected: "0,0" },
+    { input: -2.5, expected: "-2,5" },
+    { input: null, expected: "—" },
+    { input: Number.NaN, expected: "—" },
+  ])("formats $input as $expected", ({ input, expected }) => {
+    expect(formatDecimal(input)).toBe(expected);
   });
 });
 

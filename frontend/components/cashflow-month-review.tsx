@@ -5,40 +5,37 @@ import { formatMonthLong } from "@/lib/cashflow-format";
 import {
   defaultMonth,
   incomeRows,
-  pickerMonths,
   reviewCards,
-  splitAddsUp,
+  splitNote,
   splitRows,
   type MonthReviewLiquidity,
   type MonthReviewOutputs,
   type ReviewRow,
 } from "@/lib/cashflow-month-review";
-import type { MonthReview, MonthSummary } from "@/lib/cashflow-types";
+import type { MonthReview } from "@/lib/cashflow-types";
 
 const NO_FULL_MONTHS_TEXT = "No full months yet.";
 const NO_DATA_TEXT = "No data for this month.";
-const SPLIT_SUM_TEXT = "The three lines always add up to the surplus.";
 const MONTH_SELECT_ID = "cashflow-month-review-month";
 const INCOME_TITLE = "Income";
 const SPLIT_TITLE = "Where The Surplus Went";
 const MONTH_LABEL = "Month";
 
 type CashflowMonthReviewProps = {
-  months: MonthSummary[];
+  monthKeys: string[];
   monthReview: Record<string, MonthReview>;
   outputs: MonthReviewOutputs;
   liquidity: MonthReviewLiquidity;
 };
 
-export function CashflowMonthReview({ months, monthReview, outputs, liquidity }: CashflowMonthReviewProps) {
-  const [selected, setSelected] = useState<string | null>(defaultMonth(months));
-  const options = pickerMonths(months);
+export function CashflowMonthReview({ monthKeys, monthReview, outputs, liquidity }: CashflowMonthReviewProps) {
+  const [selected, setSelected] = useState<string | null>(defaultMonth(monthKeys));
 
-  if (options.length === 0) {
+  if (monthKeys.length === 0) {
     return <p className="break-words text-sm text-white/55">{NO_FULL_MONTHS_TEXT}</p>;
   }
 
-  const month = selected !== null && options.includes(selected) ? selected : options[0];
+  const month = selected !== null && monthKeys.includes(selected) ? selected : monthKeys[0];
   const review = monthReview[month];
 
   return (
@@ -53,7 +50,7 @@ export function CashflowMonthReview({ months, monthReview, outputs, liquidity }:
           onChange={(event) => setSelected(event.target.value)}
           className="min-h-11 w-full min-w-0 rounded-2xl border border-white/15 bg-white/5 px-4 py-2 text-base text-white sm:w-80"
         >
-          {options.map((option) => (
+          {monthKeys.map((option) => (
             <option key={option} value={option} className="bg-ink">
               {formatMonthLong(option)}
             </option>
@@ -91,7 +88,7 @@ function MonthReviewBody({ review, outputs, liquidity }: { review: MonthReview; 
         </ReviewPanel>
         <ReviewPanel title={SPLIT_TITLE}>
           <ReviewRowList rows={splitRows(review)} />
-          {splitAddsUp(review.split) ? <p className="break-words text-xs text-white/55">{SPLIT_SUM_TEXT}</p> : null}
+          <p className="break-words text-xs text-white/55">{splitNote(review.split)}</p>
         </ReviewPanel>
       </div>
     </>

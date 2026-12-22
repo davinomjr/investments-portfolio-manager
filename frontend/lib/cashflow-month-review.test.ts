@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { defaultMonth, incomeRows, pickerMonths, reviewCards, splitAddsUp, splitRows } from "./cashflow-month-review";
-import type { MonthReviewOutputs } from "./cashflow-month-review";
+import { defaultMonth, incomeRows, pickerMonths, reviewCards, splitAddsUp, splitNote, splitRows } from "./cashflow-month-review";
+import type { MonthReviewLiquidity, MonthReviewOutputs } from "./cashflow-month-review";
 import type { MonthSummary, MonthReview } from "./cashflow-types";
 
 const NO_VALUE = "—";
 const RESERVE_NOT_CONFIGURED = "Reserve not configured";
 const NO_SURPLUS = "No surplus";
+const SPLIT_ADDS_UP = "The three lines always add up to the surplus.";
+const SPLIT_MISMATCH = "The lines do not add up to the surplus.";
 
 function monthSummary(month: string, full: boolean, current = false): MonthSummary {
   return {
@@ -46,8 +48,8 @@ function outputs(overrides: Partial<MonthReviewOutputs> = {}): MonthReviewOutput
   return { average_monthly_spending_cents: 300_000, months_used: 3, ...overrides };
 }
 
-function liquidity(coverageMonths: number | null): { coverage_months: number | null } {
-  return { coverage_months: coverageMonths };
+function liquidity(coverageMonths: number | null, reserveSettingCents: number | null = null): MonthReviewLiquidity {
+  return { coverage_months: coverageMonths, reserve_setting_cents: reserveSettingCents };
 }
 
 function cardByTitle(cards: ReturnType<typeof reviewCards>, title: string) {
@@ -56,40 +58,54 @@ function cardByTitle(cards: ReturnType<typeof reviewCards>, title: string) {
   return card;
 }
 
+function reviewRecord(...keys: string[]): Record<string, MonthReview> {
+  return Object.fromEntries(keys.map((key) => [key, review()]));
+}
+
 describe("pickerMonths", () => {
   it.each([
     {
-      name: "keeps past full months newest first",
-      months: [monthSummary("2026-09", true), monthSummary("2026-11", true), monthSummary("2026-10", true)],
+      name: "lists review months newest first",
+      keys: ["2026-09", "2026-11", "2026-10"],
+      months: [],
       want: ["2026-11", "2026-10", "2026-09"],
     },
     {
-      name: "drops the current month even when full",
+      name: "keeps months older than the twelve in the summary",
+      keys: ["2025-03", "2026-01"],
+      months: [monthSummary("2026-01", true), monthSummary("2026-12", false, true)],
+      want: ["2026-01", "2025-03"],
+    },
+    {
+      name: "drops the current month even when it has a review record",
+      keys: ["2026-12", "2026-11"],
       months: [monthSummary("2026-12", true, true), monthSummary("2026-11", true)],
       want: ["2026-11"],
     },
     {
-      name: "drops partial months",
+      name: "drops a listed month that the summary marks as partial",
+      keys: ["2026-11", "2026-10"],
       months: [monthSummary("2026-11", false), monthSummary("2026-10", true)],
       want: ["2026-10"],
     },
     {
-      name: "returns an empty list when nothing is full",
+      name: "returns an empty list when there are no review records",
+      keys: [],
       months: [monthSummary("2026-12", false, true)],
       want: [],
     },
-  ])("$name", ({ months, want }) => {
-    expect(pickerMonths(months)).toEqual(want);
+  ])("$name", ({ keys, months, want }) => {
+    expect(pickerMonths(reviewRecord(...keys), months)).toEqual(want);
   });
 });
 
 describe("defaultMonth", () => {
-  it("picks the newest past full month", () => {
-    expect(defaultMonth([monthSummary("2026-10", true), monthSummary("2026-11", true)])).toBe("2026-11");
+  it("picks the first, newest, past full month", () => {
+    expect(defaultMonth(["2026-11", "2026-10"])).toBe("2026-11");
   });
 
   it("returns null when there are no full months", () => {
-    expect(defaultMonth([monthSummary("2026-12", false, true)])).toBeNull();
+    expect(defaultMonth([])).toBeNull();
   });
 });
 
@@ -130,10 +146,13 @@ describe("reviewCards", () => {
     expect(card.detail).toBe(`6-month: ${NO_VALUE}`);
   });
 
-  it("shows the average spending with the months used", () => {
-    const card = cardByTitle(reviewCards(review(), outputs({ average_monthly_spending_cents: 300_000, months_used: 3 }), liquidity(1)), "Average Spending");
+  it.each([
+    { name: "several months", count: 3, want: "last 3 full months" },
+    { name: "one month", count: 1, want: "last 1 full month" },
+  ])("average spending note uses the plural form for $name", ({ count, want }) => {
+    const card = cardByTitle(reviewCards(review(), outputs({ months_used: count }), liquidity(1)), "Average Spending");
     expect(card.value).toBe("R$ 3.000");
-    expect(card.detail).toBe("last 3 full months");
+    expect(card.detail).toBe(want);
   });
 
   it("shows a dash and no note when the average is null", () => {
@@ -148,10 +167,17 @@ describe("reviewCards", () => {
     expect(card.detail).toBeNull();
   });
 
-  it("says the reserve is not configured when coverage is null", () => {
-    const card = cardByTitle(reviewCards(review(), outputs(), liquidity(null)), "Reserve Coverage");
+  it("says the reserve is not configured when no reserve is set", () => {
+    const card = cardByTitle(reviewCards(review(), outputs(), liquidity(null, null)), "Reserve Coverage");
     expect(card.value).toBe(NO_VALUE);
     expect(card.detail).toBe(RESERVE_NOT_CONFIGURED);
+  });
+
+  it("shows a dash without the not-configured note when a reserve is set but coverage is null", () => {
+    const card = cardByTitle(reviewCards(review(), outputs(), liquidity(null, 100_000)), "Reserve Coverage");
+    expect(card.value).toBe(NO_VALUE);
+    expect(card.detail).toBeNull();
+    expect(card.detail ?? "").not.toContain("not configured");
   });
 });
 
@@ -178,12 +204,15 @@ describe("splitRows", () => {
   });
 });
 
-describe("splitAddsUp", () => {
-  it("is true when invested, liquidity and left add up to the surplus", () => {
+describe("splitAddsUp and splitNote", () => {
+  it("is true and gives the adds-up sentence when the three lines sum to the surplus", () => {
     expect(splitAddsUp(review().split)).toBe(true);
+    expect(splitNote(review().split)).toBe(SPLIT_ADDS_UP);
   });
 
-  it("is false when the three lines do not add up to the surplus", () => {
-    expect(splitAddsUp({ ...review().split, left_in_accounts_cents: 56_000 })).toBe(false);
+  it("is false and gives the mismatch sentence when they do not", () => {
+    const split = { ...review().split, left_in_accounts_cents: 56_000 };
+    expect(splitAddsUp(split)).toBe(false);
+    expect(splitNote(split)).toBe(SPLIT_MISMATCH);
   });
 });
