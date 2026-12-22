@@ -1,0 +1,160 @@
+package models
+
+// Every money field is integer centavos and ends in _cents. Nullable values are pointers,
+// so they marshal as JSON null instead of being left out.
+
+type CashflowDelta struct {
+	Flag  string   `json:"flag"`
+	IsNew bool     `json:"is_new"`
+	Pct   *float64 `json:"pct"`
+}
+
+type CashflowCard struct {
+	CurrentCents int64         `json:"current_cents"`
+	UsualCents   *int64        `json:"usual_cents"`
+	Delta        CashflowDelta `json:"delta"`
+}
+
+type CashflowThisMonthCategory struct {
+	Category     string        `json:"category"`
+	CurrentCents int64         `json:"current_cents"`
+	UsualCents   *int64        `json:"usual_cents"`
+	Delta        CashflowDelta `json:"delta"`
+}
+
+type CashflowThisMonth struct {
+	Day         int                         `json:"day"`
+	Month       string                      `json:"month"`
+	MonthsUsed  int                         `json:"months_used"`
+	Income      CashflowCard                `json:"income"`
+	Spending    CashflowCard                `json:"spending"`
+	Surplus     CashflowCard                `json:"surplus"`
+	InvestedNet CashflowCard                `json:"invested_net"`
+	Categories  []CashflowThisMonthCategory `json:"categories"`
+}
+
+type CashflowMonth struct {
+	Month                 string   `json:"month"`
+	Current               bool     `json:"current"`
+	Full                  bool     `json:"full"`
+	AccountsCovered       int      `json:"accounts_covered"`
+	AccountsInScope       int      `json:"accounts_in_scope"`
+	IncomeCents           int64    `json:"income_cents"`
+	SalaryCents           int64    `json:"salary_cents"`
+	RSUCents              int64    `json:"rsu_cents"`
+	OtherIncomeCents      int64    `json:"other_income_cents"`
+	SpendingCents         int64    `json:"spending_cents"`
+	SurplusCents          int64    `json:"surplus_cents"`
+	InvestedNetCents      int64    `json:"invested_net_cents"`
+	IntoLiquidityNetCents int64    `json:"into_liquidity_net_cents"`
+	LeftInAccountsCents   int64    `json:"left_in_accounts_cents"`
+	SavingsRate           *float64 `json:"savings_rate"`
+	InvestmentIncomeCents int64    `json:"investment_income_cents"`
+}
+
+type CashflowIncomeLines struct {
+	SalaryCents      int64 `json:"salary_cents"`
+	RSUCents         int64 `json:"rsu_cents"`
+	OtherIncomeCents int64 `json:"other_income_cents"`
+	TotalCents       int64 `json:"total_cents"`
+}
+
+type CashflowMonthSplit struct {
+	InvestedNetCents      int64 `json:"invested_net_cents"`
+	IntoLiquidityNetCents int64 `json:"into_liquidity_net_cents"`
+	LeftInAccountsCents   int64 `json:"left_in_accounts_cents"`
+	SurplusCents          int64 `json:"surplus_cents"`
+}
+
+type CashflowMonthReview struct {
+	SurplusCents          int64               `json:"surplus_cents"`
+	InvestedNetCents      int64               `json:"invested_net_cents"`
+	InvestedPctOfSurplus  *float64            `json:"invested_pct_of_surplus"`
+	SavingsRate           *float64            `json:"savings_rate"`
+	SavingsRate6m         *float64            `json:"savings_rate_6m"`
+	Income                CashflowIncomeLines `json:"income"`
+	InvestmentIncomeCents int64               `json:"investment_income_cents"`
+	Split                 CashflowMonthSplit  `json:"split"`
+}
+
+type CashflowCategoryMonth struct {
+	Month string        `json:"month"`
+	Cents int64         `json:"cents"`
+	Delta CashflowDelta `json:"delta"`
+}
+
+type CashflowCategoryTrend struct {
+	Category       string                  `json:"category"`
+	Months         []CashflowCategoryMonth `json:"months"`
+	AverageCents   int64                   `json:"average_cents"`
+	LastMonthDelta CashflowDelta           `json:"last_month_delta"`
+}
+
+type CashflowIncrease struct {
+	Category      string `json:"category"`
+	IncreaseCents int64  `json:"increase_cents"`
+}
+
+type CashflowCategories struct {
+	Categories       []CashflowCategoryTrend `json:"categories"`
+	BiggestIncreases []CashflowIncrease      `json:"biggest_increases"`
+	MonthsUsed       int                     `json:"months_used"`
+	Months           []string                `json:"months"`
+}
+
+type CashflowCommittedRow struct {
+	ID                string `json:"id"`
+	AccountID         string `json:"account_id"`
+	Date              string `json:"date"`
+	EffectiveDate     string `json:"effective_date"`
+	Category          string `json:"category"`
+	Sub               string `json:"sub"`
+	Kind              string `json:"kind"`
+	Cents             int64  `json:"cents"`
+	InstallmentNumber *int   `json:"installment_number"`
+	InstallmentTotal  *int   `json:"installment_total"`
+}
+
+type CashflowCommittedMonth struct {
+	Month string                 `json:"month"`
+	Cents int64                  `json:"cents"`
+	Count int                    `json:"count"`
+	Rows  []CashflowCommittedRow `json:"rows"`
+}
+
+type CashflowCommitted struct {
+	DueNow     *CashflowCommittedMonth  `json:"due_now"`
+	Months     []CashflowCommittedMonth `json:"months"`
+	TotalCents int64                    `json:"total_cents"`
+}
+
+type CashflowOutputMonth struct {
+	Month                      string `json:"month"`
+	SurplusCents               int64  `json:"surplus_cents"`
+	InvestedNetCents           int64  `json:"invested_net_cents"`
+	InvestedAppliedCents       int64  `json:"invested_applied_cents"`
+	InvestedRedeemedCents      int64  `json:"invested_redeemed_cents"`
+	IntoLiquidityNetCents      int64  `json:"into_liquidity_net_cents"`
+	IntoLiquidityAppliedCents  int64  `json:"into_liquidity_applied_cents"`
+	IntoLiquidityRedeemedCents int64  `json:"into_liquidity_redeemed_cents"`
+	LeftInAccountsCents        int64  `json:"left_in_accounts_cents"`
+}
+
+type CashflowOutputs struct {
+	Months                      []CashflowOutputMonth `json:"months"`
+	AverageMonthlySpendingCents *int64                `json:"average_monthly_spending_cents"`
+	MonthsUsed                  int                   `json:"months_used"`
+	LiquidityBalanceCents       *int64                `json:"liquidity_balance_cents"`
+	ReserveSettingCents         *int64                `json:"reserve_setting_cents"`
+	EmergencyReserveCents       *int64                `json:"emergency_reserve_cents"`
+	ReserveCoverageMonths       *float64              `json:"reserve_coverage_months"`
+}
+
+type CashflowSummary struct {
+	ThisMonth   CashflowThisMonth              `json:"this_month"`
+	Months      []CashflowMonth                `json:"months"`
+	MonthReview map[string]CashflowMonthReview `json:"month_review"`
+	Categories  CashflowCategories             `json:"categories"`
+	Committed   CashflowCommitted              `json:"committed"`
+	Outputs     CashflowOutputs                `json:"outputs"`
+}

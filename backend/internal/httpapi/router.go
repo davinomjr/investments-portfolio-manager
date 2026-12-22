@@ -56,6 +56,7 @@ func New(svc *services.Service, cfg config.Config) http.Handler {
 	authed.HandleFunc("GET /portfolio/pluggy/preview", server.handlePluggyPreview)
 	authed.HandleFunc("GET /accounts", server.handleAccounts)
 	authed.HandleFunc("GET /transactions", server.handleTransactions)
+	authed.HandleFunc("GET /cashflow/summary", server.handleCashflowSummary)
 
 	// Mount authed routes under main mux with auth middleware
 	mux.Handle("/", server.withAuth(authed))
