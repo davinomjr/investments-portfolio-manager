@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"investments-portfolio-manager/backend/internal/db"
 	"investments-portfolio-manager/backend/internal/textfold"
 )
 
@@ -109,6 +110,10 @@ type cashflowInput struct {
 	Today       string // BRT YYYY-MM-DD
 	// Seed categories of kind income. An override category in this set replaces a source income category.
 	IncomeCategories map[string]bool
+	// Seed categories of kind spending. A rule-decided row keeps an override only when it is in this set or IncomeCategories.
+	SpendingCategories map[string]bool
+	// Resolved description rules, first match wins. Empty means no rules.
+	Rules []db.ResolvedCashflowRule
 }
 
 type cashflowResult struct {
@@ -116,6 +121,14 @@ type cashflowResult struct {
 	Sub, Category, ReviewReason   string
 	EffectiveMonth, EffectiveDate string // YYYY-MM, YYYY-MM-DD
 	Cents                         int64
+	// RuleID is the applied rule's id, empty when no rule decided the row.
+	RuleID string
+}
+
+// classifyCashflowWithoutRules is the result the row would get with no rules configured.
+func classifyCashflowWithoutRules(in cashflowInput) cashflowResult {
+	in.Rules = nil
+	return classifyCashflow(in)
 }
 
 // classifyCashflow is pure: the clock is Input.Today and nothing is logged.
@@ -157,6 +170,10 @@ func classifyCashflow(in cashflowInput) cashflowResult {
 		}
 	}
 	if in.AccountType == accountTypeCredit {
+		if rule, ok := cashflowMatchRule(in); ok {
+			in = cashflowApplyRule(in, rule)
+			res.RuleID = rule.Rule.ID
+		}
 		cashflowCardRule(in, &res)
 		return res
 	}
@@ -176,6 +193,10 @@ func classifyCashflow(in cashflowInput) cashflowResult {
 		return res
 	}
 	if in.AccountType == accountTypeBank {
+		if rule, ok := cashflowMatchRule(in); ok && !cashflowOwnAccountRow(in) {
+			in = cashflowApplyRule(in, rule)
+			res.RuleID = rule.Rule.ID
+		}
 		if bucket, sub, ok := cashflowBankClassRule(in, cents); ok {
 			res.Bucket, res.Sub = bucket, sub
 			return res
@@ -289,6 +310,68 @@ func cashflowBankRemainderRule(in cashflowInput, res *cashflowResult) bool {
 			res.Bucket, res.Category = bucketSpending, cashflowCategoryFor(in)
 			return true
 		}
+	}
+	return false
+}
+
+// cashflowMatchRule returns the first rule for this account type, direction and folded description.
+func cashflowMatchRule(in cashflowInput) (db.ResolvedCashflowRule, bool) {
+	folded := cashflowFold(in.Row.Description)
+	for _, rule := range in.Rules {
+		if string(rule.Rule.AccountType) != in.AccountType {
+			continue
+		}
+		if rule.Rule.Direction != "" && strings.ToUpper(string(rule.Rule.Direction)) != in.Row.Type {
+			continue
+		}
+		if !strings.Contains(folded, cashflowFold(rule.Rule.Match)) {
+			continue
+		}
+		return rule, true
+	}
+	return db.ResolvedCashflowRule{}, false
+}
+
+// cashflowApplyRule swaps the row's seed class and mapped category for the rule's. An override
+// category that does not fit the resulting kind is dropped, so the mapped category or Uncategorized applies.
+func cashflowApplyRule(in cashflowInput, rule db.ResolvedCashflowRule) cashflowInput {
+	entry := cashflowClassEntry{Class: rule.Class, Category: in.Classes[in.Row.PluggyCategoryID].Category}
+	if rule.Category != "" {
+		entry.Category = rule.Category
+	}
+	classes := make(map[string]cashflowClassEntry, len(in.Classes)+1)
+	for id, e := range in.Classes {
+		classes[id] = e
+	}
+	classes[in.Row.PluggyCategoryID] = entry
+	in.Classes = classes
+	if o := in.Override; o != nil && o.Category != "" && !cashflowOverrideFits(in, rule.Class) {
+		cleared := *o
+		cleared.Category = ""
+		in.Override = &cleared
+	}
+	return in
+}
+
+func cashflowOverrideFits(in cashflowInput, class string) bool {
+	switch class {
+	case classSpending:
+		return in.SpendingCategories[in.Override.Category]
+	case classIncome:
+		return in.IncomeCategories[in.Override.Category]
+	}
+	return false
+}
+
+// cashflowOwnAccountRow reports whether an own-account step (own connected, own elsewhere,
+// or the same-person fallback) would decide a bank row without rules. Rules never apply to it.
+func cashflowOwnAccountRow(in cashflowInput) bool {
+	entry, mapped := in.Classes[in.Row.PluggyCategoryID]
+	switch in.Row.SourceClass {
+	case sourceOwnConnected, sourceOwnElsewhere:
+		return true
+	case "":
+		return in.Row.OwnTransfer || (mapped && entry.Class == classSamePersonTransfer)
 	}
 	return false
 }

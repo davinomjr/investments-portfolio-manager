@@ -35,7 +35,8 @@ func main() {
 	if err := db.Migrate(database); err != nil {
 		log.Fatalf("startup failed: migrate: %v", err)
 	}
-	if _, err := db.ResolveCashflowRules(database, cfg.Cashflow.Rules); err != nil {
+	cashflowRules, err := db.ResolveCashflowRules(database, cfg.Cashflow.Rules)
+	if err != nil {
 		log.Fatalf("startup failed: %v", err)
 	}
 	if _, err := db.ResetHistoryOnSourceChange(database, cfg.Cashflow.SourceComplete(), cfg.Cashflow.SourceFingerprint()); err != nil {
@@ -49,6 +50,7 @@ func main() {
 	defer stop()
 
 	service := services.New(database, cfg)
+	service.CashflowRules = cashflowRules
 	service.WarmTesouroDireto()
 	service.StartSyncScheduler(ctx)
 	server := &http.Server{

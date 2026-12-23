@@ -27,6 +27,7 @@ import (
 
 	"golang.org/x/text/encoding/charmap"
 	"investments-portfolio-manager/backend/internal/config"
+	"investments-portfolio-manager/backend/internal/db"
 	"investments-portfolio-manager/backend/internal/models"
 )
 
@@ -61,6 +62,9 @@ type Service struct {
 	// the new job one step. It is held by the scheduler (runSource) and by
 	// ImportPluggyAccounts for every job start, and never during a run.
 	jobStartMu sync.Mutex
+
+	// CashflowRules are the resolved CASHFLOW_RULES, set once at startup. Nil means no rules.
+	CashflowRules []db.ResolvedCashflowRule
 }
 
 func New(db *sql.DB, cfg config.Config) *Service {
