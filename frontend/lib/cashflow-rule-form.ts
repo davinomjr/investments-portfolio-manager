@@ -2,8 +2,8 @@ import { CashflowFetchError, RULE_PREVIEW_FAILED_MESSAGE } from "./cashflow-mess
 import { newCategoryHint, newCategoryReady, type NewCategoryDraft } from "./cashflow-new-category";
 import type { CashflowRulePreview, CashflowRuleView, OverrideCategories } from "./cashflow-types";
 
-export const RULE_MATCH_MIN = 3;
 export const RULE_PREVIEW_DEBOUNCE_MS = 400;
+export const RULE_MATCH_MIN = 3;
 export const RULE_MATCH_HINT = `Type at least ${RULE_MATCH_MIN} characters to match.`;
 export const RULE_RESULT_HINT = "Choose what matching transactions become.";
 export const RULE_CATEGORY_HINT = "Choose a category.";
@@ -11,6 +11,9 @@ export const RULE_PREVIEW_PENDING_TEXT = "Checking the preview…";
 export const RULE_PREVIEW_INCOMPLETE_TEXT = "The preview appears once the rule is complete.";
 export const RULE_CHANGED_NOTE = "This rule changed elsewhere. Your values are kept; check the preview and save again.";
 export const RULE_GONE_NOTE = "This rule no longer exists.";
+export const RULE_NOT_EDITABLE_NOTE = "This rule can no longer be edited here.";
+export const COUNTED_OTHER_SIDE_TEXT = "Counted on the other side";
+export const MONEY_IN_OTHER_SIDE_TEXT = "Money in is counted on the other side";
 const RULE_CHANGED_STATUS = 409;
 const RULE_CHANGED_DETAIL = "rule changed";
 
@@ -51,8 +54,10 @@ export const RULE_DIRECTION_LABEL: Record<RuleDirection, string> = {
 };
 
 // The form's draft. Result "" means none chosen. newCategory is set while the owner types a new spending category.
+// matchEdited is false while the match text is still the stored one, which is then sent byte for byte.
 export type RuleDraft = {
   match: string;
+  matchEdited: boolean;
   account: RuleAccount;
   direction: RuleDirection;
   result: RuleResult | "";
@@ -78,7 +83,15 @@ const RESULT_FIELDS: Record<Exclude<RuleResult, "spending" | "income">, { class:
 };
 
 export function emptyRuleDraft(): RuleDraft {
-  return { match: "", account: RULE_ACCOUNT.BANK, direction: RULE_DIRECTION.ANY, result: "", category: "", newCategory: null };
+  return {
+    match: "",
+    matchEdited: false,
+    account: RULE_ACCOUNT.BANK,
+    direction: RULE_DIRECTION.ANY,
+    result: "",
+    category: "",
+    newCategory: null,
+  };
 }
 
 // The results offered for money out (debit) or money in (credit). Any direction offers only what works for both.
@@ -106,36 +119,38 @@ export function offeredResults(account: RuleAccount, direction: RuleDirection): 
 }
 
 // Changes one or more fields and clears the result when the new account or direction does not offer it.
+// Any change to the match text marks it edited, so it is trimmed from then on.
 export function changeRuleDraft(draft: RuleDraft, changes: Partial<RuleDraft>): RuleDraft {
-  const next = { ...draft, ...changes };
+  const next: RuleDraft = { ...draft, ...changes };
+  if (changes.match !== undefined) next.matchEdited = true;
   if (next.result !== "" && !offeredResults(next.account, next.direction).includes(next.result)) {
     return { ...next, result: "", category: "", newCategory: null };
   }
   return next;
 }
 
-// The category names a result can take. Only spending and income take one.
+// The categories a result can take. Only spending and income take one.
 export function categoryOptionsFor(result: RuleResult | "", categories: OverrideCategories): string[] {
   if (result === RULE_RESULT.SPENDING) return categories.spending;
   if (result === RULE_RESULT.INCOME) return categories.income;
   return [];
 }
 
-// "Counted on the other side": a card credit typed as a card payment, or money in typed as an own transfer,
-// shows on no Moves line.
-export function countedOnOtherSide(account: RuleAccount, direction: RuleDirection, result: RuleResult | ""): boolean {
-  if (result === RULE_RESULT.CARD_PAYMENT) return account === RULE_ACCOUNT.CREDIT;
-  if (result === RULE_RESULT.OWN_TRANSFER) return direction !== RULE_DIRECTION.DEBIT;
-  return false;
+// The note under the result for a move that lands on no Moves line: a card credit typed as a card payment, money in
+// typed as an own transfer. With Any direction only the money in part is on the other side.
+export function otherSideNote(account: RuleAccount, direction: RuleDirection, result: RuleResult | ""): string | null {
+  if (result === RULE_RESULT.CARD_PAYMENT) return account === RULE_ACCOUNT.CREDIT ? COUNTED_OTHER_SIDE_TEXT : null;
+  if (result !== RULE_RESULT.OWN_TRANSFER || direction === RULE_DIRECTION.DEBIT) return null;
+  return direction === RULE_DIRECTION.CREDIT ? COUNTED_OTHER_SIDE_TEXT : MONEY_IN_OTHER_SIDE_TEXT;
 }
 
-// The match text as sent: trimmed. Its length counts characters, as the server counts runes.
+// The match text as sent. The stored text goes out unchanged until the owner edits it; edited text is trimmed.
 export function matchText(draft: RuleDraft): string {
-  return draft.match.trim();
+  return draft.matchEdited ? draft.match.trim() : draft.match;
 }
 
 export function matchLongEnough(draft: RuleDraft): boolean {
-  return [...matchText(draft)].length >= RULE_MATCH_MIN;
+  return [...draft.match.trim()].length >= RULE_MATCH_MIN;
 }
 
 // True when Save could send this draft: a long enough text, an offered result, and a category the form can name.
@@ -197,12 +212,12 @@ export function draftKey(ruleId: string | null, body: RuleBody): string {
   return JSON.stringify(previewBody(ruleId, body));
 }
 
-export type PreviewState =
-  | { key: string; status: "ready"; preview: CashflowRulePreview }
-  | { key: string; status: "failed" };
+export type ReadyPreview = { key: string; status: "ready"; preview: CashflowRulePreview };
+export type FailedPreview = { key: string; status: "failed"; message: string };
+export type PreviewState = ReadyPreview | FailedPreview;
 
 // True when the state holds a preview of this exact key and it succeeded.
-export function previewMatchesDraft(state: PreviewState | null, key: string): state is { key: string; status: "ready"; preview: CashflowRulePreview } {
+export function previewMatchesDraft(state: PreviewState | null, key: string): state is ReadyPreview {
   return state !== null && state.key === key && state.status === "ready";
 }
 
@@ -222,10 +237,13 @@ export function previewLines(preview: CashflowRulePreview): string[] {
   if (preview.changed === 0) {
     lines.push("No transactions change");
   } else {
-    const months = `${preview.changed_months} ${plural(preview.changed_months, "month", "months")}`;
-    lines.push(`${preview.changed} ${plural(preview.changed, "transaction", "transactions")} change over ${months}`);
+    const transactions = `${preview.changed} ${plural(preview.changed, "transaction changes", "transactions change")}`;
+    lines.push(`${transactions} over ${preview.changed_months} ${plural(preview.changed_months, "month", "months")}`);
   }
-  if (preview.keep_manual_edit > 0) lines.push(`${preview.keep_manual_edit} keep your manual edit`);
+  if (preview.keep_manual_edit > 0) {
+    const keep = preview.keep_manual_edit;
+    lines.push(`${keep} ${plural(keep, "keeps", "keep")} your manual edit`);
+  }
   const overlap = preview.overlap;
   if (overlap !== undefined && overlap.also_matched_older_rules > 0) {
     const older = overlap.also_matched_older_rules;
@@ -253,4 +271,9 @@ export function ruleDraftHint(draft: RuleDraft, categories: OverrideCategories):
 // True for the server's refusal of a stale revision. The form keeps its values and reloads the rule.
 export function isRuleChanged(error: unknown): boolean {
   return error instanceof CashflowFetchError && error.status === RULE_CHANGED_STATUS && error.message === RULE_CHANGED_DETAIL;
+}
+
+// The text for a failed preview: the server's fixed text when it sent one, otherwise the preview fallback.
+export function previewErrorText(error: unknown): string {
+  return error instanceof CashflowFetchError ? error.message : RULE_PREVIEW_FAILED_MESSAGE;
 }

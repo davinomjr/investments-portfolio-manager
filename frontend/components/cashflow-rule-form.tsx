@@ -1,18 +1,17 @@
 "use client";
 
-import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useReducer, useRef, type ReactNode } from "react";
 import { CashflowNewCategory } from "@/components/cashflow-new-category";
 import { CashflowSidePanel } from "@/components/cashflow-side-panel";
 import { useCashflowOverrides } from "@/components/cashflow-override-context";
 import { fetchCashflowRules, previewCashflowRule, updateCashflowRule } from "@/lib/cashflow-client";
-import { CASHFLOW_LOAD_FAILED_MESSAGE, CashflowFetchError, RULE_PREVIEW_FAILED_MESSAGE, RULE_SAVE_FAILED_MESSAGE } from "@/lib/cashflow-messages";
+import { CashflowFetchError, RULE_SAVE_FAILED_MESSAGE } from "@/lib/cashflow-messages";
 import {
   NEW_CATEGORY_LABEL,
   NEW_CATEGORY_VALUE,
   editNewCategoryName,
   existingSpendingCategory,
   isCategoryTaken,
-  markNewCategoryTaken,
   newCategoryDraft,
   newCategoryHint,
   type NewCategoryDraft,
@@ -20,35 +19,31 @@ import {
 import {
   RULE_ACCOUNT,
   RULE_ACCOUNT_LABEL,
-  RULE_CHANGED_NOTE,
   RULE_DIRECTION,
   RULE_DIRECTION_LABEL,
-  RULE_GONE_NOTE,
   RULE_PREVIEW_DEBOUNCE_MS,
   RULE_PREVIEW_INCOMPLETE_TEXT,
   RULE_PREVIEW_PENDING_TEXT,
   RULE_RESULT,
   RULE_RESULT_LABEL,
-  changeRuleDraft,
   categoryOptionsFor,
-  countedOnOtherSide,
+  changeRuleDraft,
   draftFromRule,
-  draftKey,
   emptyRuleDraft,
   isRuleChanged,
   offeredResults,
+  otherSideNote,
   previewBody,
+  previewErrorText,
   previewLines,
   previewMatchesDraft,
   ruleBody,
   ruleDraftHint,
-  saveEnabled,
-  type PreviewState,
   type RuleAccount,
   type RuleDirection,
-  type RuleDraft,
   type RuleResult,
 } from "@/lib/cashflow-rule-form";
+import { initialRuleForm, previewKeyFor, reduceRuleForm, ruleFormCanSave, type RuleFormAction, type RuleFormState } from "@/lib/cashflow-rule-state";
 import { CONTROL_CLASS, FIELD_LABEL_CLASS, HOVER_AMBER_BUTTON_CLASS, HOVER_BUTTON_CLASS, MUTED_TEXT_CLASS, TEXT_BUTTON_CLASS } from "@/lib/cashflow-style";
 import type { CashflowRulePreview, CashflowRuleView } from "@/lib/cashflow-types";
 
@@ -56,9 +51,9 @@ const PANEL_TITLE = "Edit Rule";
 const BACK_LABEL = "Back to Transaction";
 const CANCEL_LABEL = "Cancel";
 const SAVE_LABEL = "Save";
+const RETRY_LABEL = "Retry";
 const PREVIEW_HEADING = "Preview";
 const NOTE_TEXT = "A rule never changes a row you edited by hand.";
-const COUNTED_OTHER_SIDE_TEXT = "Counted on the other side";
 const NO_CATEGORY_TEXT = "No categories yet";
 const CHOOSE_RESULT_TEXT = "Choose a result";
 const CHOOSE_CATEGORY_TEXT = "Choose a category";
@@ -76,8 +71,8 @@ function errorText(error: unknown): string {
   return RULE_SAVE_FAILED_MESSAGE;
 }
 
-// The form for one editable stored rule. It keeps the typed values on every failure, a 409 included.
-// Save is enabled only while a preview of the exact draft has come back.
+// The form for one editable stored rule. The reducer in lib decides which responses count; this component
+// only starts requests and shows the state. Save is on only for a ready draft with a preview of that draft.
 export function CashflowRuleForm({
   rule,
   onBack,
@@ -89,121 +84,126 @@ export function CashflowRuleForm({
 }) {
   const { categories, refreshCategories } = useCashflowOverrides();
   const idBase = useId();
-  const [draft, setDraft] = useState<RuleDraft>(() => draftFromRule(rule, categories) ?? emptyRuleDraft());
-  const [revision, setRevision] = useState(rule.revision);
-  // Bumped after a 409 so the preview runs again on the reloaded rule, even though the text did not change.
-  const [run, setRun] = useState(0);
-  const [preview, setPreview] = useState<PreviewState | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [state, dispatch] = useReducer(
+    (current: RuleFormState, action: RuleFormAction) => reduceRuleForm(current, action, categories),
+    undefined,
+    () => initialRuleForm(rule, draftFromRule(rule, categories) ?? emptyRuleDraft()),
+  );
+  // The effect below must not re-run when the context hands over a new refresh function.
+  const refreshRef = useRef(refreshCategories);
+  refreshRef.current = refreshCategories;
 
-  const body = useMemo(() => ruleBody(draft, categories), [draft, categories]);
-  const key = body === null ? "" : `${run}|${draftKey(rule.id, body)}`;
+  const body = useMemo(() => ruleBody(state.draft, categories), [state.draft, categories]);
+  const key = previewKeyFor(state, categories);
+  const preview = state.preview;
+  const ready = body !== null && previewMatchesDraft(preview, key) ? preview.preview : null;
+  const failedMessage = body !== null && preview !== null && preview.status === "failed" && preview.key === key ? preview.message : null;
+  const canSave = body !== null && ruleFormCanSave(state, categories);
+  const draftHint = ruleDraftHint(state.draft, categories);
+  const { draft } = state;
+  const options = categoryOptionsFor(draft.result, categories);
+  const offered = offeredResults(draft.account, draft.direction);
+  const isNamedCategory = draft.result === RULE_RESULT.SPENDING || draft.result === RULE_RESULT.INCOME;
+  const newCategoryOpen = draft.result === RULE_RESULT.SPENDING && draft.newCategory !== null;
+  const existing = newCategoryOpen && draft.newCategory !== null ? existingSpendingCategory(draft.newCategory.name, categories) : null;
+  const sideNote = draft.result === "" ? null : otherSideNote(draft.account, draft.direction, draft.result);
+  const idHint = `${idBase}-hint`;
 
-  // Debounced: a preview runs once the owner pauses typing. A result for an older draft is dropped.
+  // The preview runs once the owner pauses typing. Its answer is dropped by the reducer when the draft has moved on.
   useEffect(() => {
-    if (body === null) return;
+    if (body === null || state.terminal) return;
     const requestKey = key;
     let cancelled = false;
     const timer = setTimeout(() => {
       previewCashflowRule(previewBody(rule.id, body))
         .then((data) => {
-          if (!cancelled) setPreview({ key: requestKey, status: "ready", preview: data });
+          if (!cancelled) dispatch({ type: "previewReady", key: requestKey, preview: data });
         })
-        .catch(() => {
-          if (!cancelled) setPreview({ key: requestKey, status: "failed" });
+        .catch((failure: unknown) => {
+          if (cancelled) return;
+          if (isCategoryTaken(failure)) {
+            void refreshRef.current();
+            dispatch({ type: "previewTaken", key: requestKey });
+            return;
+          }
+          dispatch({ type: "previewFailed", key: requestKey, message: previewErrorText(failure) });
         });
     }, RULE_PREVIEW_DEBOUNCE_MS);
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [body, key, rule.id]);
-
-  const canSave = body !== null && saveEnabled(draft, categories, preview, key, saving);
-  const current = body !== null && previewMatchesDraft(preview, key) ? preview : null;
-  const failed = body !== null && preview !== null && preview.key === key && preview.status === "failed";
-  // Says why Save is off: the draft's own gap first, then the preview that has not come back or failed.
-  const hint = ruleDraftHint(draft, categories) ?? (body !== null && !canSave && !saving ? (failed ? RULE_PREVIEW_FAILED_MESSAGE : RULE_PREVIEW_PENDING_TEXT) : null);
-  const options = categoryOptionsFor(draft.result, categories);
-  const offered = offeredResults(draft.account, draft.direction);
-  const isNamedCategory = draft.result === RULE_RESULT.SPENDING || draft.result === RULE_RESULT.INCOME;
-  const newCategoryOpen = draft.result === RULE_RESULT.SPENDING && draft.newCategory !== null;
-  const existing = newCategoryOpen && draft.newCategory !== null ? existingSpendingCategory(draft.newCategory.name, categories) : null;
-  const hintId = `${idBase}-hint`;
+  }, [body, key, rule.id, state.terminal]);
 
   function setNewCategory(newCategory: NewCategoryDraft | null) {
-    setDraft({ ...draft, newCategory, category: newCategory === null ? draft.category : "" });
+    dispatch({ type: "edit", draft: { ...draft, newCategory, category: newCategory === null ? draft.category : "" } });
   }
 
   function chooseCategory(value: string) {
     if (value === NEW_CATEGORY_VALUE) {
-      setDraft({ ...draft, category: "", newCategory: newCategoryDraft() });
+      dispatch({ type: "edit", draft: { ...draft, category: "", newCategory: newCategoryDraft() } });
       return;
     }
-    setDraft({ ...draft, category: value, newCategory: null });
+    dispatch({ type: "edit", draft: { ...draft, category: value, newCategory: null } });
   }
 
   function useExisting(name: string) {
-    setDraft({ ...draft, category: name, newCategory: null });
+    dispatch({ type: "edit", draft: { ...draft, category: name, newCategory: null } });
+  }
+
+  // Escape, the X, Back and Cancel all leave through here, so none of them can close the form under a save in flight.
+  function leave() {
+    if (!state.saving) onBack();
   }
 
   async function save() {
-    if (body === null || !canSave) return;
-    setSaving(true);
-    setError(null);
+    if (body === null || !ruleFormCanSave(state, categories)) return;
+    dispatch({ type: "saveStart" });
     try {
-      await updateCashflowRule(rule.id, body, revision);
+      await updateCashflowRule(rule.id, body, state.revision);
       onSaved();
     } catch (failure) {
-      setSaving(false);
       if (draft.newCategory !== null && isCategoryTaken(failure)) {
-        setDraft({ ...draft, newCategory: markNewCategoryTaken(draft.newCategory) });
+        dispatch({ type: "saveTaken" });
         void refreshCategories();
         return;
       }
       if (isRuleChanged(failure)) {
+        dispatch({ type: "saveChanged" });
         await reloadRule();
         return;
       }
-      setError(errorText(failure));
+      dispatch({ type: "saveFailed", message: errorText(failure) });
     }
   }
 
-  // A stale revision: read the rule again, keep the typed values, and run the preview again.
+  // A stale revision: read the rule again. A gone or no longer editable rule ends the form; otherwise the values stay and the preview runs again.
   async function reloadRule() {
-    setError(RULE_CHANGED_NOTE);
     try {
       const list = await fetchCashflowRules();
-      const stored = list.rules.find((candidate) => candidate.id === rule.id);
-      if (stored === undefined) {
-        setError(RULE_GONE_NOTE);
-        return;
-      }
-      setRevision(stored.revision);
-      setRun((value) => value + 1);
+      dispatch({ type: "reloaded", rule: list.rules.find((candidate) => candidate.id === rule.id) ?? null });
     } catch {
-      setError(CASHFLOW_LOAD_FAILED_MESSAGE);
+      dispatch({ type: "reloadFailed" });
     }
   }
 
   const footer: ReactNode = (
     <div className="flex flex-col gap-3">
-      {error !== null ? (
+      {state.error !== null ? (
         <p role="alert" className={ERROR_TEXT_CLASS}>
-          {error}
+          {state.error}
         </p>
       ) : null}
-      {hint !== null ? (
-        <p id={hintId} className={HINT_TEXT_CLASS}>
-          {hint}
+      {draftHint !== null ? (
+        <p id={idHint} className={HINT_TEXT_CLASS}>
+          {draftHint}
         </p>
       ) : null}
       <div className="flex flex-wrap justify-end gap-2">
-        <button type="button" onClick={onBack} disabled={saving} className={BUTTON_SECONDARY_CLASS}>
+        <button type="button" onClick={leave} disabled={state.saving} className={BUTTON_SECONDARY_CLASS}>
           {CANCEL_LABEL}
         </button>
-        <button type="button" onClick={save} disabled={!canSave} aria-describedby={hint !== null ? hintId : undefined} className={BUTTON_PRIMARY_CLASS}>
+        <button type="button" onClick={save} disabled={!canSave} aria-describedby={draftHint !== null ? idHint : undefined} className={BUTTON_PRIMARY_CLASS}>
           {SAVE_LABEL}
         </button>
       </div>
@@ -217,8 +217,8 @@ export function CashflowRuleForm({
   const categoryId = `${idBase}-category`;
 
   return (
-    <CashflowSidePanel title={PANEL_TITLE} onClose={onBack} closeDisabled={saving} footer={footer}>
-      <button type="button" onClick={onBack} disabled={saving} className={`mb-4 ${TEXT_BUTTON_CLASS} text-sm ${MUTED_TEXT_CLASS}`}>
+    <CashflowSidePanel title={PANEL_TITLE} onClose={leave} closeDisabled={state.saving} footer={footer}>
+      <button type="button" onClick={leave} disabled={state.saving} className={`mb-4 ${TEXT_BUTTON_CLASS} text-sm ${MUTED_TEXT_CLASS}`}>
         {BACK_LABEL}
       </button>
 
@@ -231,11 +231,11 @@ export function CashflowRuleForm({
             id={matchId}
             type="text"
             value={draft.match}
-            disabled={saving}
+            disabled={state.saving}
             autoComplete="off"
             autoCapitalize="characters"
             spellCheck={false}
-            onChange={(event) => setDraft(changeRuleDraft(draft, { match: event.target.value }))}
+            onChange={(event) => dispatch({ type: "edit", draft: changeRuleDraft(draft, { match: event.target.value }) })}
             className={CONTROL_CLASS}
           />
         </div>
@@ -247,8 +247,8 @@ export function CashflowRuleForm({
           <select
             id={accountId}
             value={draft.account}
-            disabled={saving}
-            onChange={(event) => setDraft(changeRuleDraft(draft, { account: event.target.value as RuleAccount }))}
+            disabled={state.saving}
+            onChange={(event) => dispatch({ type: "edit", draft: changeRuleDraft(draft, { account: event.target.value as RuleAccount }) })}
             className={CONTROL_CLASS}
           >
             {Object.values(RULE_ACCOUNT).map((account) => (
@@ -266,8 +266,8 @@ export function CashflowRuleForm({
           <select
             id={directionId}
             value={draft.direction}
-            disabled={saving}
-            onChange={(event) => setDraft(changeRuleDraft(draft, { direction: event.target.value as RuleDirection }))}
+            disabled={state.saving}
+            onChange={(event) => dispatch({ type: "edit", draft: changeRuleDraft(draft, { direction: event.target.value as RuleDirection }) })}
             className={CONTROL_CLASS}
           >
             {Object.values(RULE_DIRECTION).map((direction) => (
@@ -285,8 +285,10 @@ export function CashflowRuleForm({
           <select
             id={resultId}
             value={draft.result}
-            disabled={saving}
-            onChange={(event) => setDraft(changeRuleDraft(draft, { result: event.target.value as RuleResult, category: "", newCategory: null }))}
+            disabled={state.saving}
+            onChange={(event) =>
+              dispatch({ type: "edit", draft: changeRuleDraft(draft, { result: event.target.value as RuleResult, category: "", newCategory: null }) })
+            }
             className={CONTROL_CLASS}
           >
             <option value="" disabled>
@@ -298,9 +300,7 @@ export function CashflowRuleForm({
               </option>
             ))}
           </select>
-          {draft.result !== "" && countedOnOtherSide(draft.account, draft.direction, draft.result) ? (
-            <p className={`mt-1 text-sm ${MUTED_TEXT_CLASS}`}>{COUNTED_OTHER_SIDE_TEXT}</p>
-          ) : null}
+          {sideNote !== null ? <p className={`mt-1 text-sm ${MUTED_TEXT_CLASS}`}>{sideNote}</p> : null}
         </div>
 
         {isNamedCategory ? (
@@ -311,7 +311,7 @@ export function CashflowRuleForm({
             <select
               id={categoryId}
               value={newCategoryOpen ? NEW_CATEGORY_VALUE : options.includes(draft.category) ? draft.category : ""}
-              disabled={saving || (options.length === 0 && draft.result === RULE_RESULT.INCOME)}
+              disabled={state.saving || (options.length === 0 && draft.result === RULE_RESULT.INCOME)}
               onChange={(event) => chooseCategory(event.target.value)}
               className={CONTROL_CLASS}
             >
@@ -334,7 +334,7 @@ export function CashflowRuleForm({
                 draft={draft.newCategory}
                 existing={existing}
                 hint={newCategoryHint(draft.newCategory)}
-                disabled={saving}
+                disabled={state.saving}
                 onName={(name) => setNewCategory(editNewCategoryName(draft.newCategory ?? newCategoryDraft(), name))}
                 onUseExisting={useExisting}
                 onBack={() => setNewCategory(null)}
@@ -349,11 +349,10 @@ export function CashflowRuleForm({
           </h3>
           <PreviewBody
             hasBody={body !== null}
-            current={current}
-            failed={failed}
-            account={draft.account}
-            direction={draft.direction}
-            result={draft.result}
+            ready={ready}
+            failedMessage={failedMessage}
+            onRetry={() => dispatch({ type: "retry" })}
+            disabled={state.saving}
           />
         </section>
 
@@ -363,35 +362,42 @@ export function CashflowRuleForm({
   );
 }
 
+// The preview's own states: incomplete draft, failed (the server's text and Retry), pending, or its summary.
+// The footer never repeats these messages.
 function PreviewBody({
   hasBody,
-  current,
-  failed,
-  account,
-  direction,
-  result,
+  ready,
+  failedMessage,
+  onRetry,
+  disabled,
 }: {
   hasBody: boolean;
-  current: { preview: CashflowRulePreview } | null;
-  failed: boolean;
-  account: RuleAccount;
-  direction: RuleDirection;
-  result: RuleResult | "";
+  ready: CashflowRulePreview | null;
+  failedMessage: string | null;
+  onRetry: () => void;
+  disabled: boolean;
 }) {
   if (!hasBody) return <p className={`mt-2 text-sm ${MUTED_TEXT_CLASS}`}>{RULE_PREVIEW_INCOMPLETE_TEXT}</p>;
-  if (failed) return <p role="alert" className={`mt-2 ${ERROR_TEXT_CLASS}`}>{RULE_PREVIEW_FAILED_MESSAGE}</p>;
-  if (current === null) return <p className={`mt-2 text-sm ${MUTED_TEXT_CLASS}`}>{RULE_PREVIEW_PENDING_TEXT}</p>;
-  const { preview } = current;
+  if (failedMessage !== null) {
+    return (
+      <div className="mt-2 flex flex-col items-start gap-2">
+        <p role="alert" className={ERROR_TEXT_CLASS}>
+          {failedMessage}
+        </p>
+        <button type="button" onClick={onRetry} disabled={disabled} className={BUTTON_SECONDARY_CLASS}>
+          {RETRY_LABEL}
+        </button>
+      </div>
+    );
+  }
+  if (ready === null) return <p className={`mt-2 text-sm ${MUTED_TEXT_CLASS}`}>{RULE_PREVIEW_PENDING_TEXT}</p>;
   return (
-    <div className="mt-2 flex flex-col gap-2 text-sm">
-      <ul className="flex list-none flex-col gap-1">
-        {previewLines(preview).map((line) => (
-          <li key={line} className="break-words">
-            {line}
-          </li>
-        ))}
-      </ul>
-      {countedOnOtherSide(account, direction, result) ? <p className={MUTED_TEXT_CLASS}>{COUNTED_OTHER_SIDE_TEXT}</p> : null}
-    </div>
+    <ul className="mt-2 flex list-none flex-col gap-1 text-sm">
+      {previewLines(ready).map((line) => (
+        <li key={line} className="break-words">
+          {line}
+        </li>
+      ))}
+    </ul>
   );
 }

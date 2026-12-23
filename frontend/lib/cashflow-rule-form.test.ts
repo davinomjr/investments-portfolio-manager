@@ -6,12 +6,12 @@ import {
   RULE_DIRECTION,
   RULE_RESULT,
   changeRuleDraft,
-  countedOnOtherSide,
   draftFromRule,
   draftKey,
   emptyRuleDraft,
   isRuleChanged,
   offeredResults,
+  otherSideNote,
   previewBody,
   previewLines,
   previewMatchesDraft,
@@ -96,16 +96,16 @@ describe("changeRuleDraft", () => {
   });
 });
 
-describe("countedOnOtherSide", () => {
+describe("otherSideNote", () => {
   it.each([
-    { name: "card payment on a card", account: "CREDIT", direction: "credit", result: "card_payment", counted: true },
-    { name: "card payment on a bank account", account: "BANK", direction: "debit", result: "card_payment", counted: false },
-    { name: "own transfer money in", account: "BANK", direction: "credit", result: "own_transfer", counted: true },
-    { name: "own transfer money out", account: "BANK", direction: "debit", result: "own_transfer", counted: false },
-    { name: "own transfer any direction", account: "BANK", direction: "", result: "own_transfer", counted: true },
-    { name: "no result yet", account: "BANK", direction: "debit", result: "", counted: false },
-  ])("$name", ({ account, direction, result, counted }) => {
-    expect(countedOnOtherSide(account as "BANK" | "CREDIT", direction as "" | "debit" | "credit", result as "" | "own_transfer" | "card_payment")).toBe(counted);
+    { name: "card payment on a card", account: "CREDIT", direction: "credit", result: "card_payment", note: "Counted on the other side" },
+    { name: "card payment on a bank account", account: "BANK", direction: "debit", result: "card_payment", note: null },
+    { name: "own transfer money in", account: "BANK", direction: "credit", result: "own_transfer", note: "Counted on the other side" },
+    { name: "own transfer money out", account: "BANK", direction: "debit", result: "own_transfer", note: null },
+    { name: "own transfer any direction names only money in", account: "BANK", direction: "", result: "own_transfer", note: "Money in is counted on the other side" },
+    { name: "no result yet", account: "BANK", direction: "debit", result: "", note: null },
+  ])("$name", ({ account, direction, result, note }) => {
+    expect(otherSideNote(account as "BANK" | "CREDIT", direction as "" | "debit" | "credit", result as "" | "own_transfer" | "card_payment")).toBe(note);
   });
 });
 
@@ -150,9 +150,20 @@ describe("ruleBody", () => {
     expect(body).toEqual({ match: FAKE_MATCH, account_type: "BANK", result: {}, new_category: "fake-new" });
   });
 
-  it("trims the match text it sends", () => {
-    const body = ruleBody(draft({ match: "  FAKE NEEDLE  ", result: RULE_RESULT.INVESTMENT }), CATEGORIES);
-    expect(body?.match).toBe(FAKE_MATCH);
+  it("trims match text the owner typed", () => {
+    const typed = changeRuleDraft(draft({ result: RULE_RESULT.INVESTMENT }), { match: "  FAKE NEEDLE  " });
+    expect(ruleBody(typed, CATEGORIES)?.match).toBe(FAKE_MATCH);
+  });
+
+  it("sends a stored match byte for byte until the owner edits it", () => {
+    const stored = draftFromRule(storedRule({ match: "FAKE NEEDLE " }), CATEGORIES) as RuleDraft;
+    const recategorised = changeRuleDraft(stored, { result: RULE_RESULT.SPENDING, category: "fake-spend-b" });
+    expect(ruleBody(recategorised, CATEGORIES)).toEqual({
+      match: "FAKE NEEDLE ",
+      account_type: "BANK",
+      direction: "debit",
+      result: { category: "fake-spend-b" },
+    });
   });
 
   it.each([
@@ -216,7 +227,7 @@ describe("saveEnabled", () => {
   it.each([
     { name: "no preview yet", state: null, saving: false, draftValue: ready, enabled: false },
     { name: "preview of an older draft", state: { ...good, key: "old" }, saving: false, draftValue: ready, enabled: false },
-    { name: "failed preview", state: { key, status: "failed" as const }, saving: false, draftValue: ready, enabled: false },
+    { name: "failed preview", state: { key, status: "failed" as const, message: "invalid rule" }, saving: false, draftValue: ready, enabled: false },
     { name: "save in flight", state: good, saving: true, draftValue: ready, enabled: false },
     { name: "draft not ready", state: good, saving: false, draftValue: draft({ result: RULE_RESULT.INVESTMENT, match: "ab" }), enabled: false },
     { name: "preview of the current draft", state: good, saving: false, draftValue: ready, enabled: true },
@@ -226,7 +237,7 @@ describe("saveEnabled", () => {
 
   it("recognises only a ready preview of the same key", () => {
     expect(previewMatchesDraft(good, key)).toBe(true);
-    expect(previewMatchesDraft({ key, status: "failed" }, key)).toBe(false);
+    expect(previewMatchesDraft({ key, status: "failed", message: "invalid rule" }, key)).toBe(false);
   });
 });
 
@@ -245,7 +256,7 @@ describe("previewLines", () => {
     expect(lines).toEqual([
       "Matches 4 of 20 bank transactions",
       "3 transactions change over 2 months",
-      "1 keep your manual edit",
+      "1 keeps your manual edit",
       "Also matched by 2 older rules; this one wins",
       "1 newer rule wins on 3 of these",
     ]);
@@ -263,8 +274,9 @@ describe("previewLines", () => {
       }),
     );
     expect(lines[0]).toBe("Matches 1 of 9 card transactions");
-    expect(lines[1]).toBe("1 transaction change over 1 month");
+    expect(lines[1]).toBe("1 transaction changes over 1 month");
     expect(lines[2]).toBe("Also matched by 1 older rule; this one wins");
+    expect(previewLines(preview({ keep_manual_edit: 1 }))[2]).toBe("1 keeps your manual edit");
     expect(lines).toHaveLength(3);
   });
 

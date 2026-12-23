@@ -457,6 +457,17 @@ export type CashflowRulePreview = {
   overlap?: CashflowRulePreviewOverlap;
 };
 
+// One rule's counts over every month, as the save response reports them after the write.
+export type CashflowRuleCounts = {
+  id: string;
+  match: string;
+  applied: number;
+  changed: number;
+  skipped: number;
+};
+
+// PUT and POST /cashflow/rules: the stored rule and its counts after the save.
 export type CashflowRuleSaved = {
   rule: CashflowRuleView;
+  counts: CashflowRuleCounts;
 };
