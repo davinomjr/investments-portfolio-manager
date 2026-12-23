@@ -65,7 +65,7 @@ describe("usuallyLine", () => {
 describe("monthsUsedNote", () => {
   it.each([
     ["no full months", 0, NO_EARLIER_FULL],
-    ["one full month", 1, "Avg By Day 20 is the average of the last 1 full month, each cut at the same day"],
+    ["one full month", 1, "Avg By Day 20 is based on the last full month, each cut at the same day"],
     ["two full months", 2, "Avg By Day 20 is the average of the last 2 full months, each cut at the same day"],
     ["three full months", 3, "Avg By Day 20 is the average of the last 3 full months, each cut at the same day"],
   ])("%s", (_name, monthsUsed, want) => {

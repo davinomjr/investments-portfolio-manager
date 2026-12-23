@@ -14,7 +14,6 @@ import {
   formatPercentValue,
   formatRatio,
   formatThousands,
-  formatUsually,
   NO_VALUE,
 } from "./cashflow-format";
 import { DELTA_FLAG, type Delta } from "./cashflow-types";
@@ -49,7 +48,6 @@ describe("formatBrl", () => {
   it.each([NaN, Infinity, -Infinity, 1e21, -1e21])("non-finite or huge amount %s shows no value", (input) => {
     expect(formatBrl(input)).toBe(NO_VALUE);
     expect(formatThousands(input)).toBe(NO_VALUE);
-    expect(formatUsually(input)).toBe(NO_VALUE);
   });
 
   it("rounds every half the same way for both signs", () => {
@@ -248,12 +246,3 @@ describe("formatMonthLong and formatMonthShort", () => {
   });
 });
 
-describe("formatUsually", () => {
-  it.each([
-    ["null", null, NO_VALUE],
-    ["money", 120000, "usually R$ 1.200"],
-    ["zero", 0, "usually R$ 0"],
-  ])("%s", (_name, input, expected) => {
-    expect(formatUsually(input)).toBe(expected);
-  });
-});

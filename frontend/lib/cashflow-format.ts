@@ -11,7 +11,6 @@ const CENTAVOS_PER_REAL = 100;
 // One tenth of a thousand reais, in centavos.
 const CENTAVOS_PER_TENTH_OF_THOUSAND = 10_000;
 const NEW_LABEL = "new";
-const USUALLY_PREFIX = "usually";
 
 const TONE = {
   GOOD: GOOD_TEXT_CLASS,
@@ -161,12 +160,6 @@ const SHORT_YEAR_END = 4;
 // "2026-11" → "Nov 26".
 export function shortLabel(month: string): string {
   return `${formatMonthShort(month)} ${month.slice(SHORT_YEAR_START, SHORT_YEAR_END)}`;
-}
-
-// The "usually" comparison line, e.g. "usually R$ 1.200".
-export function formatUsually(cents: number | null): string {
-  if (!isDisplayable(cents)) return NO_VALUE;
-  return `${USUALLY_PREFIX} ${formatBrl(cents)}`;
 }
 
 function parseMonth(month: string | null): { year: number; monthIndex: number } | null {
