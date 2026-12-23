@@ -1,6 +1,6 @@
 "use client";
 
-import { useReducer } from "react";
+import { useEffect, useReducer, useRef } from "react";
 import { Money } from "@/components/money";
 import { previewCashflowRule } from "@/lib/cashflow-client";
 import { formatBrl, formatMonthLong } from "@/lib/cashflow-format";
@@ -20,6 +20,7 @@ import {
   outcomeText,
   pageOutcome,
   reducePreviewRows,
+  shouldApplyMoreAnswer,
 } from "@/lib/cashflow-preview-rows";
 import type { CashflowRulePreview, CashflowRulePreviewRow } from "@/lib/cashflow-types";
 
@@ -45,6 +46,22 @@ export function CashflowPreviewDetails({
   onRerun: () => void;
 }) {
   const [state, dispatch] = useReducer(reducePreviewRows, preview.rows, (rows) => initialPreviewRows(answerId, rows));
+  // Read when an answer arrives, not when the request started: a closed list or a replaced answer ignores it.
+  const mounted = useRef(false);
+  const currentAnswerId = useRef(answerId);
+  useEffect(() => {
+    currentAnswerId.current = answerId;
+  }, [answerId]);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  function applies(requestAnswerId: string): boolean {
+    return shouldApplyMoreAnswer(mounted.current, currentAnswerId.current, requestAnswerId);
+  }
 
   function showMore() {
     if (state.loading) return;
@@ -52,13 +69,16 @@ export function CashflowPreviewDetails({
     dispatch({ type: "start", answerId });
     previewCashflowRule(request, page, state.pageSize)
       .then((data) => {
+        if (!applies(answerId)) return;
         if (pageOutcome(state, data.rows.total) === "rerun") {
           onRerun();
           return;
         }
         dispatch({ type: "page", answerId, page, items: data.rows.items });
       })
-      .catch(() => dispatch({ type: "failed", answerId }));
+      .catch(() => {
+        if (applies(answerId)) dispatch({ type: "failed", answerId });
+      });
   }
 
   return (

@@ -10,6 +10,7 @@ import {
   pageOutcome,
   previewAnswerId,
   reducePreviewRows,
+  shouldApplyMoreAnswer,
   type PreviewRowsState,
 } from "./cashflow-preview-rows";
 import { BUCKET, type CashflowRulePreviewMonth, type CashflowRulePreviewOutcome, type CashflowRulePreviewRow, type CashflowRulePreviewRows } from "./cashflow-types";
@@ -148,5 +149,16 @@ describe("preview page URL", () => {
   it("carries the page and page size in the query and never the match text", () => {
     expect(rulesPreviewUrl(2, 20)).toMatch(/\/cashflow\/rules\/preview\?page=2&page_size=20$/);
     expect(rulesPreviewUrl()).toMatch(/\/cashflow\/rules\/preview$/);
+  });
+});
+
+describe("shouldApplyMoreAnswer", () => {
+  it.each([
+    [true, "a#1", "a#1", true],
+    [false, "a#1", "a#1", false],
+    [true, "a#2", "a#1", false],
+    [false, "a#2", "a#1", false],
+  ])("mounted %s, current %j, request %j applies %s", (mounted, current, request, expected) => {
+    expect(shouldApplyMoreAnswer(mounted, current, request)).toBe(expected);
   });
 });

@@ -99,6 +99,8 @@ export function reduceRuleForm(state: RuleFormState, action: RuleFormAction, cat
       return { ...state, preview: null, draft: { ...state.draft, newCategory: markNewCategoryTaken(state.draft.newCategory) } };
     }
     case "retry":
+      // A retry while a save is in flight or the form has ended would start a preview that no screen can use.
+      if (state.saving || state.terminal) return state;
       return { ...state, generation: state.generation + 1, preview: null, error: null };
     case "saveStart":
       return { ...state, saving: true, error: null };

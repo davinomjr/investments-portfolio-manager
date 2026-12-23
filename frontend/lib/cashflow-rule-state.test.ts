@@ -262,3 +262,15 @@ describe("accepted preview answers", () => {
     expect(after.answers).toBe(stale.answers);
   });
 });
+
+describe("retry while a save is in flight or the form ended", () => {
+  it("is ignored while saving", () => {
+    const saving = run(openForm(), { type: "saveStart" });
+    expect(run(saving, { type: "retry" })).toBe(saving);
+  });
+
+  it("is ignored once the form is terminal", () => {
+    const gone = run(openForm(), { type: "gone" });
+    expect(run(gone, { type: "retry" })).toBe(gone);
+  });
+});

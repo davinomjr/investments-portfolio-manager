@@ -87,3 +87,9 @@ export function hasMoreRows(state: PreviewRowsState): boolean {
 export function nextPreviewPage(state: PreviewRowsState): number {
   return state.page + 1;
 }
+
+// A Show More answer applies only while the list is mounted and still shows the answer that asked for it.
+// A late answer after the list closed, or after a new answer replaced it, must not rerun or change anything.
+export function shouldApplyMoreAnswer(mounted: boolean, currentAnswerId: string, requestAnswerId: string): boolean {
+  return mounted && currentAnswerId === requestAnswerId;
+}
