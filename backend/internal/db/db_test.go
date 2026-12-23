@@ -65,9 +65,6 @@ func TestMigrateCreatesAllTables(t *testing.T) {
 		"positions",
 		"asset_metadata",
 		"import_jobs",
-		"sentiment_snapshots",
-		"sentiment_sources",
-		"sentiment_refresh_log",
 	}
 	for _, table := range tables {
 		var name string

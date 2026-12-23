@@ -284,28 +284,6 @@ func TestImportPluggyRemovesLeftoverB3(t *testing.T) {
 	}
 }
 
-func TestLoadTrackedAssetsIncludesPluggyPositions(t *testing.T) {
-	svc := newTestServiceWithConfig(t, config.Config{DefaultUserID: 1})
-	ctx := context.Background()
-	if err := svc.upsertHoldings(ctx, []models.HoldingPayload{
-		{Ticker: "BBAS3", Quantity: 5, AveragePrice: 9, AssetType: "stock", Currency: "BRL", CompanyName: "BANCO DO BRASIL S.A."},
-	}, "pluggy"); err != nil {
-		t.Fatal(err)
-	}
-	if err := svc.upsertHoldings(ctx, []models.HoldingPayload{
-		{Ticker: "AAPL", Quantity: 1, AveragePrice: 100, AssetType: "stock", Currency: "USD"},
-	}, "ibkr"); err != nil {
-		t.Fatal(err)
-	}
-	tracked, err := svc.loadTrackedAssets(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(tracked) != 1 || tracked[0].Ticker != "BBAS3" || tracked[0].CompanyName != "BANCO DO BRASIL S.A." {
-		t.Fatalf("tracked assets: got %+v, want only BBAS3 with its company name", tracked)
-	}
-}
-
 func TestPluggyWithdrawn(t *testing.T) {
 	got := pluggyWithdrawn([]PluggyInvestment{
 		{ID: "a", Code: "HGRU11", Type: "EQUITY", Subtype: "REAL_ESTATE_FUND", Status: "TOTAL_WITHDRAWAL"},

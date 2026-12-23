@@ -8,7 +8,7 @@ This document provides guidance for AI assistants working in this repository. Th
 
 ## Project Overview
 
-A full-stack **Brazilian stock portfolio management application** that syncs holdings via Open Finance (Meu Pluggy) and IBKR Flex Query, shows allocation charts, runs Monte Carlo simulations, and surfaces quarterly earnings data.
+A full-stack **Brazilian stock portfolio management application** that syncs holdings via Open Finance (Meu Pluggy) and IBKR Flex Query, shows allocation charts, runs Monte Carlo simulations, and shows FII metrics and cash flow.
 
 **Tech stack:**
 
@@ -34,15 +34,13 @@ investments-portfolio-manager/
 │       ├── httpapi/router.go # Route registration & JSON handlers
 │       ├── models/models.go  # Shared response structs
 │       └── services/
-│           ├── service.go          # Core business logic (~1000 lines)
-│           ├── sentiment.go        # Sentiment analysis (~855 lines)
-│           ├── sentiment_test.go   # Sentiment unit tests
+│           ├── service.go          # Core business logic
 │           └── service_montecarlo_test.go
 ├── frontend/                 # Next.js dashboard
 │   ├── app/
 │   │   ├── layout.tsx        # Root layout + TopNav
 │   │   ├── page.tsx          # Portfolio dashboard (SSR)
-│   │   ├── results/page.tsx  # Quarterly results view
+│   │   ├── fiis/page.tsx     # FII metrics view
 │   │   └── simulator/page.tsx
 │   ├── components/           # All UI components
 │   └── lib/
@@ -111,7 +109,7 @@ There is no explicit build step for development. For production:
 
 - **Package layout follows clean architecture**: config → db → models → services → httpapi. Layers only import downward.
 - **All handlers live in `httpapi/router.go`**. A handler calls a `Service` method and writes JSON.
-- **The `Service` struct** (in the `services` package) is the only layer that touches the database. SQL lives inside the `services` package (`service.go` and the feature files such as `history.go`, `quotes.go`, `sentiment.go`, `pluggy_lots.go`) and `db.go`.
+- **The `Service` struct** (in the `services` package) is the only layer that touches the database. SQL lives inside the `services` package (`service.go` and the feature files such as `history.go`, `quotes.go`, `pluggy_lots.go`) and `db.go`.
 - **Error responses** always use `{"detail": "message"}` with an appropriate HTTP status code.
 - **Async jobs**: POST endpoints that trigger long-running work return `202 Accepted` with a job ID immediately; clients poll `GET /portfolio/import-jobs/latest`.
 - **CORS**: The CORS middleware (`router.go`) permits `http://localhost:3000` only. Update this if the frontend port changes.
@@ -120,12 +118,10 @@ There is no explicit build step for development. For production:
   - `DATABASE_URL` (default `../database/portfolio.db`)
   - `WORKER_DIR`, `WORKER_PYTHON`, `WORKER_MODULE`
   - `DATA_CACHE_DIR`
-  - `CVM_ITR_BASE_URL`
-  - `SENTIMENT_*` flags (enable/disable and tune sentiment feature)
   - `CASHFLOW_*` (all optional; comma separated lists, absent means off): `CASHFLOW_SALARY_ISPBS`, `CASHFLOW_PROVIDER_COMPANY_IDS` (14 digits each), `CASHFLOW_PROVIDER_ISPBS`, `CASHFLOW_MARKETPLACE_ISPBS`, `CASHFLOW_CONNECTED_ISPBS` (8 digits each), `CASHFLOW_LIQUIDITY_TICKERS`, `CASHFLOW_LIQUIDITY_MARKERS`, and `CASHFLOW_RESERVE_BRL` (a number above zero, no default). A malformed value stops startup with a message naming only the variable. Real values live in `.env` and Railway, never in the repo; check a change with a local start before setting Railway, because a malformed Railway value stops production from starting
 - **SQLite only** (`modernc.org/sqlite` — pure Go, no CGO). Do not introduce CGO or Postgres dependencies without discussion.
 - **Schema changes**: Add new `CREATE TABLE IF NOT EXISTS` or `ALTER TABLE` statements inside the migration function in `internal/db/db.go`. There is no external migration tool.
-- **Test style**: Table-driven tests, mock HTTP servers via `net/http/httptest`. See `sentiment_test.go` for the established pattern.
+- **Test style**: Table-driven tests, mock HTTP servers via `net/http/httptest`. See `pluggy_test.go` for the established pattern.
 
 ### TypeScript / Next.js (frontend)
 
@@ -163,9 +159,6 @@ Managed automatically by Go migrations in `internal/db/db.go`. Tables:
 | `positions` | Holdings: quantity, average price, broker, import source |
 | `asset_metadata` | Company name, tax ID (CNPJ) |
 | `import_jobs` | Async job tracking (status: pending/running/done/error) |
-| `sentiment_snapshots` | Cached sentiment scores with TTL |
-| `sentiment_sources` | Individual data points feeding a snapshot |
-| `sentiment_refresh_log` | Audit trail for sentiment refreshes |
 | `positions.avg_price_manual` | User-entered average price; `upsertHoldings` keeps it over the source's value |
 | `dismissed_removed_positions` | Removed positions the user dismissed (ticker + dismissed snapshot date) |
 | `position_snapshots` | One row per position per day (BRT), written after each successful sync; feeds the growth chart |
@@ -195,8 +188,7 @@ Reference DDL for the original PostgreSQL design is in `database/init.sql` (not 
 | `GET` | `/portfolio/import-jobs/latest` | Latest import job status |
 | `POST` | `/portfolio/import-ibkr` | IBKR Flex Query sync (202) |
 | `GET` | `/portfolio/monte-carlo` | Run Monte Carlo simulation |
-| `GET` | `/portfolio/sentiment` | Sentiment analysis snapshot |
-| `GET` | `/portfolio/results` | Quarterly earnings results |
+| `GET` | `/fiis/latest-results` | Metrics for held FIIs (Fundamentus scrape plus quotes) |
 | `POST` | `/portfolio/import-pluggy` | Open Finance sync via Meu Pluggy (202); also removes leftover `source='b3'` positions |
 | `POST` | `/portfolio/import-pluggy-accounts` | Pluggy accounts, transactions and bills sync (202 + job; 400 not configured; 409 while a `pluggy_accounts` job is running and younger than 5 min) |
 | `GET` | `/portfolio/pluggy/preview` | Mapped Pluggy holdings without writing (`?raw=1` adds the raw API payload) |

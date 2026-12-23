@@ -61,28 +61,6 @@ type PortfolioResponse struct {
 	Allocations        []AllocationItem `json:"allocations"`
 }
 
-type QuarterlyResultItem struct {
-	Ticker      string           `json:"ticker"`
-	CompanyName string           `json:"company_name,omitempty"`
-	AssetType   string           `json:"asset_type"`
-	ReportDate  string           `json:"report_date,omitempty"`
-	Revenue          *float64         `json:"revenue"`
-	NetIncome        *float64         `json:"net_income"`
-	NetMargin        *float64         `json:"net_margin"`
-	DividendYield12M *float64         `json:"dividend_yield_12m"`
-	Sentiment   *TickerSentiment `json:"sentiment"`
-	Highlights  []string         `json:"highlights"`
-	Status      string           `json:"status"`
-	Message     string           `json:"message,omitempty"`
-}
-
-type QuarterlyResultsResponse struct {
-	Provider   string                `json:"provider"`
-	Configured bool                  `json:"configured"`
-	Message    string                `json:"message,omitempty"`
-	Items      []QuarterlyResultItem `json:"items"`
-}
-
 type MonteCarloParams struct {
 	Years          int     `json:"years"`
 	Simulations    int     `json:"simulations"`
@@ -154,30 +132,6 @@ type FIIResultItem struct {
 
 type FIIResultsResponse struct {
 	Items []FIIResultItem `json:"items"`
-}
-
-type SentimentSource struct {
-	SourceType  string   `json:"source_type"`
-	Provider    string   `json:"provider"`
-	Title       string   `json:"title"`
-	URL         string   `json:"url"`
-	PublishedAt string   `json:"published_at,omitempty"`
-	Excerpt     string   `json:"excerpt,omitempty"`
-	Score       *float64 `json:"score"`
-	Weight      float64  `json:"weight"`
-}
-
-type TickerSentiment struct {
-	Status          string            `json:"status"`
-	Label           string            `json:"label,omitempty"`
-	Score           *float64          `json:"score"`
-	Confidence      *float64          `json:"confidence"`
-	Trend           string            `json:"trend,omitempty"`
-	SourceCount     int               `json:"source_count"`
-	LastRefreshedAt string            `json:"last_refreshed_at,omitempty"`
-	IsStale         bool              `json:"is_stale"`
-	Message         string            `json:"message,omitempty"`
-	Sources         []SentimentSource `json:"sources"`
 }
 
 // RemovedPosition is a position held recently (per the daily snapshots) that

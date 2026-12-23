@@ -15,7 +15,7 @@ The backend keeps the same split as the old Python service, but in Go:
 - `internal/httpapi`
   - route registration, JSON responses, CORS
 - `internal/services`
-  - portfolio import orchestration, DB reads, CVM quarterly results
+  - portfolio import orchestration, DB reads
 - `internal/models`
   - transport structs returned to the frontend
 
@@ -31,7 +31,6 @@ The intent is:
 - `GET /portfolio`
 - `GET /positions`
 - `POST /portfolio/import-file`
-- `GET /stocks/latest-results`
 
 ## Defaults
 
