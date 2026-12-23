@@ -86,9 +86,10 @@ Runs the dashboard, the cash flow form and the Rules page on a phone against a l
 
 ```bash
 make cashflow-fake-db                       # once; writes database/cashflow-fake.db and .env; refuses to overwrite
-set -a; . database/cashflow-fake.env; set +a
-(cd backend && go run ./cmd/api)            # API on 127.0.0.1:8000
-(cd frontend && npx next dev -H 0.0.0.0 -p 3000)   # dashboard on all interfaces, port 3000
+# In a fresh terminal, so no real credentials are exported in the shell:
+(set -a; . database/cashflow-fake.env; set +a; cd backend && go run ./cmd/api)   # API on 127.0.0.1:8000
+# In another terminal: the variables set inline override frontend/.env.local, which points at the real API.
+(cd frontend && INTERNAL_API_BASE_URL=http://127.0.0.1:8000 NEXT_PUBLIC_API_BASE_URL=/api NEXT_PUBLIC_BASE_PATH= npx next dev -H 0.0.0.0 -p 3000)   # dashboard on all interfaces, port 3000
 ipconfig getifaddr en0                      # the Mac's LAN address
 ```
 
