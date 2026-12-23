@@ -15,6 +15,8 @@ import {
   similarPreviewRefusal,
   similarProbeBody,
   similarReason,
+  OVERRIDE_NOTE_TEXT,
+  overrideNoteText,
 } from "./cashflow-apply-similar";
 import { NATURAL_KIND, UNTYPED_MOVE, type OverrideForm } from "./cashflow-override";
 import { newCategoryDraft } from "./cashflow-new-category";
@@ -363,5 +365,18 @@ describe("similarCanSave", () => {
   it("refuses when the choice has no category the form can name", () => {
     const none = similarDraft(row(), formOf({ category: "" }), NO_FORM_CATEGORY, null, TEXT);
     expect(similarCanSave(readyState(none), NO_FORM_CATEGORY, null)).toBe(false);
+  });
+});
+
+describe("overrideNoteText", () => {
+  it.each([
+    [false, OVERRIDE_NOTE_TEXT],
+    [true, null],
+  ])("applyChecked %s shows %j", (applyChecked, expected) => {
+    expect(overrideNoteText(applyChecked)).toBe(expected);
+  });
+
+  it("keeps the single-row wording when the box is off", () => {
+    expect(OVERRIDE_NOTE_TEXT).toBe("An override changes only what is set and survives re-syncs.");
   });
 });
