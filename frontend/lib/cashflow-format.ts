@@ -1,4 +1,5 @@
 import { DELTA_FLAG, type Delta } from "./cashflow-types";
+import { BAD_TEXT_CLASS, FAINT_TEXT_CLASS, GOOD_TEXT_CLASS } from "./cashflow-style";
 
 export const NO_VALUE = "—";
 const FLOAT_SNAP_DECIMALS = 9;
@@ -11,9 +12,9 @@ const NEW_LABEL = "new";
 const USUALLY_PREFIX = "usually";
 
 const TONE = {
-  GOOD: "text-emerald-300",
-  BAD: "text-rose-300",
-  MUTED: "text-white/45",
+  GOOD: GOOD_TEXT_CLASS,
+  BAD: BAD_TEXT_CLASS,
+  MUTED: FAINT_TEXT_CLASS,
 } as const;
 
 const MONTH_NAMES = [
