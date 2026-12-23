@@ -90,10 +90,13 @@ export function CashflowRuleForm({
   rule,
   onBack,
   onSaved,
+  onStale,
 }: {
   rule: CashflowRuleView | null;
   onBack: () => void;
   onSaved: () => void;
+  // Called when the rule is gone or changed elsewhere, so the list behind the form can be read again.
+  onStale?: () => void;
 }) {
   const { categories, refreshCategories } = useCashflowOverrides();
   const idBase = useId();
@@ -108,6 +111,8 @@ export function CashflowRuleForm({
   // The effect below must not re-run when the context hands over a new refresh function.
   const refreshRef = useRef(refreshCategories);
   refreshRef.current = refreshCategories;
+  const staleRef = useRef(onStale);
+  staleRef.current = onStale;
 
   const body = useMemo(() => ruleBody(state.draft, categories), [state.draft, categories]);
   const key = previewKeyFor(state, categories);
@@ -142,6 +147,7 @@ export function CashflowRuleForm({
           if (cancelled) return;
           if (isRuleGone(failure)) {
             dispatch({ type: "gone" });
+            staleRef.current?.();
             return;
           }
           if (isCategoryTaken(failure)) {
@@ -190,6 +196,7 @@ export function CashflowRuleForm({
     } catch (failure) {
       if (isRuleGone(failure)) {
         dispatch({ type: "gone" });
+        staleRef.current?.();
         return;
       }
       if (draft.newCategory !== null && isCategoryTaken(failure)) {
@@ -199,6 +206,7 @@ export function CashflowRuleForm({
       }
       if (isRuleChanged(failure)) {
         dispatch({ type: "saveChanged" });
+        staleRef.current?.();
         await reloadRule();
         return;
       }

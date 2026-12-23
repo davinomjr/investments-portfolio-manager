@@ -1,6 +1,6 @@
 import type { Route } from "next";
-import { CATEGORY_DELETE_FAILED_MESSAGE } from "./cashflow-messages";
-import type { CashflowRulePreview, RuleDeleteSummary } from "./cashflow-types";
+import { CATEGORY_DELETE_FAILED_MESSAGE, CashflowFetchError } from "./cashflow-messages";
+import type { CashflowRulePreview, CashflowRuleView, RuleDeleteSummary } from "./cashflow-types";
 
 export const RULES_MANAGE_LABEL = {
   EDIT: "Edit",
@@ -18,18 +18,23 @@ export const RULES_MANAGE_LABEL = {
   RELOAD_FAILED: "Could not reload the rule. Nothing was deleted.",
   CHANGED: "This rule changed elsewhere. Nothing was deleted; the rule was reloaded and checked again.",
   GONE: "This rule no longer exists.",
+  UNCONFIRMED: "Could not confirm the delete.",
   KEEPS_MANUAL: "Manual edits stay.",
   NOT_RESTORED: "Earlier edits on rows that followed this rule do not come back; they were cleared when the rule was made.",
   NO_ROWS_CHANGE: "No rows change.",
   CATEGORY_IN_USE: "This category is in use now. Nothing was deleted.",
   CATEGORY_GONE: "This category no longer exists.",
+  CATEGORY_UNCONFIRMED: "Could not confirm the delete.",
 } as const;
 
 const RULES_PAGE_PATH = "/cashflow/rules";
 const RULE_QUERY_KEY = "rule";
-// Each target is worded for one row ("its") and for several ("their").
-const ORIGINAL_TARGET = { one: "its original classification", many: "their original classification" };
-const OLDER_RULE_TARGET = { one: "an older rule that also matches", many: "an older rule that also matches" };
+const ORIGINAL_TARGET = "their original classification";
+const OLDER_RULE_TARGET = "an older rule that also matches";
+const STATUS_NO_RESPONSE = 0;
+const STATUS_SERVER_ERROR = 500;
+const STATUS_CONFLICT = 409;
+const STATUS_NOT_FOUND = 404;
 
 // The body of DELETE /cashflow/rules/{id}: the revision the owner last read.
 export function ruleDeleteBody(revision: number): { revision: number } {
@@ -51,8 +56,19 @@ export function deleteSummaryFrom(preview: CashflowRulePreview): RuleDeleteSumma
   return preview.delete ?? null;
 }
 
-function goBackLine(count: number, target: { one: string; many: string }): string {
-  return count === 1 ? `1 row goes back to ${target.one}.` : `${count} rows go back to ${target.many}.`;
+// No response, or a server error: the server may have deleted it, so the owner is told it is not known.
+export function isUnconfirmedStatus(status: number): boolean {
+  return status === STATUS_NO_RESPONSE || status >= STATUS_SERVER_ERROR;
+}
+
+// A failure whose outcome is not known: it did not reach a definite answer, or the answer was a server error.
+export function isUnconfirmedFailure(failure: unknown): boolean {
+  if (!(failure instanceof CashflowFetchError)) return true;
+  return isUnconfirmedStatus(failure.status);
+}
+
+function goBackLine(count: number, target: string): string {
+  return count === 1 ? `1 row goes back to ${target}.` : `${count} rows go back to ${target}.`;
 }
 
 // The lines the delete dialog shows before the owner confirms: where rows go back, what stays, and what does not return.
@@ -70,13 +86,12 @@ export function ownerCategoryAction(category: { in_use: boolean }): "delete" | "
   return category.in_use ? "in_use" : "delete";
 }
 
-const STATUS_CONFLICT = 409;
-const STATUS_NOT_FOUND = 404;
-
-// The note after a refused category delete: 409 means it came into use, 404 that it is gone, anything else a failure.
+// The note after a category delete. 409 means it came into use, 404 that it is gone; no response or a 5xx is not
+// known; any other refusal definitely deleted nothing.
 export function categoryDeleteNote(status: number): string {
   if (status === STATUS_CONFLICT) return RULES_MANAGE_LABEL.CATEGORY_IN_USE;
   if (status === STATUS_NOT_FOUND) return RULES_MANAGE_LABEL.CATEGORY_GONE;
+  if (isUnconfirmedStatus(status)) return RULES_MANAGE_LABEL.CATEGORY_UNCONFIRMED;
   return CATEGORY_DELETE_FAILED_MESSAGE;
 }
 
@@ -98,10 +113,11 @@ export function ruleCardElementId(ruleId: string): string {
 
 export type RuleDeleteStatus = "checking" | "ready" | "failed" | "deleting" | "changed" | "gone";
 
-// One open delete dialog. Delete is on only when the status is ready, so nothing is deleted before the preview is shown.
+// One open delete dialog. The rule is the whole stored rule as last read: its heading and revision come from it,
+// and a reload replaces it. Delete is on only when the status is ready.
 export type RuleDeleteState = {
   status: RuleDeleteStatus;
-  revision: number;
+  rule: CashflowRuleView;
   // Counts checks; an answer is applied only for the generation that asked for it.
   generation: number;
   summary: RuleDeleteSummary | null;
@@ -114,13 +130,14 @@ export type RuleDeleteAction =
   | { type: "retry" }
   | { type: "deleteStart" }
   | { type: "deleteFailed"; message: string }
+  | { type: "deleteUnconfirmed" }
   | { type: "changed" }
-  | { type: "reloaded"; revision: number }
+  | { type: "reloaded"; rule: CashflowRuleView }
   | { type: "reloadFailed" }
   | { type: "gone" };
 
-export function initialRuleDelete(revision: number): RuleDeleteState {
-  return { status: "checking", revision, generation: 0, summary: null, error: null };
+export function initialRuleDelete(rule: CashflowRuleView): RuleDeleteState {
+  return { status: "checking", rule, generation: 0, summary: null, error: null };
 }
 
 // The dialog closes by Escape or the X only when no delete is in flight.
@@ -144,12 +161,15 @@ export function reduceRuleDelete(state: RuleDeleteState, action: RuleDeleteActio
       return { ...state, status: "deleting", error: null };
     case "deleteFailed":
       return { ...state, status: "ready", error: action.message };
+    case "deleteUnconfirmed":
+      // Not known whether it was deleted: Retry checks the rule again, and a rule that is gone answers so.
+      return { ...state, status: "failed", summary: null, error: RULES_MANAGE_LABEL.UNCONFIRMED };
     case "changed":
       // The summary no longer applies; the rule is read again before the preview runs.
       return { ...state, status: "changed", summary: null, error: RULES_MANAGE_LABEL.CHANGED };
     case "reloaded":
       if (state.status !== "changed") return state;
-      return { ...state, status: "checking", revision: action.revision, generation: state.generation + 1, summary: null };
+      return { ...state, status: "checking", rule: action.rule, generation: state.generation + 1, summary: null };
     case "reloadFailed":
       return { ...state, status: "failed", summary: null, error: RULES_MANAGE_LABEL.RELOAD_FAILED };
     case "gone":

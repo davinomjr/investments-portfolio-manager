@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useReducer } from "react";
+import { useEffect, useReducer, useRef } from "react";
 import { CashflowSidePanel } from "@/components/cashflow-side-panel";
 import { deleteCashflowRule, fetchCashflowRules, previewCashflowRuleDelete } from "@/lib/cashflow-client";
 import { RULE_DELETE_FAILED_MESSAGE, RULE_PREVIEW_FAILED_MESSAGE } from "@/lib/cashflow-messages";
@@ -11,6 +11,7 @@ import {
   deleteSummaryFrom,
   deleteSummaryLines,
   initialRuleDelete,
+  isUnconfirmedFailure,
   reduceRuleDelete,
 } from "@/lib/cashflow-rules-manage";
 import { ruleCardView } from "@/lib/cashflow-rules-page";
@@ -35,9 +36,13 @@ export function CashflowRuleDelete({
   // Reloads the Rules page list when the rule changed or is gone.
   onListChanged: () => void;
 }) {
-  const [state, dispatch] = useReducer(reduceRuleDelete, rule.revision, initialRuleDelete);
-  const ruleId = rule.id;
+  // The dialog's rule is the stored rule as last read; a reload replaces it, so the heading and revision follow it.
+  const [state, dispatch] = useReducer(reduceRuleDelete, rule, initialRuleDelete);
+  const ruleId = state.rule.id;
   const { status, generation } = state;
+  // The page passes a new callback each render; the check must not restart for that.
+  const listChangedRef = useRef(onListChanged);
+  listChangedRef.current = onListChanged;
 
   // A check reads the rows the rule decides; it writes nothing and takes no revision.
   useEffect(() => {
@@ -52,21 +57,25 @@ export function CashflowRuleDelete({
       })
       .catch((failure: unknown) => {
         if (cancelled) return;
-        if (isRuleGone(failure)) dispatch({ type: "gone" });
-        else dispatch({ type: "checkFailed", generation, message: RULE_PREVIEW_FAILED_MESSAGE });
+        if (isRuleGone(failure)) {
+          dispatch({ type: "gone" });
+          listChangedRef.current();
+          return;
+        }
+        dispatch({ type: "checkFailed", generation, message: RULE_PREVIEW_FAILED_MESSAGE });
       });
     return () => {
       cancelled = true;
     };
   }, [status, generation, ruleId]);
 
-  // Reads the rule's current revision after a 409, so the preview can run again for it.
-  function reloadRevision() {
+  // Reads the rule again after a 409, so the heading, the revision and the preview all come from the stored rule.
+  function reloadRule() {
     return fetchCashflowRules()
       .then((list) => {
         const fresh = list.rules.find((candidate) => candidate.id === ruleId);
         if (fresh === undefined) dispatch({ type: "gone" });
-        else dispatch({ type: "reloaded", revision: fresh.revision });
+        else dispatch({ type: "reloaded", rule: fresh });
       })
       .catch(() => dispatch({ type: "reloadFailed" }));
   }
@@ -74,17 +83,22 @@ export function CashflowRuleDelete({
   async function remove() {
     dispatch({ type: "deleteStart" });
     try {
-      await deleteCashflowRule(ruleId, state.revision);
+      await deleteCashflowRule(ruleId, state.rule.revision);
       onDeleted();
     } catch (failure) {
       if (isRuleChanged(failure)) {
         dispatch({ type: "changed" });
         onListChanged();
-        await reloadRevision();
+        await reloadRule();
         return;
       }
       if (isRuleGone(failure)) {
         dispatch({ type: "gone" });
+        onListChanged();
+        return;
+      }
+      if (isUnconfirmedFailure(failure)) {
+        dispatch({ type: "deleteUnconfirmed" });
         onListChanged();
         return;
       }
@@ -112,7 +126,7 @@ export function CashflowRuleDelete({
   return (
     <CashflowSidePanel title={RULES_MANAGE_LABEL.RULE_DELETE_HEADING} onClose={closePanel} closeDisabled={deleting} footer={footer}>
       <div className="flex min-w-0 flex-col gap-4">
-        <p className="break-words text-base font-semibold">{ruleCardView(rule).matchLine}</p>
+        <p className="break-words text-base font-semibold">{ruleCardView(state.rule).matchLine}</p>
         {status === "checking" ? (
           <p role="status" className={`break-words text-sm ${MUTED_TEXT_CLASS}`}>
             {RULES_MANAGE_LABEL.CHECKING}

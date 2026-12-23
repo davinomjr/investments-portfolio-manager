@@ -119,9 +119,11 @@ export function CashflowRulesPage() {
   }, []);
 
   const list = rules.rules;
-  // Brings the named card into view once the list is on the page.
+  // Brings the named card into view once per id; a later reload leaves the owner's scroll position alone.
+  const scrolledIdRef = useRef<string | null>(null);
   useEffect(() => {
-    if (focusedRuleId === null || list === null) return;
+    if (focusedRuleId === null || list === null || scrolledIdRef.current === focusedRuleId) return;
+    scrolledIdRef.current = focusedRuleId;
     document.getElementById(ruleCardElementId(focusedRuleId))?.scrollIntoView({ block: "center" });
   }, [focusedRuleId, list]);
 
@@ -200,7 +202,12 @@ export function CashflowRulesPage() {
                       </button>
                       <div className="flex flex-wrap gap-2">
                         {rule.editable ? (
-                          <button type="button" onClick={() => setEditing(rule)} className={ACTION_BUTTON_CLASS}>
+                          <button
+                            type="button"
+                            onClick={() => setEditing(rule)}
+                            disabled={categoryState.categories === null}
+                            className={ACTION_BUTTON_CLASS}
+                          >
                             {RULES_MANAGE_LABEL.EDIT}
                           </button>
                         ) : null}
@@ -251,7 +258,12 @@ export function CashflowRulesPage() {
         {editing !== null ? (
           <CashflowRuleForm
             rule={editing}
-            onBack={() => setEditing(null)}
+            // Closing re-reads the list, so a rule that was gone or changed is shown as it is now.
+            onBack={() => {
+              setEditing(null);
+              void loadRules();
+            }}
+            onStale={() => void loadRules()}
             onSaved={() => {
               setEditing(null);
               void loadRules(true);
