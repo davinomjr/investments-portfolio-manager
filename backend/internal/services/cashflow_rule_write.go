@@ -138,6 +138,55 @@ func ParseCashflowRuleEditBody(body []byte) (CashflowRuleEdit, error) {
 	return CashflowRuleEdit{Draft: d, Revision: rev}, nil
 }
 
+// CashflowRulePreviewRequest is a parsed POST /cashflow/rules/preview body. An empty RuleID is a create draft;
+// Delete is set when the body names a rule and nothing else; otherwise the body is an edit draft of RuleID.
+type CashflowRulePreviewRequest struct {
+	RuleID string
+	Delete bool
+	Draft  CashflowRuleDraft
+}
+
+// ParseCashflowRulePreviewBody decodes a preview body. Without rule_id it is the create body. With rule_id and
+// no draft key it is a delete. With rule_id and a draft it is the edit body: no transaction, no month.
+func ParseCashflowRulePreviewBody(body []byte) (CashflowRulePreviewRequest, error) {
+	top, err := cashflowStrictObject(body, "rule_id", "match", "account_type", "direction", "result", "new_category", "transaction_id", "month_offset")
+	if err != nil {
+		return CashflowRulePreviewRequest{}, errRuleInvalid
+	}
+	id, hasID, err := cashflowOptionalStringSet(top, "rule_id")
+	if err != nil {
+		return CashflowRulePreviewRequest{}, errRuleInvalid
+	}
+	if !hasID {
+		d, err := ParseCashflowRuleBody(body)
+		return CashflowRulePreviewRequest{Draft: d}, err
+	}
+	if id == "" {
+		return CashflowRulePreviewRequest{}, errRuleInvalid
+	}
+	draftKeys := []string{"match", "account_type", "direction", "result", "new_category", "transaction_id", "month_offset"}
+	drafted := false
+	for _, k := range draftKeys {
+		if _, ok := top[k]; ok {
+			drafted = true
+		}
+	}
+	if !drafted {
+		return CashflowRulePreviewRequest{RuleID: id, Delete: true}, nil
+	}
+	if _, ok := top["transaction_id"]; ok {
+		return CashflowRulePreviewRequest{}, errRuleInvalid
+	}
+	if _, ok := top["month_offset"]; ok {
+		return CashflowRulePreviewRequest{}, errRuleInvalid
+	}
+	d, err := cashflowParseRuleFields(top)
+	if err != nil {
+		return CashflowRulePreviewRequest{}, errRuleInvalid
+	}
+	return CashflowRulePreviewRequest{RuleID: id, Draft: d}, nil
+}
+
 // ParseCashflowRuleRevision decodes a DELETE body, which carries only the revision the client last read.
 func ParseCashflowRuleRevision(body []byte) (int, error) {
 	top, err := cashflowStrictObject(body, "revision")

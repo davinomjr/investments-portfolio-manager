@@ -89,7 +89,9 @@ func TestCashflowRulePreviewStatusAndFixedTexts(t *testing.T) {
 		detail string
 	}{
 		{"valid draft", ok, http.StatusOK, ""},
-		{"unknown key", strings.Replace(ok, "{", `{"rule_id":"x",`, 1), http.StatusBadRequest, "invalid rule"},
+		{"unknown key", strings.Replace(ok, "{", `{"bogus":"x",`, 1), http.StatusBadRequest, "invalid rule"},
+		{"unknown rule", strings.Replace(ok, "{", `{"rule_id":"fake-missing",`, 1), http.StatusNotFound, "rule not found"},
+		{"edit with transaction", strings.Replace(ok, "{", `{"rule_id":"fake-missing","transaction_id":"fake-tx",`, 1), http.StatusBadRequest, "invalid rule"},
 		{"short match", cashflowRuleCreateJSON(t, map[string]any{"match": "ab", "account_type": "BANK", "result": map[string]any{"category": seed}}), http.StatusBadRequest, "invalid rule"},
 		{"unknown row", cashflowRuleCreateJSON(t, map[string]any{"match": match, "account_type": "BANK", "result": map[string]any{"category": seed}, "transaction_id": "fake-missing"}), http.StatusNotFound, "transaction not found"},
 		{"month without row", cashflowRuleCreateJSON(t, map[string]any{"match": match, "account_type": "BANK", "result": map[string]any{"category": seed}, "month_offset": 1}), http.StatusBadRequest, "invalid rule"},

@@ -107,9 +107,18 @@ func cashflowPreviewDiff(before, after []cashflowClassified) (changed int, month
 // every matching row's after outcome, changed flag and manual flag against what the save stored.
 func cashflowPreviewSaveAndCompare(t *testing.T, svc *Service, draft CashflowRuleDraft, prev models.CashflowRulePreview) {
 	t.Helper()
+	cashflowPreviewCompareSave(t, svc, prev, func() error {
+		_, err := svc.CreateCashflowRule(context.Background(), draft)
+		return err
+	})
+}
+
+// cashflowPreviewCompareSave runs save, which must succeed, and checks the preview against what it stored.
+func cashflowPreviewCompareSave(t *testing.T, svc *Service, prev models.CashflowRulePreview, save func() error) {
+	t.Helper()
 	before, beforeMonths := cashflowPreviewObserved(t, svc)
-	if _, err := svc.CreateCashflowRule(context.Background(), draft); err != nil {
-		t.Fatalf("create: %v", err)
+	if err := save(); err != nil {
+		t.Fatalf("save: %v", err)
 	}
 	after, afterMonths := cashflowPreviewObserved(t, svc)
 	changed, months := cashflowPreviewDiff(before, after)
@@ -344,6 +353,7 @@ func TestCashflowRowPagesHugePageIsEmpty(t *testing.T) {
 // results), stored rules (one skipped), and random drafts. Every draft is previewed, then saved when it can be.
 func TestPreviewCashflowRuleSeededRandomMatchesSave(t *testing.T) {
 	var refused, saved, changedSaves, skippedRevived int
+	var edits, editChanges, deletes, deleteChanges int
 	for seed := int64(1); seed <= 80; seed++ {
 		t.Run(fmt.Sprintf("seed-%d", seed), func(t *testing.T) {
 			rng := rand.New(rand.NewSource(seed))
@@ -376,12 +386,112 @@ func TestPreviewCashflowRuleSeededRandomMatchesSave(t *testing.T) {
 				}
 				cashflowPreviewSaveAndCompare(t, svc, draft, prev)
 			}
+			e, ec, d, dc := cashflowPreviewRandomStored(t, svc, rng, spendName, incomeName, rowIDs)
+			edits, editChanges, deletes, deleteChanges = edits+e, editChanges+ec, deletes+d, deleteChanges+dc
 		})
 	}
 	t.Logf("drafts refused or undecided=%d saved=%d saves that changed rows=%d revived-skipped-rule saves=%d", refused, saved, changedSaves, skippedRevived)
+	t.Logf("edits saved=%d that changed rows=%d; deletes saved=%d that changed rows=%d", edits, editChanges, deletes, deleteChanges)
 	if saved < 40 || changedSaves < 20 || skippedRevived < 1 {
 		t.Fatalf("random run exercises too little: saved=%d changed=%d revived=%d", saved, changedSaves, skippedRevived)
 	}
+	if edits < 40 || editChanges < 10 || deletes < 40 || deleteChanges < 10 {
+		t.Fatalf("random run exercises too few edits or deletes: edits=%d changed=%d deletes=%d changed=%d", edits, editChanges, deletes, deleteChanges)
+	}
+}
+
+// cashflowPreviewRandomStored edits and deletes random stored rules. Each is previewed first; a refused edit
+// must be refused by the save with the same error, and every other save must match its preview and the
+// observed rows. It returns the saves made and how many changed rows.
+func cashflowPreviewRandomStored(t *testing.T, svc *Service, rng *rand.Rand, spendName, incomeName string, ids []string) (edits, editChanges, deletes, deleteChanges int) {
+	t.Helper()
+	ctx := context.Background()
+	for range 2 {
+		st := cashflowPreviewRandomRule(t, svc, rng)
+		fields := cashflowPreviewRandomDraft(rng, spendName, incomeName, ids)
+		delete(fields, "transaction_id")
+		delete(fields, "month_offset")
+		fields["rule_id"] = st.Stored.ID
+		req, err := ParseCashflowRulePreviewBody(cashflowRuleBody(t, fields))
+		if err != nil {
+			t.Fatalf("parse edit body: %v", err)
+		}
+		prev, perr := svc.PreviewCashflowRuleEdit(ctx, req.RuleID, req.Draft, CashflowRulePreviewFilter{PageSize: cashflowPreviewRowsMax})
+		if perr != nil {
+			pre := cashflowRuleState(t, svc)
+			if _, serr := svc.UpdateCashflowRule(ctx, st.Stored.ID, CashflowRuleEdit{Draft: req.Draft, Revision: st.Stored.Revision}); !errors.Is(serr, perr) {
+				t.Fatalf("edit preview said %v, save said %v", perr, serr)
+			}
+			if cashflowRuleState(t, svc) != pre {
+				t.Fatal("refused edit wrote")
+			}
+			continue
+		}
+		cashflowPreviewCompareSave(t, svc, prev, func() error {
+			_, err := svc.UpdateCashflowRule(ctx, st.Stored.ID, CashflowRuleEdit{Draft: req.Draft, Revision: st.Stored.Revision})
+			return err
+		})
+		edits++
+		if prev.Changed > 0 {
+			editChanges++
+		}
+	}
+	for range 2 {
+		st := cashflowPreviewRandomRule(t, svc, rng)
+		prev, err := svc.PreviewCashflowRuleDelete(ctx, st.Stored.ID, CashflowRulePreviewFilter{PageSize: cashflowPreviewRowsMax})
+		if err != nil {
+			t.Fatalf("delete preview: %v", err)
+		}
+		before, _ := cashflowPreviewObserved(t, svc)
+		cashflowPreviewCompareSave(t, svc, prev, func() error {
+			return svc.DeleteCashflowRule(ctx, st.Stored.ID, st.Stored.Revision)
+		})
+		after, _ := cashflowPreviewObserved(t, svc)
+		cashflowPreviewCheckDeleteSplit(t, prev, st.Stored.ID, before, after)
+		deletes++
+		if prev.Changed > 0 {
+			deleteChanges++
+		}
+	}
+	return edits, editChanges, deletes, deleteChanges
+}
+
+// cashflowPreviewCheckDeleteSplit checks the delete split against the observed rows: every row the rule decided
+// goes back to no rule or to a rule that still decides it.
+func cashflowPreviewCheckDeleteSplit(t *testing.T, prev models.CashflowRulePreview, id string, before, after []cashflowClassified) {
+	t.Helper()
+	afterByID := map[string]cashflowClassified{}
+	for _, r := range after {
+		afterByID[r.Input.Row.ID] = r
+	}
+	decided, original, older := 0, 0, 0
+	for _, r := range before {
+		if r.Result.RuleID != id {
+			continue
+		}
+		decided++
+		if afterByID[r.Input.Row.ID].Result.RuleID == "" {
+			original++
+		} else {
+			older++
+		}
+	}
+	if prev.Matches != decided || prev.Delete == nil || prev.Delete.ToOriginal != original || prev.Delete.ToOlderRule != older {
+		t.Fatalf("delete preview matches=%d split=%+v, observed decided=%d original=%d older=%d", prev.Matches, prev.Delete, decided, original, older)
+	}
+}
+
+// cashflowPreviewRandomRule returns a random stored rule, valid or skipped.
+func cashflowPreviewRandomRule(t *testing.T, svc *Service, rng *rand.Rand) db.CashflowRuleStatus {
+	t.Helper()
+	data, err := svc.loadCashflow(context.Background())
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if len(data.StoredRules) == 0 {
+		t.Fatal("no stored rules to pick")
+	}
+	return data.StoredRules[rng.Intn(len(data.StoredRules))]
 }
 
 // cashflowPreviewRandomFixture builds a bank and a card with random rows and edits, one stored rule that the

@@ -382,6 +382,24 @@ type CashflowRulePreview struct {
 	TransactionDecided *bool                      `json:"transaction_decided"`
 	Months             []CashflowRulePreviewMonth `json:"months"`
 	Rows               CashflowRulePreviewRows    `json:"rows"`
+	// Overlap is set for a create or an edit; Delete is set for a delete.
+	Overlap *CashflowRulePreviewOverlap `json:"overlap,omitempty"`
+	Delete  *CashflowRulePreviewDelete  `json:"delete,omitempty"`
+}
+
+// CashflowRulePreviewOverlap counts, over the rows a saved rule reaches: AlsoMatchedOlderRows are rows it decides
+// that an older rule also matches. NewerRules and NewerRows count the newer rules that decide some of them, and those rows.
+type CashflowRulePreviewOverlap struct {
+	AlsoMatchedOlderRows int `json:"also_matched_older_rows"`
+	NewerRules           int `json:"newer_rules_win"`
+	NewerRows            int `json:"newer_rules_win_rows"`
+}
+
+// CashflowRulePreviewDelete splits the rows a deleted rule decides: back to their classification without any
+// rule, or to an older rule that also matches.
+type CashflowRulePreviewDelete struct {
+	ToOriginal  int `json:"to_original"`
+	ToOlderRule int `json:"to_older_rule"`
 }
 
 // CashflowRulePreviewMonth is one month whose rows change, with its totals before and after the draft.

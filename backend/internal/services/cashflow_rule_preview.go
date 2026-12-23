@@ -7,11 +7,23 @@ import (
 
 	"investments-portfolio-manager/backend/internal/db"
 	"investments-portfolio-manager/backend/internal/models"
+	"investments-portfolio-manager/backend/internal/piimask"
 )
 
 // CashflowRulePreviewFilter pages the matching rows of a preview. A zero page size takes the row default.
 type CashflowRulePreviewFilter struct {
 	Page, PageSize int
+}
+
+// cashflowPreviewSpec says which rows a preview reaches and how the saved rule sits in the list.
+type cashflowPreviewSpec struct {
+	accountType string
+	// reach is the draft as a rule. It is nil for a delete.
+	reach *db.ResolvedCashflowRule
+	// deleteID is the rule a delete removes. Its rows are the rows it decides now.
+	deleteID string
+	// draftID is the id of the rule being created or edited. Empty for a delete.
+	draftID string
 }
 
 // PreviewCashflowRule classifies every row as stored and again with the draft saved, and reports the
@@ -26,17 +38,9 @@ func (s *Service) PreviewCashflowRule(ctx context.Context, d CashflowRuleDraft, 
 		return models.CashflowRulePreview{}, err
 	}
 	kinds := cashflowRuleKinds(data)
-	newCategory := ""
-	if d.NewCategorySet {
-		stored, err := db.ValidateNewCashflowCategoryName(s.DB, d.NewCategory)
-		if err != nil {
-			return models.CashflowRulePreview{}, cashflowRuleCategoryError(err)
-		}
-		if err := settleCashflowRuleCategory(&d, stored); err != nil {
-			return models.CashflowRulePreview{}, err
-		}
-		newCategory = stored
-		kinds[stored] = kindSpending
+	newCategory, err := s.cashflowPreviewCategory(&d, kinds)
+	if err != nil {
+		return models.CashflowRulePreview{}, err
 	}
 	rowIndex := -1
 	if d.TransactionIDSet {
@@ -53,54 +57,109 @@ func (s *Service) PreviewCashflowRule(ctx context.Context, d CashflowRuleDraft, 
 		return models.CashflowRulePreview{}, err
 	}
 
-	draft := data.withDraftState(cashflowPreviewRules(data, resolved, kinds), newCategory, d, rowIndex)
-	before := data.classifyAll()
-	out := models.CashflowRulePreview{AccountType: string(d.AccountType)}
+	// The draft is the newest rule, so it sits first.
+	rules := append([]db.ResolvedCashflowRule{resolved}, cashflowPreviewStoredRules(data, kinds, "", nil)...)
+	draft := data.withDraftState(rules, newCategory, d, rowIndex)
 	decided := true
 	if rowIndex >= 0 {
 		decided = checkRuleDecidesRow(data.Inputs[rowIndex], resolved, draft) == nil
+	}
+	out := cashflowComparePreview(data, draft, cashflowPreviewSpec{accountType: string(d.AccountType), reach: &resolved, draftID: id}, decided, f)
+	if rowIndex >= 0 {
 		out.TransactionDecided = &decided
 	}
-	// A refused save leaves the stored state as it is, so the comparison and the keep count read that state.
-	after, inputs := before, data.Inputs
-	if decided {
-		after, inputs = draft.classifyAll(), draft.Inputs
-	}
-
-	changedMonths := map[string]bool{}
-	var matched []int
-	for i, row := range data.Inputs {
-		if row.AccountType == string(d.AccountType) {
-			out.Total++
-		}
-		if cashflowPreviewMatches(row, resolved) {
-			matched = append(matched, i)
-			out.Matches++
-			if cashflowPreviewManual(inputs[i]) {
-				out.KeepManualEdit++
-			}
-		}
-		if cashflowPreviewSame(before[i].Result, after[i].Result) {
-			continue
-		}
-		out.Changed++
-		for _, m := range []string{before[i].Result.EffectiveMonth, after[i].Result.EffectiveMonth} {
-			if m != "" {
-				changedMonths[m] = true
-			}
-		}
-	}
-	out.Months = cashflowPreviewMonths(changedMonths, cashflowMonthSummaries(before), cashflowMonthSummaries(after))
-	out.ChangedMonths = len(out.Months)
-	out.Rows = cashflowPreviewRows(matched, inputs, before, after, f)
 	return out, nil
 }
 
-// cashflowPreviewRules is the rule list after the save: the draft first, then every stored rule the kinds now
-// accept, in stored order. A stored rule skipped for an unknown category comes back when the save creates it.
-func cashflowPreviewRules(data cashflowData, draft db.ResolvedCashflowRule, kinds map[string]string) []db.ResolvedCashflowRule {
-	out := []db.ResolvedCashflowRule{draft}
+// PreviewCashflowRuleEdit previews an edit of a stored rule. The draft takes the rule's place in the list, and
+// the refusals are the ones the edit save gives. It reads only, and it takes no revision: the save checks that.
+func (s *Service) PreviewCashflowRuleEdit(ctx context.Context, id string, d CashflowRuleDraft, f CashflowRulePreviewFilter) (models.CashflowRulePreview, error) {
+	data, err := s.loadCashflow(ctx)
+	if err != nil {
+		return models.CashflowRulePreview{}, err
+	}
+	stored, ok := cashflowStatusByID(data, id)
+	if !ok {
+		return models.CashflowRulePreview{}, ErrCashflowRuleNotFound
+	}
+	if d.MonthSet || d.TransactionIDSet {
+		return models.CashflowRulePreview{}, errRuleInvalid
+	}
+	// The PII mask applies to new text only, as the edit save applies it.
+	if d.Match != stored.Stored.Match && piimask.Description(d.Match) != d.Match {
+		return models.CashflowRulePreview{}, errRuleInvalid
+	}
+	kinds := cashflowRuleKinds(data)
+	if !db.CashflowStoredRuleEditable(stored.Stored, kinds) {
+		return models.CashflowRulePreview{}, errRuleInvalid
+	}
+	newCategory, err := s.cashflowPreviewCategory(&d, kinds)
+	if err != nil {
+		return models.CashflowRulePreview{}, err
+	}
+	resolved, err := resolveCashflowRuleDraft(d, id, kinds)
+	if err != nil {
+		return models.CashflowRulePreview{}, err
+	}
+	rules := cashflowPreviewStoredRules(data, kinds, id, &resolved)
+	draft := data.withDraftState(rules, newCategory, CashflowRuleDraft{}, -1)
+	return cashflowComparePreview(data, draft, cashflowPreviewSpec{accountType: string(d.AccountType), reach: &resolved, draftID: id}, true, f), nil
+}
+
+// PreviewCashflowRuleDelete previews a delete of a stored rule: the rows it decides go back to their
+// classification without it, or to an older rule that also matches. Manual edits are not touched.
+func (s *Service) PreviewCashflowRuleDelete(ctx context.Context, id string, f CashflowRulePreviewFilter) (models.CashflowRulePreview, error) {
+	data, err := s.loadCashflow(ctx)
+	if err != nil {
+		return models.CashflowRulePreview{}, err
+	}
+	stored, ok := cashflowStatusByID(data, id)
+	if !ok {
+		return models.CashflowRulePreview{}, ErrCashflowRuleNotFound
+	}
+	rules := cashflowPreviewStoredRules(data, cashflowRuleKinds(data), id, nil)
+	draft := data.withDraftState(rules, "", CashflowRuleDraft{}, -1)
+	return cashflowComparePreview(data, draft, cashflowPreviewSpec{accountType: stored.Stored.AccountType, deleteID: id}, true, f), nil
+}
+
+// cashflowPreviewCategory checks a new category name the way the save does, settles d on the stored name and
+// adds the name to kinds, so the draft sees it. It returns "" when the draft names no new category.
+func (s *Service) cashflowPreviewCategory(d *CashflowRuleDraft, kinds map[string]string) (string, error) {
+	if !d.NewCategorySet {
+		return "", nil
+	}
+	stored, err := db.ValidateNewCashflowCategoryName(s.DB, d.NewCategory)
+	if err != nil {
+		return "", cashflowRuleCategoryError(err)
+	}
+	if err := settleCashflowRuleCategory(d, stored); err != nil {
+		return "", err
+	}
+	kinds[stored] = kindSpending
+	return stored, nil
+}
+
+// cashflowStatusByID returns the stored rule with this id, valid or not.
+func cashflowStatusByID(data cashflowData, id string) (db.CashflowRuleStatus, bool) {
 	for _, st := range data.StoredRules {
+		if st.Stored.ID == id {
+			return st, true
+		}
+	}
+	return db.CashflowRuleStatus{}, false
+}
+
+// cashflowPreviewStoredRules is the stored rules the kinds accept, in stored order. The rule with id
+// replaced is swapped for edited, in its place; with edited nil it is left out.
+func cashflowPreviewStoredRules(data cashflowData, kinds map[string]string, id string, edited *db.ResolvedCashflowRule) []db.ResolvedCashflowRule {
+	var out []db.ResolvedCashflowRule
+	for _, st := range data.StoredRules {
+		if id != "" && st.Stored.ID == id {
+			if edited != nil {
+				out = append(out, *edited)
+			}
+			continue
+		}
 		if r, problem := db.ValidateStoredCashflowRule(st.Stored, kinds); problem == "" {
 			out = append(out, r)
 		}
@@ -158,7 +217,7 @@ func cashflowInputIndex(data cashflowData, id string) int {
 	return -1
 }
 
-// cashflowPreviewMatches reports whether the draft's account type, direction and match text fit the row.
+// cashflowPreviewMatches reports whether the rule's account type, direction and match text fit the row.
 // It ignores the rules that already exist and the row's manual edit: it counts what the text reaches.
 func cashflowPreviewMatches(in cashflowInput, rule db.ResolvedCashflowRule) bool {
 	_, ok := cashflowRuleMatch(cashflowInput{AccountType: in.AccountType, Row: in.Row, Rules: []db.ResolvedCashflowRule{rule}})
@@ -173,6 +232,101 @@ func cashflowPreviewManual(in cashflowInput) bool {
 // cashflowPreviewSame compares what the owner sees of a row, its outcome and its months.
 func cashflowPreviewSame(a, b cashflowResult) bool {
 	return cashflowSameOutcome(a, b) && a.EffectiveMonth == b.EffectiveMonth && a.EffectiveDate == b.EffectiveDate && a.Cents == b.Cents
+}
+
+// cashflowComparePreview classifies the stored state (data) and the state after the save (draft) and reports the
+// difference. apply false means the save is refused, so the after state is the stored one.
+func cashflowComparePreview(data, draft cashflowData, spec cashflowPreviewSpec, apply bool, f CashflowRulePreviewFilter) models.CashflowRulePreview {
+	before := data.classifyAll()
+	out := models.CashflowRulePreview{AccountType: spec.accountType}
+	after, inputs := before, data.Inputs
+	if apply {
+		after, inputs = draft.classifyAll(), draft.Inputs
+	}
+
+	changedMonths := map[string]bool{}
+	var matched []int
+	for i, row := range data.Inputs {
+		if row.AccountType == spec.accountType {
+			out.Total++
+		}
+		reached := false
+		if spec.deleteID != "" {
+			reached = before[i].Result.RuleID == spec.deleteID
+		} else {
+			reached = cashflowPreviewMatches(row, *spec.reach)
+		}
+		if reached {
+			matched = append(matched, i)
+			out.Matches++
+			if cashflowPreviewManual(inputs[i]) {
+				out.KeepManualEdit++
+			}
+		}
+		if cashflowPreviewSame(before[i].Result, after[i].Result) {
+			continue
+		}
+		out.Changed++
+		for _, m := range []string{before[i].Result.EffectiveMonth, after[i].Result.EffectiveMonth} {
+			if m != "" {
+				changedMonths[m] = true
+			}
+		}
+	}
+	out.Months = cashflowPreviewMonths(changedMonths, cashflowMonthSummaries(before), cashflowMonthSummaries(after))
+	out.ChangedMonths = len(out.Months)
+	out.Rows = cashflowPreviewRows(matched, inputs, before, after, f)
+
+	if spec.deleteID != "" {
+		out.Delete = &models.CashflowRulePreviewDelete{}
+		for _, idx := range matched {
+			if after[idx].Result.RuleID != "" {
+				out.Delete.ToOlderRule++
+			} else {
+				out.Delete.ToOriginal++
+			}
+		}
+	}
+	if spec.draftID != "" {
+		ov := models.CashflowRulePreviewOverlap{}
+		if apply {
+			ov = cashflowPreviewOverlap(draft.Rules, spec.draftID, matched, inputs, after)
+		}
+		out.Overlap = &ov
+	}
+	return out
+}
+
+// cashflowPreviewOverlap counts, over the rows the saved rule reaches: the rows it decides that an older rule
+// also matches, and the rows and rules a newer rule decides instead. rules is the list after the save.
+func cashflowPreviewOverlap(rules []db.ResolvedCashflowRule, draftID string, matched []int, inputs []cashflowInput, after []cashflowClassified) models.CashflowRulePreviewOverlap {
+	k := slices.IndexFunc(rules, func(r db.ResolvedCashflowRule) bool { return r.Rule.ID == draftID })
+	if k < 0 {
+		return models.CashflowRulePreviewOverlap{}
+	}
+	newer := map[string]bool{}
+	for _, r := range rules[:k] {
+		newer[r.Rule.ID] = true
+	}
+	older := rules[k+1:]
+	var ov models.CashflowRulePreviewOverlap
+	winners := map[string]bool{}
+	for _, idx := range matched {
+		switch id := after[idx].Result.RuleID; {
+		case id == draftID:
+			for _, r := range older {
+				if cashflowPreviewMatches(inputs[idx], r) {
+					ov.AlsoMatchedOlderRows++
+					break
+				}
+			}
+		case newer[id]:
+			ov.NewerRows++
+			winners[id] = true
+		}
+	}
+	ov.NewerRules = len(winners)
+	return ov
 }
 
 // cashflowPreviewMonths lists the changed months in order, with spending, invested and into-liquidity
