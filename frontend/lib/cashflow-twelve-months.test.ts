@@ -81,24 +81,53 @@ describe("tableRows", () => {
 
   it("formats money in thousands and the savings rate as a ratio", () => {
     const rows = tableRows([month()]);
-    expect(rowOf(rows, TWELVE_MONTH_ROW.INCOME).cells).toEqual(["12,3k"]);
-    expect(rowOf(rows, TWELVE_MONTH_ROW.SAVINGS_RATE).cells).toEqual(["43,1%"]);
+    expect(rowOf(rows, TWELVE_MONTH_ROW.INCOME).cells.map((cell) => cell.text)).toEqual(["12,3k"]);
+    expect(rowOf(rows, TWELVE_MONTH_ROW.SAVINGS_RATE).cells.map((cell) => cell.text)).toEqual(["43,1%"]);
   });
 
   it("shows the dash for a null savings rate", () => {
     const rows = tableRows([month({ savings_rate: null })]);
-    expect(rowOf(rows, TWELVE_MONTH_ROW.SAVINGS_RATE).cells).toEqual([NO_VALUE]);
+    expect(rowOf(rows, TWELVE_MONTH_ROW.SAVINGS_RATE).cells.map((cell) => cell.text)).toEqual([NO_VALUE]);
   });
 
   it("shows a negative surplus with a minus sign", () => {
     const rows = tableRows([month({ surplus_cents: -50_000 })]);
-    expect(rowOf(rows, TWELVE_MONTH_ROW.SURPLUS).cells).toEqual(["-0,5k"]);
+    expect(rowOf(rows, TWELVE_MONTH_ROW.SURPLUS).cells.map((cell) => cell.text)).toEqual(["-0,5k"]);
   });
 
   it("keeps one cell per month in order", () => {
     const rows = tableRows([month({ month: "2026-02", income_cents: 100_000 }), month({ month: "2026-03", income_cents: 200_000 })]);
-    expect(rowOf(rows, TWELVE_MONTH_ROW.INCOME).cells).toEqual(["1,0k", "2,0k"]);
+    expect(rowOf(rows, TWELVE_MONTH_ROW.INCOME).cells.map((cell) => cell.text)).toEqual(["1,0k", "2,0k"]);
   });
+});
+
+describe("money flags", () => {
+  it.each([
+    { key: TWELVE_MONTH_ROW.INCOME, want: true },
+    { key: TWELVE_MONTH_ROW.SALARY, want: true },
+    { key: TWELVE_MONTH_ROW.RSU, want: true },
+    { key: TWELVE_MONTH_ROW.OTHER_INCOME, want: true },
+    { key: TWELVE_MONTH_ROW.SPENDING, want: true },
+    { key: TWELVE_MONTH_ROW.SURPLUS, want: true },
+    { key: TWELVE_MONTH_ROW.INVESTED, want: true },
+    { key: TWELVE_MONTH_ROW.INTO_LIQUIDITY, want: true },
+    { key: TWELVE_MONTH_ROW.LEFT_IN_ACCOUNTS, want: true },
+    { key: TWELVE_MONTH_ROW.INVESTMENT_INCOME, want: true },
+    { key: TWELVE_MONTH_ROW.SAVINGS_RATE, want: false },
+  ])("table cells of $key money: $want", ({ key, want }) => {
+    const rows = tableRows([month()]);
+    expect(rowOf(rows, key).cells[0].money).toBe(want);
+  });
+
+  it.each([
+    { key: TWELVE_MONTH_ROW.INCOME, want: true },
+    { key: TWELVE_MONTH_ROW.INVESTMENT_INCOME, want: true },
+    { key: TWELVE_MONTH_ROW.SAVINGS_RATE, want: false },
+  ])("detail rows of $key money: $want", ({ key, want }) => {
+    const row = detailRows(month()).find((r) => r.key === key);
+    expect(row?.money).toBe(want);
+  });
+
 });
 
 describe("detailRows", () => {

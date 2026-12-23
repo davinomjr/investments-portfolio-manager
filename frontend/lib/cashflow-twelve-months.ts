@@ -56,12 +56,17 @@ export type MonthColumn = {
   coverageNote: string | null;
 };
 
+export type TableCell = {
+  text: string;
+  money: boolean;
+};
+
 export type TableRow = {
   key: TwelveMonthRowKey;
   label: string;
   depth: 0 | 1;
   muted: boolean;
-  cells: string[];
+  cells: TableCell[];
 };
 
 export type DetailRow = {
@@ -70,6 +75,7 @@ export type DetailRow = {
   depth: 0 | 1;
   muted: boolean;
   value: string;
+  money: boolean;
 };
 
 function coverageNoteOf(month: MonthSummary): string | null {
@@ -86,8 +92,16 @@ export function monthColumns(months: MonthSummary[]): MonthColumn[] {
   }));
 }
 
-function tableCell(kind: RowDefinition["kind"], value: number | null): string {
-  return kind === KIND.RATIO ? formatRatio(value) : formatThousands(value);
+// A ratio is never money, and a dash (no value) is not money either.
+function isMoney(kind: RowDefinition["kind"], value: number | null): boolean {
+  return kind === KIND.MONEY && value !== null;
+}
+
+function tableCell(kind: RowDefinition["kind"], value: number | null): TableCell {
+  return {
+    text: kind === KIND.RATIO ? formatRatio(value) : formatThousands(value),
+    money: isMoney(kind, value),
+  };
 }
 
 function detailValue(kind: RowDefinition["kind"], value: number | null): string {
@@ -105,11 +119,15 @@ export function tableRows(months: MonthSummary[]): TableRow[] {
 }
 
 export function detailRows(month: MonthSummary): DetailRow[] {
-  return ROW_DEFINITIONS.map((definition) => ({
-    key: definition.key,
-    label: definition.label,
-    depth: definition.depth,
-    muted: definition.muted,
-    value: detailValue(definition.kind, definition.read(month)),
-  }));
+  return ROW_DEFINITIONS.map((definition) => {
+    const value = definition.read(month);
+    return {
+      key: definition.key,
+      label: definition.label,
+      depth: definition.depth,
+      muted: definition.muted,
+      value: detailValue(definition.kind, value),
+      money: isMoney(definition.kind, value),
+    };
+  });
 }

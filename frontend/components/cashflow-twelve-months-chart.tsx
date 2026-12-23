@@ -258,7 +258,7 @@ function MonthTooltip({
       </div>
       <ul className="mt-2 flex min-w-0 flex-col">
         {detailRows(month).map((line) => (
-          <DetailLine key={line.key} line={line} />
+          <DetailLine key={line.key} line={line} money={line.money} />
         ))}
       </ul>
     </div>

@@ -24,6 +24,7 @@ import {
   NEUTRAL_STROKE_CLASS,
   TRACK_STROKE_CLASS,
 } from "@/lib/cashflow-style";
+import { Money } from "@/components/money";
 import type { Liquidity } from "@/lib/cashflow-types";
 
 const RESERVE_LABEL = "Reserve";
@@ -93,15 +94,23 @@ export function CashflowLiquidity({ liquidity }: { liquidity: Liquidity }) {
             <li key={line.key} className="flex min-w-0 items-baseline justify-between gap-4 border-t border-white/10 py-2 first:border-t-0">
               <span className="min-w-0">
                 <span className="block break-words text-sm text-white/85">{line.label}</span>
-                {line.note !== null ? <span className={`block break-words text-xs ${MUTED_TEXT_CLASS}`}>{line.note}</span> : null}
+                {line.note !== null ? (
+                  <span className={`block break-words text-xs ${MUTED_TEXT_CLASS}`}>
+                    {line.noteMoney ? <Money>{line.note}</Money> : line.note}
+                  </span>
+                ) : null}
               </span>
-              <span className="whitespace-nowrap text-right text-base font-semibold tabular-nums">{line.value}</span>
+              <span className="whitespace-nowrap text-right text-base font-semibold tabular-nums">
+                {line.valueMoney ? <Money>{line.value}</Money> : line.value}
+              </span>
             </li>
           ))}
         </ul>
       </div>
 
-      <p className={`break-words text-sm ${TONE_TEXT_CLASS[summary.tone]}`}>{summary.text}</p>
+      <p className={`break-words text-sm ${TONE_TEXT_CLASS[summary.tone]}`}>
+        {summary.parts.map((part, index) => (part.money ? <Money key={index}>{part.text}</Money> : part.text))}
+      </p>
 
       <div className="flex min-w-0 flex-col gap-3">
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-1">
@@ -147,8 +156,8 @@ export function CashflowLiquidity({ liquidity }: { liquidity: Liquidity }) {
         </div>
         <ul className="sr-only">
           {donutLine !== null ? <li>{donutLine}</li> : null}
-          {chartLines.map((line) => (
-            <li key={line}>{line}</li>
+          {chartLines.map((parts, index) => (
+            <li key={index}>{parts.map((part, partIndex) => (part.money ? <Money key={partIndex}>{part.text}</Money> : part.text))}</li>
           ))}
         </ul>
       </div>

@@ -2,6 +2,7 @@ import { biggestIncreases, categoryColumns, categoryRows, monthsUsedNote } from 
 import { CARD_SOLID_BG_CLASS, CELL_BORDER_CLASS, HEADER_CELL_CLASS, MUTED_TEXT_CLASS, STICKY_EDGE_CLASS } from "@/lib/cashflow-style";
 import type { CategoriesReport } from "@/lib/cashflow-types";
 import { sectionTitleId } from "@/components/cashflow-section";
+import { Money } from "@/components/money";
 
 const SECTION_NUMBER = 5;
 const EMPTY_TEXT = "No spending in the last full months.";
@@ -34,7 +35,10 @@ export function CashflowCategories({ categories }: { categories: CategoriesRepor
             {increases.map((item) => (
               <li key={item.category} className="min-w-0 break-words rounded-2xl border border-white/15 px-3 py-2 text-sm">
                 <span className="font-medium">{item.category}</span>{" "}
-                <span className={MUTED_TEXT_CLASS}>{item.text}</span>
+                <span className={MUTED_TEXT_CLASS}>
+                  {item.amountMoney ? <Money>{item.amount}</Money> : item.amount}
+                  {item.suffix}
+                </span>
               </li>
             ))}
           </ul>
@@ -69,10 +73,10 @@ export function CashflowCategories({ categories }: { categories: CategoriesRepor
                 </th>
                 {row.cells.map((cell) => (
                   <td key={cell.month} className={`${NUMBER_CELL_CLASS} ${cell.tone}`}>
-                    {cell.text}
+                    {cell.money ? <Money>{cell.text}</Money> : cell.text}
                   </td>
                 ))}
-                <td className={NUMBER_CELL_CLASS}>{row.average}</td>
+                <td className={NUMBER_CELL_CLASS}>{row.average.money ? <Money>{row.average.text}</Money> : row.average.text}</td>
                 <td className={`${NUMBER_CELL_CLASS} ${row.last.tone}`}>{row.last.text}</td>
               </tr>
             ))}

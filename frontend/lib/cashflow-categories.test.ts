@@ -57,7 +57,18 @@ describe("categoryRows", () => {
     expect(rows[0].name).toBe("Groceries");
     expect(rows[0].cells.map((c) => c.text)).toEqual(["R$ 700", "R$ 1.234", "R$ 0"]);
     expect(rows[0].cells.map((c) => c.month)).toEqual(MONTHS);
-    expect(rows[0].average).toBe("R$ 1.234");
+    expect(rows[0].average).toEqual({ text: "R$ 1.234", money: true });
+  });
+
+  it("marks every month cell and the average as money, and no difference", () => {
+    const rows = categoryRows(
+      report({
+        categories: [category("Rent", [cell("2026-01", 1_000, delta({ pct: 5 }))], { last_month_delta: delta({ pct: 5 }) })],
+      }),
+    );
+    expect(rows[0].cells.map((c) => c.money)).toEqual([true]);
+    expect(rows[0].average.money).toBe(true);
+    expect(rows[0].last).not.toHaveProperty("money");
   });
 
   it("colours flagged amounts by flag and leaves unflagged amounts with the default text colour", () => {
@@ -81,7 +92,7 @@ describe("categoryRows", () => {
         categories: [category("Travel", [cell("2026-01", 50_000, delta({ flag: DELTA_FLAG.BAD, is_new: true, pct: null }))])],
       }),
     );
-    expect(rows[0].cells[0]).toEqual({ month: "2026-01", text: "R$ 500", tone: MUTED_TEXT_CLASS });
+    expect(rows[0].cells[0]).toEqual({ month: "2026-01", text: "R$ 500", money: true, tone: MUTED_TEXT_CLASS });
   });
 
   it("gives the last-month difference text and tone from its delta", () => {
@@ -117,8 +128,8 @@ describe("biggestIncreases", () => {
       }),
     );
     expect(items).toEqual([
-      { category: "A", text: "R$ 4.000 more than usual" },
-      { category: "B", text: "R$ 1.234 more than usual" },
+      { category: "A", amount: "R$ 4.000", amountMoney: true, suffix: " more than usual" },
+      { category: "B", amount: "R$ 1.234", amountMoney: true, suffix: " more than usual" },
     ]);
   });
 });
