@@ -39,6 +39,7 @@ func casesRules() []config.CashflowRule {
 
 // casesRows are November rows: bank a, card c. Cents are as stored; a card purchase is positive.
 // K01 salary 10000; K02 bank debit of a card bill; K03 grocery debit with a Salary override;
+// K06 card debit with a Groceries override (a fitting override beats the rule category);
 // K04 card purchase tagged Bank Fees; K05 card payment of the same bill.
 var casesRows = []cashflowOracleRow{
 	// K00 and K00c open both accounts' history in October: a month is full only when every account started by its first day.
@@ -50,6 +51,8 @@ var casesRows = []cashflowOracleRow{
 		Override: &cashflowOracleOverride{Category: casesCatSalary}},
 	{ID: "K04", Account: "c", Date: "2026-11-14", Type: txTypeDebit, Cents: 5000, CategoryID: "16000000", Desc: casesRuleMerchant},
 	{ID: "K05", Account: "c", Date: "2026-11-20", Type: txTypeCredit, Cents: -20000, CategoryID: "05100000", Desc: "card bill payment text"},
+	{ID: "K06", Account: "c", Date: "2026-11-22", Type: txTypeDebit, Cents: 2000, CategoryID: "16000000", Desc: casesRuleMerchant,
+		Override: &cashflowOracleOverride{Category: casesCatGroc}},
 }
 
 func casesSeed(t *testing.T, rows []cashflowOracleRow, rules []config.CashflowRule) *Service {
@@ -66,7 +69,7 @@ func casesSeed(t *testing.T, rows []cashflowOracleRow, rules []config.CashflowRu
 }
 
 // Hand-computed with rules: income 10000 (K01); spending 8000 = K04 5000 in Subscriptions
-// plus K03 3000 in Groceries (its Salary override is dropped). K02 and K05 are moves, not spending.
+// plus K03 3000 and K06 2000 in Groceries (K03's Salary override is dropped; K06's Groceries override wins). K02 and K05 are moves.
 // Surplus 2000 (income less spending), all of it left in the accounts.
 func TestCashflowRulesCasesOracleSummary(t *testing.T) {
 	svc := casesSeed(t, casesRows, casesRules())
@@ -81,34 +84,40 @@ func TestCashflowRulesCasesOracleSummary(t *testing.T) {
 		}
 		found = true
 		cashflowOracleEq(t, "nov.income_cents", m.IncomeCents, 10000)
-		cashflowOracleEq(t, "nov.spending_cents", m.SpendingCents, 8000)
-		cashflowOracleEq(t, "nov.surplus_cents", m.SurplusCents, 2000)
+		cashflowOracleEq(t, "nov.spending_cents", m.SpendingCents, 10000)
+		cashflowOracleEq(t, "nov.surplus_cents", m.SurplusCents, 0)
 		cashflowOracleEq(t, "nov.invested_net_cents", m.InvestedNetCents, 0)
 		cashflowOracleEq(t, "nov.into_liquidity_net_cents", m.IntoLiquidityNetCents, 0)
-		cashflowOracleEq(t, "nov.left_in_accounts_cents", m.LeftInAccountsCents, 2000)
+		cashflowOracleEq(t, "nov.left_in_accounts_cents", m.LeftInAccountsCents, 0)
 		cashflowOracleEq(t, "nov.split_identity_holds", m.SurplusCents,
 			m.InvestedNetCents+m.IntoLiquidityNetCents+m.LeftInAccountsCents)
-		cashflowOracleEqFloat(t, "nov.savings_rate", m.SavingsRate, 0.2)
+		cashflowOracleEqFloat(t, "nov.savings_rate", m.SavingsRate, 0)
 	}
 	if !found {
 		t.Fatalf("no %s month", casesMonthNov)
 	}
 
-	// Moves: the bank debit K02 is a card-payment move, counted on the bank side only (-cents); card K05 adds nothing.
+	// The bank debit K02 is a card-payment move, counted on the bank side only (-cents); card K05 adds nothing.
 	wantCardPayments := map[string]int64{"2026-10": 0, casesMonthNov: 20000}
+	cardPaymentsFound := false
 	for _, l := range s.Moves.Lines {
 		if l.Line != models.CashflowMoveCardPayments {
 			continue
 		}
+		cardPaymentsFound = true
 		for i, m := range s.Moves.Months {
 			cashflowOracleEq(t, "moves.card_payments["+m+"]", l.Cents[i], wantCardPayments[m])
 		}
 	}
+	if !cardPaymentsFound {
+		t.Fatalf("moves has no %s line", models.CashflowMoveCardPayments)
+	}
+	cashflowOracleEq(t, "moves.lines", len(s.Moves.Lines), len(cashflowMoveLineOrder))
 
-	// Categories over Oct and Nov: Groceries 200 + 3000, Subscriptions 0 + 5000; averages over two months.
+	// Categories over Oct and Nov: Groceries 200 + 5000, Subscriptions 0 + 5000; averages over two months.
 	cashflowOracleEq(t, "categories.months_used", s.Categories.MonthsUsed, 2)
-	wantAvg := map[string]int64{casesCatGroc: 1600, casesCatSubs: 2500}
-	wantNov := map[string]int64{casesCatGroc: 3000, casesCatSubs: 5000}
+	wantAvg := map[string]int64{casesCatGroc: 2600, casesCatSubs: 2500}
+	wantNov := map[string]int64{casesCatGroc: 5000, casesCatSubs: 5000}
 	if len(s.Categories.Categories) != len(wantAvg) {
 		t.Errorf("categories has %d rows, want %d", len(s.Categories.Categories), len(wantAvg))
 	}
@@ -140,7 +149,7 @@ func TestCashflowRulesCasesOracleSummary(t *testing.T) {
 	}
 }
 
-// Rules-5 (Case 2) and rules-6 (Case 1) at the classifier, against the same rows with no rules.
+// Each rule changes the class or category of one row; the classifier is checked per row, with and without the rule.
 func TestCashflowRulesCasesClassify(t *testing.T) {
 	billRule := ruleTestRule(casesRuleBillID, casesRuleBill, accountTypeBank, "", classCardPayment, "")
 	subsRule := ruleTestRule(casesRuleMerchantID, casesRuleMerchant, accountTypeCredit, "", classSpending, casesCatSubs)
@@ -167,7 +176,7 @@ func TestCashflowRulesCasesClassify(t *testing.T) {
 			wantBucket: bucketMove, wantSub: subCardPayment, wantRule: casesRuleBillID,
 		},
 		{
-			name:       "card credit of the same bill: card payment move with or without rules",
+			name:       "card credit of the same bill: card payment move, rules do not touch the card side",
 			in:         ruleTestInput(accountTypeCredit, cardBillRow),
 			wantBucket: bucketMove, wantSub: subCardPayment,
 		},
@@ -214,7 +223,7 @@ func TestCashflowRulesCasesClassify(t *testing.T) {
 	}
 }
 
-// Rules-5 spending and surplus change by exactly the bill against the same rows with no rules.
+// A bank bill debit that becomes a card payment leaves spending and raises surplus by exactly its amount.
 func TestCashflowRulesCasesBillDelta(t *testing.T) {
 	ctx := context.Background()
 	before, err := casesSeed(t, casesRows, nil).CashflowSummary(ctx)

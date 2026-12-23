@@ -66,6 +66,8 @@ const (
 	rulesOracleNovIncomeTotal   = 717000
 	rulesOracleNovInvestedNet   = -909
 	rulesOracleNovIntoLiquidity = 25000
+	rulesOracleBankFeeCents     = 4321
+	rulesOracleBeforeSpending   = -109743
 )
 
 func TestCashflowRulesOracleMonths(t *testing.T) {
@@ -192,13 +194,21 @@ func TestCashflowRulesOracleCategoriesMovesOutputs(t *testing.T) {
 		models.CashflowMoveOtherManual:      4000,
 	}
 	cashflowOracleEq(t, "moves.months", len(s.Moves.Months), 1)
+	cashflowOracleEq(t, "moves.lines", len(s.Moves.Lines), len(wantLines))
+	seen := map[models.CashflowMoveLineKey]bool{}
 	for _, l := range s.Moves.Lines {
 		w, ok := wantLines[l.Line]
 		if !ok {
 			t.Errorf("unexpected moves line %q", l.Line)
 			continue
 		}
+		seen[l.Line] = true
 		cashflowOracleEq(t, "moves."+string(l.Line), l.Cents[0], w)
+	}
+	for line := range wantLines {
+		if !seen[line] {
+			t.Errorf("moves has no %s line", line)
+		}
 	}
 
 	o := s.Outputs.Months[0]
@@ -236,5 +246,36 @@ func TestCashflowRulesOracleConservationHolds(t *testing.T) {
 	}
 	if err := cashflowConservation(d.classifyAll(), raw); err != nil {
 		t.Errorf("conservation failed: %v", err)
+	}
+}
+
+// Before the rules, the card purchase R02 is Bank Fees spending and the bank debit R01 is uncategorized spending.
+func TestCashflowRulesOracleBeforeRules(t *testing.T) {
+	svc := cashflowOracleSeed(t, cashflowOracleBankRows, cashflowOracleCardRows, cashflowOracleSummaryExtra, rulesOracleNewRows)
+	cashflowOracleApplyCardExtras(t, svc)
+	s, err := svc.CashflowSummary(context.Background())
+	if err != nil {
+		t.Fatalf("CashflowSummary: %v", err)
+	}
+	wantCats := map[string]int64{
+		cashflowOracleCatEat:      26000,
+		cashflowOracleCatGroc:     35200,
+		cashflowOracleCardCatShop: 3500,
+		cashflowOracleCatUncat:    -178764,
+		rulesOracleCatBankFee:     rulesOracleBankFeeCents,
+	}
+	cashflowOracleEq(t, "categories rows", len(s.Categories.Categories), len(wantCats))
+	for _, c := range s.Categories.Categories {
+		w, ok := wantCats[c.Category]
+		if !ok {
+			t.Errorf("unexpected category %q before rules", c.Category)
+			continue
+		}
+		cashflowOracleEq(t, "categories["+c.Category+"].average_cents", c.AverageCents, w)
+	}
+	for _, m := range s.Months {
+		if m.Month == cashflowOracleMonthNov {
+			cashflowOracleEq(t, "spending_cents before rules", m.SpendingCents, rulesOracleBeforeSpending)
+		}
 	}
 }
