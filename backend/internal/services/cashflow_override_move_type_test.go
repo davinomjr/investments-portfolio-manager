@@ -114,17 +114,18 @@ func TestCashflowOverrideMoveTypeStaleKindNotCarried(t *testing.T) {
 	if _, err := svc.DB.ExecContext(ctx, `INSERT INTO transaction_overrides(transaction_id, category, updated_at, kind, move_type) VALUES(?, '', ?, 'spending', 'investment')`, cashflowWriteSpendID, cashflowWriteStamp); err != nil {
 		t.Fatalf("seed stale row: %v", err)
 	}
-	if _, err := svc.PatchCashflowOverride(ctx, cashflowWriteSpendID, cashflowWriteParse(t, `{"kind":"move"}`)); err != nil {
+	if _, err := svc.PatchCashflowOverride(ctx, cashflowWriteSpendID, cashflowWriteParse(t, `{"kind":"move","move_type":"own_transfer"}`)); err != nil {
 		t.Fatalf("patch: %v", err)
 	}
 	kind, moveType := cashflowMoveTypeStored(t, svc)
-	if kind != kindMove || moveType.Valid {
-		t.Fatalf("kind %q move_type %v, want move and NULL", kind, moveType)
+	if kind != kindMove || !moveType.Valid || moveType.String != string(config.MoveOwnTransfer) {
+		t.Fatalf("kind %q move_type %v, want move and own_transfer", kind, moveType)
 	}
 }
 
 func TestCashflowResolveOverrideMoveType(t *testing.T) {
 	ctx := ovrTestContext(kindSpending, testCatFood)
+	ctx.MoveTypes = cashflowMoveTypesFor(accountTypeBank, txTypeDebit)
 	typedMove := cashflowOverrideState{Kind: ovrPtr(kindMove), MoveType: string(config.MoveInvestment)}
 	tests := []struct {
 		name         string
@@ -146,10 +147,11 @@ func TestCashflowResolveOverrideMoveType(t *testing.T) {
 			patch: cashflowOverridePatch{Kind: ovrNull[string]()},
 		},
 		{
-			name:     "stale spending with a type becomes move untyped",
-			cur:      cashflowOverrideState{Kind: ovrPtr(kindSpending), MoveType: string(config.MoveInvestment)},
-			patch:    cashflowOverridePatch{Kind: ovrSet(kindMove)},
-			wantKind: kindMove,
+			name:         "stale spending with a type becomes move with the patched type",
+			cur:          cashflowOverrideState{Kind: ovrPtr(kindSpending), MoveType: string(config.MoveInvestment)},
+			patch:        cashflowOverridePatch{Kind: ovrSet(kindMove), MoveType: ovrSet(string(config.MoveOwnTransfer))},
+			wantKind:     kindMove,
+			wantMoveType: string(config.MoveOwnTransfer),
 		},
 		{
 			name:         "move with a month change keeps the type",

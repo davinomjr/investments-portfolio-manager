@@ -13,6 +13,7 @@ type cashflowOverridePatch struct {
 	MonthOffset cashflowPatch[int]
 	Kind        cashflowPatch[string]
 	Reviewed    cashflowPatch[bool]
+	MoveType    cashflowPatch[string]
 }
 
 // cashflowOverrideContext describes the row the override applies to.
@@ -30,6 +31,9 @@ type cashflowOverrideContext struct {
 	RuleDecides        bool
 	SpendingCategories map[string]bool
 	IncomeCategories   map[string]bool
+	// MoveTypes are the move types the row takes; CardPurchase allows an untyped move.
+	MoveTypes    []string
+	CardPurchase bool
 }
 
 // cashflowOverrideFields holds the stored override values. A nil pointer means unset.

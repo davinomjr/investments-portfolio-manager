@@ -23,6 +23,10 @@ type CashflowTransaction struct {
 	Override       *CashflowTransactionOverride `json:"override"`
 	// RuleID is the id of the description rule that decided the row, or nil.
 	RuleID *string `json:"rule_id"`
+	// MoveTypes lists the move types this row can take, in display order; empty when it takes none.
+	MoveTypes []string `json:"move_types"`
+	// CardPurchase is true for a card debit, the only move row that may stay untyped.
+	CardPurchase bool `json:"card_purchase"`
 }
 
 // CashflowTransactionOverride is the owner's edit to one row. A nil field is unset.
@@ -31,6 +35,8 @@ type CashflowTransactionOverride struct {
 	MonthOffset *int    `json:"month_offset"`
 	Kind        *string `json:"kind"`
 	Reviewed    *bool   `json:"reviewed"`
+	// MoveType is the stored move type, nil when the move is untyped or the kind is not move.
+	MoveType *string `json:"move_type"`
 }
 
 // CashflowTransactionsPage is one page of the row-level drill-down. Items is never nil.

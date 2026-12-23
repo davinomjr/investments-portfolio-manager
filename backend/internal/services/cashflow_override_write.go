@@ -27,6 +27,7 @@ const (
 	cashflowFieldMonthOffset = "month_offset"
 	cashflowFieldKind        = "kind"
 	cashflowFieldReviewed    = "reviewed"
+	cashflowFieldMoveType    = "move_type"
 
 	// The stored flag is 1 or NULL: un-reviewing removes the row's mark rather than storing 0.
 	cashflowReviewedStored = 1
@@ -97,6 +98,8 @@ func cashflowSetPatchField(p *CashflowOverridePatch, key string, raw json.RawMes
 		p.Kind, err = cashflowParsePatchField[string](raw)
 	case cashflowFieldReviewed:
 		p.Reviewed, err = cashflowParsePatchField[bool](raw)
+	case cashflowFieldMoveType:
+		p.MoveType, err = cashflowParsePatchField[string](raw)
 	default:
 		return errOverrideBody
 	}
@@ -146,7 +149,7 @@ func (s *Service) patchCashflowOverride(ctx context.Context, id string, p Cashfl
 }
 
 func cashflowPatchEmpty(p CashflowOverridePatch) bool {
-	return !p.Category.Set && !p.MonthOffset.Set && !p.Kind.Set && !p.Reviewed.Set
+	return !p.Category.Set && !p.MonthOffset.Set && !p.Kind.Set && !p.Reviewed.Set && !p.MoveType.Set
 }
 
 // writeCashflowOverrideTx takes the write lock first, then reads the row's stored override
@@ -294,6 +297,8 @@ func cashflowOverrideContextLocked(ctx context.Context, q cashflowCategoryKindsQ
 		RuleDecides:        ruleDecides,
 		SpendingCategories: spending,
 		IncomeCategories:   income,
+		MoveTypes:          cashflowMoveTypesFor(in.AccountType, in.Row.Type),
+		CardPurchase:       cashflowCardPurchase(in.AccountType, in.Row.Type),
 	}, nil
 }
 
