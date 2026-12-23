@@ -118,6 +118,10 @@ func cashflowTransactionView(r cashflowClassified, acc cashflowAccount) models.C
 		EffectiveDate:  res.EffectiveDate,
 		Status:         in.Row.Status,
 	}
+	if res.RuleID != "" {
+		id := res.RuleID
+		view.RuleID = &id
+	}
 	if o := in.Override; o != nil {
 		view.Override = &models.CashflowTransactionOverride{
 			Category:    o.Category,

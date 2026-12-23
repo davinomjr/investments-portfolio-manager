@@ -21,6 +21,8 @@ type CashflowTransaction struct {
 	EffectiveDate  string                       `json:"effective_date"`
 	Status         string                       `json:"status"`
 	Override       *CashflowTransactionOverride `json:"override"`
+	// RuleID is the id of the description rule that decided the row, or nil.
+	RuleID *string `json:"rule_id"`
 }
 
 // CashflowTransactionOverride is the owner's edit to one row. A nil field is unset.
