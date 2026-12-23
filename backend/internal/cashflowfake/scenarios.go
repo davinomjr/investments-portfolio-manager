@@ -23,6 +23,8 @@ const (
 	ScenarioPartialAccounts Scenario = "partial-accounts"
 	ScenarioDueNow          Scenario = "due-now"
 	ScenarioReview          Scenario = "review"
+	// ScenarioRules is the review data with the description rules set in CASHFLOW_RULES.
+	ScenarioRules Scenario = "rules"
 )
 
 const (
@@ -78,7 +80,7 @@ func ParseScenario(s string) (Scenario, error) {
 	sc := Scenario(s)
 	switch sc {
 	case ScenarioHealthy, ScenarioFailed, ScenarioRunning, ScenarioStale, ScenarioUnhealthy,
-		ScenarioItemOnly, ScenarioPartialAccounts, ScenarioDueNow, ScenarioReview:
+		ScenarioItemOnly, ScenarioPartialAccounts, ScenarioDueNow, ScenarioReview, ScenarioRules:
 		return sc, nil
 	}
 	return "", errors.New(errUnknownScenario)
@@ -117,7 +119,7 @@ func Apply(ctx context.Context, database *sql.DB, scenario Scenario, now time.Ti
 		return addPartialAccount(ctx, database, now)
 	case ScenarioDueNow:
 		return addDueNow(ctx, database, now)
-	case ScenarioReview:
+	case ScenarioReview, ScenarioRules:
 		return addReview(ctx, database, now)
 	}
 	return errors.New(errUnknownScenario)

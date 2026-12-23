@@ -11,6 +11,7 @@ export const DRILLDOWN_LABEL = {
   ONE_MONTH_AVERAGE: "Average of the last full month",
   REFUND: "refund",
   OVERRIDDEN: "overridden",
+  RULE_PREFIX: "rule ",
   EMPTY: "No spending in this category for this month.",
   LOADING: "Loading transactions…",
   LOAD_FAILED: "Could not load transactions.",
@@ -84,10 +85,16 @@ export function drilldownHeader(target: DrilldownTarget, totals: DrilldownTotals
   };
 }
 
-// A row with an override is tagged, and a credit (a positive cash effect) is a refund.
+// A row with an override is tagged, a row decided by a rule shows the rule id, and a credit (a positive cash effect) is a refund.
+export function ruleTag(ruleId: string | null): string | null {
+  return ruleId === null || ruleId === "" ? null : `${DRILLDOWN_LABEL.RULE_PREFIX}${ruleId}`;
+}
+
 export function rowTags(item: CashflowTransaction): string[] {
   const tags: string[] = [];
   if (item.override !== null) tags.push(DRILLDOWN_LABEL.OVERRIDDEN);
+  const rule = ruleTag(item.rule_id ?? null);
+  if (rule !== null) tags.push(rule);
   if (item.cents > 0) tags.push(DRILLDOWN_LABEL.REFUND);
   return tags;
 }

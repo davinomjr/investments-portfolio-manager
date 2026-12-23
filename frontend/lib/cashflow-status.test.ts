@@ -188,6 +188,17 @@ describe("warningRows", () => {
     expect(warningRows([])).toEqual([]);
   });
 
+  it("passes the rule warnings through with their message and no count", () => {
+    const warnings: CashflowWarning[] = [
+      { code: WARNING_CODE.RULE_UNMATCHED, message: "Rule no_match matches no rows.", count: null },
+      { code: WARNING_CODE.RULE_UNCHANGED, message: "Rule bill_debit changes no rows.", count: null },
+    ];
+    expect(warningRows(warnings)).toEqual([
+      { code: WARNING_CODE.RULE_UNMATCHED, text: "Rule no_match matches no rows." },
+      { code: WARNING_CODE.RULE_UNCHANGED, text: "Rule bill_debit changes no rows." },
+    ]);
+  });
+
   it("appends the count only when it is a number", () => {
     const warnings: CashflowWarning[] = [
       { code: WARNING_CODE.UNPARSED_DATES, message: "Some dates could not be read", count: 3 },

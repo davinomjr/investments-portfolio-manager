@@ -16,7 +16,7 @@ import (
 const (
 	usageDB       = "path of the new SQLite file (must not exist)"
 	usageToday    = "generate data up to this day, YYYY-MM-DD (default: today); the API reads the real clock, so other days give numbers it will not reproduce"
-	usageScenario = "sync state or data scenario to apply after the build: healthy, failed, running, stale, unhealthy, item-only, partial-accounts, due-now, review"
+	usageScenario = "sync state or data scenario to apply after the build: healthy, failed, running, stale, unhealthy, item-only, partial-accounts, due-now, review, rules"
 	usageNoRes    = "print no reserve setting, so the API reports the reserve as not configured"
 	usageNoLiq    = "print no liquidity tickers, so the API reports liquidity as not configured"
 	errUsage      = "cashflowfake: -db is required"
@@ -57,7 +57,8 @@ func main() {
 		os.Exit(1)
 	}
 	fmt.Println("database:", res.DBPath)
-	for _, e := range res.EnvOmitting(*noReserve, *noLiquidity) {
+	env := append(res.EnvOmitting(*noReserve, *noLiquidity), cashflowfake.ScenarioEnv(scenario)...)
+	for _, e := range env {
 		fmt.Printf("%s=%s\n", e.Name, e.Value)
 	}
 }
