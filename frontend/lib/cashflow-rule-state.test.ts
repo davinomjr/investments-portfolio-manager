@@ -35,7 +35,7 @@ function storedRule(changes: Partial<CashflowRuleView> = {}): CashflowRuleView {
 }
 
 function preview(changes: Partial<CashflowRulePreview> = {}): CashflowRulePreview {
-  return { account_type: "BANK", matches: 1, total: 5, changed: 0, changed_months: 0, keep_manual_edit: 0, months: [], ...changes };
+  return { account_type: "BANK", matches: 1, total: 5, changed: 0, changed_months: 0, keep_manual_edit: 0, months: [], rows: { page: 1, page_size: 100, total: 0, items: [] }, ...changes };
 }
 
 // A form open on a stored rule with a draft that is ready to preview.

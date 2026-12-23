@@ -139,6 +139,8 @@ export function useApplySimilar({ row, form, newCategory, categories, enabled, r
     canSave,
     body,
     key,
+    // The body that re-requests this draft's rows pages; null while the draft is incomplete.
+    request: body === null ? null : previewBody(null, body),
     previewedKey: preview?.key ?? null,
     retry: () => dispatch({ type: "retry" }),
     save,

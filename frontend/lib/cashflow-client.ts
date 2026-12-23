@@ -137,8 +137,11 @@ export function rulesUrl(): string {
   return `${API_BASE}/cashflow/rules`;
 }
 
-export function rulesPreviewUrl(): string {
-  return `${API_BASE}/cashflow/rules/preview`;
+export function rulesPreviewUrl(page?: number, pageSize?: number): string {
+  return buildUrl("/cashflow/rules/preview", [
+    ["page", page],
+    ["page_size", pageSize],
+  ]);
 }
 
 export function ruleUrl(id: string): string {
@@ -153,8 +156,12 @@ export function fetchCashflowRules(): Promise<CashflowRulesList> {
   return requestJson<CashflowRulesList>(rulesUrl(), undefined, CASHFLOW_LOAD_FAILED_MESSAGE);
 }
 
-export function previewCashflowRule(body: (RuleBody & { rule_id?: string }) | RuleProbeBody): Promise<CashflowRulePreview> {
-  return requestJson<CashflowRulePreview>(rulesPreviewUrl(), jsonInit("POST", body), RULE_PREVIEW_FAILED_MESSAGE);
+export function previewCashflowRule(
+  body: (RuleBody & { rule_id?: string }) | RuleProbeBody,
+  page?: number,
+  pageSize?: number,
+): Promise<CashflowRulePreview> {
+  return requestJson<CashflowRulePreview>(rulesPreviewUrl(page, pageSize), jsonInit("POST", body), RULE_PREVIEW_FAILED_MESSAGE);
 }
 
 export function createCashflowRule(body: RuleBody): Promise<CashflowRuleSaved> {
