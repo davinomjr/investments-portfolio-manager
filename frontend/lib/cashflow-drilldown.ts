@@ -6,6 +6,7 @@ export const DRILLDOWN_BUCKET: CashflowBucket = BUCKET.SPENDING;
 
 export const DRILLDOWN_LABEL = {
   MONTH_TOTAL: "Month total",
+  SO_FAR_PREFIX: "So far, through day ",
   NO_AVERAGE: "No earlier full months to average",
   ONE_MONTH_AVERAGE: "Average of the last full month",
   REFUND: "refund",
@@ -63,11 +64,16 @@ export function averageLabel(monthsUsed: number): string {
   return `${AVERAGE_PREFIX}${monthsUsed}${AVERAGE_SUFFIX}`;
 }
 
+// A cut-off list is a running total, so it does not read as the whole month.
+export function totalLabel(throughDay: number | undefined): string {
+  return throughDay === undefined ? DRILLDOWN_LABEL.MONTH_TOTAL : `${DRILLDOWN_LABEL.SO_FAR_PREFIX}${throughDay}`;
+}
+
 export function drilldownHeader(target: DrilldownTarget): DrilldownHeader {
   return {
     category: target.category,
     monthLabel: formatMonthLong(target.month),
-    monthTotalLabel: DRILLDOWN_LABEL.MONTH_TOTAL,
+    monthTotalLabel: totalLabel(target.throughDay),
     monthTotalText: formatBrl(target.monthTotalCents),
     averageLabel: averageLabel(target.monthsUsed),
     averageText: formatBrl(target.averageCents),

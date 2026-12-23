@@ -56,6 +56,15 @@ describe("drilldownHeader", () => {
   });
 });
 
+describe("drilldownHeader total label", () => {
+  it.each([
+    { name: "whole month", throughDay: undefined, label: DRILLDOWN_LABEL.MONTH_TOTAL },
+    { name: "cut at day 21", throughDay: 21, label: "So far, through day 21" },
+  ])("labels a $name total", ({ throughDay, label }) => {
+    expect(drilldownHeader(target({ throughDay })).monthTotalLabel).toBe(label);
+  });
+});
+
 describe("averageLabel", () => {
   it.each([
     { monthsUsed: 0, label: DRILLDOWN_LABEL.NO_AVERAGE },

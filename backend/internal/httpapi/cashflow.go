@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
-	"strconv"
 	"strings"
 
 	"investments-portfolio-manager/backend/internal/services"
@@ -143,8 +142,8 @@ func parseCashflowTransactionFilter(q url.Values) (services.CashflowTransactionF
 		f.Bucket = q.Get(cashflowTxParamBucket)
 	}
 	if q.Has(cashflowTxParamThroughDay) {
-		day, err := strconv.Atoi(q.Get(cashflowTxParamThroughDay))
-		if err != nil || day < cashflowTxMinThroughDay || day > cashflowTxMaxThroughDay {
+		day, ok := parseUnsigned(q.Get(cashflowTxParamThroughDay))
+		if !ok || day < cashflowTxMinThroughDay || day > cashflowTxMaxThroughDay {
 			return f, cashflowTxDetailThroughDay
 		}
 		f.ThroughDay = day
