@@ -40,6 +40,9 @@ describe("ruleResultText", () => {
     [{ move_type: "investment", class: "investment_move", category: "" }, "Investment"],
     [{ move_type: "", class: "investment_income", category: "" }, "Investment income"],
     [{ move_type: "", class: "", category: "Groceries" }, "Groceries"],
+    [{ move_type: "", class: "spending", category: "" }, "Spending"],
+    [{ move_type: "", class: "income", category: "" }, "Income"],
+    [{ move_type: "", class: "spending", category: "Groceries" }, "Groceries"],
     [{ move_type: "", class: "salary", category: "" }, "Other result"],
   ])("%j reads %j", (fields, expected) => {
     expect(ruleResultText(fields)).toBe(expected);

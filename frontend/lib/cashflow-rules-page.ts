@@ -40,6 +40,11 @@ const CLASS_RESULT: Record<string, string> = {
   investment_move: "Investment",
   investment_income: "Investment income",
 };
+// A spending or income class with no category: a category, when set, is the result instead.
+const KIND_CLASS_RESULT: Record<string, string> = {
+  spending: "Spending",
+  income: "Income",
+};
 
 // The scope in words. A card has no "money out" scope: its debits are purchases.
 export function ruleScopeText(accountType: string, direction: string): string {
@@ -56,6 +61,7 @@ export function ruleResultText(rule: Pick<CashflowRuleView, "move_type" | "class
   if (MOVE_TYPE_RESULT[rule.move_type] !== undefined) return MOVE_TYPE_RESULT[rule.move_type];
   if (CLASS_RESULT[rule.class] !== undefined) return CLASS_RESULT[rule.class];
   if (rule.category !== "") return rule.category;
+  if (KIND_CLASS_RESULT[rule.class] !== undefined) return KIND_CLASS_RESULT[rule.class];
   return OTHER_RESULT_TEXT;
 }
 
