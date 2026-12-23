@@ -93,11 +93,19 @@ func CashflowRuleEditable(f config.RuleFields, kinds map[string]string) bool {
 	if !bank && !credit {
 		return false
 	}
-	moneyIn := f.Direction == config.RuleDirectionCredit
-	if f.MoveType == config.MoveInvestment {
-		return bank && f.Class == classInvestmentMoveName
+	if f.Direction != "" && f.Direction != config.RuleDirectionDebit && f.Direction != config.RuleDirectionCredit {
+		return false
 	}
-	if f.MoveType != "" {
+	moneyIn := f.Direction == config.RuleDirectionCredit
+	switch f.MoveType {
+	case config.MoveInvestment:
+		return bank && f.Class == classInvestmentMoveName && f.Category == ""
+	case config.MoveCardPayment:
+		return f.Class == cashflowClassCardPayment && f.Category == "" && (bank || moneyIn)
+	case config.MoveOwnTransfer:
+		return bank && f.Class == classSamePersonTransferName && f.Category == ""
+	case "":
+	default:
 		return false
 	}
 	if f.Category == "" {
