@@ -24,7 +24,7 @@ func (d cashflowData) cashflowRuleCounts(rows []cashflowClassified) []models.Cas
 		out[i].Applied++
 		in := d.effectiveInput(row.Input)
 		in.Rules = nil
-		if !cashflowSameOutcome(classifyCashflowWithoutRules(in), row.Result) {
+		if !cashflowSameOutcome(classifyCashflowNoRule(in), row.Result) {
 			out[i].Changed++
 		}
 	}

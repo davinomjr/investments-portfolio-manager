@@ -68,7 +68,8 @@ func TestCashflowRuleCountsAndWarnings(t *testing.T) {
 		applied, changed int
 	}{
 		{casesRuleBillID, 1, 1},
-		{casesRuleMerchantID, 1, 1},
+		// K06 is applied but not changed: its Groceries override fits spending with and without the rule.
+		{casesRuleMerchantID, 2, 1},
 		{"dead_rule", 0, 0},
 		{"restate_seed", 1, 0},
 	}
