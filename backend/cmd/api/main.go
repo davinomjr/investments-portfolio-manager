@@ -35,6 +35,9 @@ func main() {
 	if err := db.Migrate(database); err != nil {
 		log.Fatalf("startup failed: migrate: %v", err)
 	}
+	if _, err := db.ResolveCashflowRules(database, cfg.Cashflow.Rules); err != nil {
+		log.Fatalf("startup failed: %v", err)
+	}
 	if _, err := db.ResetHistoryOnSourceChange(database, cfg.Cashflow.SourceComplete(), cfg.Cashflow.SourceFingerprint()); err != nil {
 		log.Fatalf("startup failed: cashflow history reset: %v", err)
 	}
