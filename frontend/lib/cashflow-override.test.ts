@@ -11,6 +11,7 @@ import {
   categoryRequired,
   formFromRow,
   formWithKind,
+  moveTypeOptions,
   monthOffsetOptions,
   reviewActionFor,
   type KindChoice,
@@ -64,6 +65,24 @@ describe("formFromRow", () => {
     ],
   ])("starts from the row (%s)", (_name, r, want) => {
     expect(formFromRow(r)).toEqual(want);
+  });
+});
+
+describe("moveTypeOptions", () => {
+  it("offers the untyped move on a card purchase", () => {
+    expect(moveTypeOptions(row({ card_purchase: true }))).toEqual([{ value: "", label: "Other moves (manual)" }]);
+  });
+
+  it("maps the server's move types to labels", () => {
+    expect(moveTypeOptions(row({ move_types: ["investment", "own_transfer"] }))).toEqual([
+      { value: "investment", label: "Investment" },
+      { value: "own_transfer", label: "Own transfer" },
+    ]);
+  });
+
+  it("treats a missing move_types list from an older backend as empty", () => {
+    const older = { ...row(), move_types: undefined } as unknown as CashflowTransaction;
+    expect(moveTypeOptions(older)).toEqual([]);
   });
 });
 

@@ -72,10 +72,10 @@ export function formFromRow(row: CashflowTransaction): OverrideForm {
 }
 
 // The move types the form offers for a row, from the server's list. A card purchase offers only
-// the untyped move.
+// the untyped move. An older backend omits move_types, so a missing list counts as empty.
 export function moveTypeOptions(row: CashflowTransaction): MoveTypeOption[] {
   if (row.card_purchase) return [{ value: UNTYPED_MOVE, label: UNTYPED_MOVE_LABEL }];
-  return row.move_types.map((value) => ({ value, label: MOVE_TYPE_LABEL[value] }));
+  return (row.move_types ?? []).map((value) => ({ value, label: MOVE_TYPE_LABEL[value] }));
 }
 
 // A Move needs a type on every row except a card purchase.
