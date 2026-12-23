@@ -257,6 +257,27 @@ func Migrate(database *sql.DB) error {
 			key TEXT PRIMARY KEY,
 			value TEXT NOT NULL
 		);`,
+		// Owner categories live apart from cashflow_categories, which the seed
+		// loader deletes down to its own names on every start.
+		`CREATE TABLE IF NOT EXISTS cashflow_owner_categories (
+			name TEXT PRIMARY KEY,
+			created_at TEXT NOT NULL
+		);`,
+		// Higher position wins. Later changes to this table are ALTER TABLE only.
+		`CREATE TABLE IF NOT EXISTS cashflow_rules (
+			id TEXT PRIMARY KEY,
+			position INTEGER NOT NULL,
+			"match" TEXT NOT NULL,
+			account_type TEXT NOT NULL,
+			direction TEXT NOT NULL DEFAULT '',
+			class TEXT NOT NULL DEFAULT '',
+			category TEXT NOT NULL DEFAULT '',
+			move_type TEXT NOT NULL DEFAULT '',
+			revision INTEGER NOT NULL,
+			created_at TEXT NOT NULL
+		);`,
+		// NULL = untyped. Read only when kind = 'move'.
+		`ALTER TABLE transaction_overrides ADD COLUMN move_type TEXT;`,
 	}
 	for _, stmt := range stmts {
 		if _, err := database.Exec(stmt); err != nil {
