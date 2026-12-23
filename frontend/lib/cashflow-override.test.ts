@@ -9,6 +9,7 @@ import {
   categoryHint,
   categoryOptions,
   categoryRequired,
+  defaultCategoryOffered,
   formFromRow,
   formWithKind,
   moveTypeOptions,
@@ -18,6 +19,7 @@ import {
   type OverrideForm,
   type ReviewAction,
 } from "./cashflow-override";
+import { ruleNoticeText } from "./cashflow-rule-notice";
 
 const CATEGORIES: OverrideCategories = {
   spending: ["fake-spend-a", "fake-spend-b"],
@@ -383,5 +385,44 @@ describe("a category under Natural", () => {
   it("saves a month change on a rule row with no category sent", () => {
     const r = row({ rule_id: "subscriptions", rule_match: "FAKE SUBSCRIPTION" });
     expect(canSaveOverride(r, formFor(r, { monthOffset: 1 }), CATEGORIES)).toBe(true);
+  });
+});
+
+describe("clearing a category-only override on a rule row", () => {
+  it("reveals, saves a category, clears it, and the row is back on its rule", () => {
+    const ruled = row({ category: "fake-spend-a", rule_id: "subscriptions", rule_match: "FAKE SUBSCRIPTION" });
+    expect(ruleNoticeText(ruled)).toBe("Set by rule: FAKE SUBSCRIPTION → fake-spend-a");
+    expect(defaultCategoryOffered(ruled, formFromRow(ruled))).toBe(false);
+
+    // Reveal, then a category-only save: the body carries only the category.
+    const chosen = formFor(ruled, { category: "fake-spend-b" });
+    expect(buildOverridePatch(ruled, chosen, REVIEW_ACTION.SAVE, CATEGORIES)).toEqual({ category: "fake-spend-b" });
+    expect(canSaveOverride(ruled, chosen, CATEGORIES)).toBe(true);
+
+    // The stored category-only override: the default choice is offered and sends category null.
+    const stored = row({
+      category: "fake-spend-b",
+      rule_id: null,
+      rule_match: null,
+      override: { category: "fake-spend-b", month_offset: null, kind: null, reviewed: null },
+    });
+    const form = formFromRow(stored);
+    expect(defaultCategoryOffered(stored, form)).toBe(true);
+    expect(ruleNoticeText(stored)).toBeNull();
+    const cleared = formFor(stored, { category: "" });
+    expect(buildOverridePatch(stored, cleared, REVIEW_ACTION.SAVE, CATEGORIES)).toEqual({ category: null });
+    expect(canSaveOverride(stored, cleared, CATEGORIES)).toBe(true);
+
+    // After the clear, the server returns the rule: the notice is back and no default is offered.
+    expect(ruleNoticeText(ruled)).not.toBeNull();
+  });
+
+  it.each([
+    { name: "a kind is stored and the form is Natural", override: { category: "fake-spend-b", month_offset: null, kind: OVERRIDE_KIND.SPENDING, reviewed: null }, kind: NATURAL_KIND, offered: true },
+    { name: "the form is on a kind", override: { category: "fake-spend-b", month_offset: null, kind: null, reviewed: null }, kind: OVERRIDE_KIND.SPENDING, offered: false },
+    { name: "no category is stored", override: null, kind: NATURAL_KIND, offered: false },
+  ])("offers the default only on Natural with a stored category: $name", ({ override, kind, offered }) => {
+    const r = row({ override });
+    expect(defaultCategoryOffered(r, formFor(r, { kind }))).toBe(offered);
   });
 });

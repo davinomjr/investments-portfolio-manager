@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { CashflowNewCategory } from "@/components/cashflow-new-category";
 import { CashflowSidePanel } from "@/components/cashflow-side-panel";
 import { Money } from "@/components/money";
@@ -24,6 +24,7 @@ import {
   type NewCategoryDraft,
 } from "@/lib/cashflow-new-category";
 import {
+  KIND_LABEL,
   NATURAL_KIND,
   REVIEW_ACTION,
   buildOverridePatch,
@@ -32,6 +33,7 @@ import {
   categoryOptions,
   categoryRequired,
   countedOnOtherSide,
+  defaultCategoryOffered,
   formFromRow,
   moveTypeOptions,
   moveTypeRequired,
@@ -66,13 +68,6 @@ const DEFAULT_CATEGORY_TEXT = "Default for this bucket";
 const CHOOSE_TYPE_TEXT = "Choose a type";
 const UNTYPED_MOVE_KEY = "untyped-move";
 const COUNTED_OTHER_SIDE_TEXT = "Counted on the other side";
-const KIND_LABEL: Record<KindChoice, string> = {
-  [NATURAL_KIND]: "Natural (from the bucket)",
-  [OVERRIDE_KIND.SPENDING]: "Spending",
-  [OVERRIDE_KIND.INCOME]: "Income",
-  [OVERRIDE_KIND.MOVE]: "Move",
-  [OVERRIDE_KIND.INVESTMENT_INCOME]: "Investment income",
-};
 const KIND_CHOICES: KindChoice[] = [
   NATURAL_KIND,
   OVERRIDE_KIND.SPENDING,
@@ -111,6 +106,11 @@ export function CashflowOverridePanel({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [overrideRevealed, setOverrideRevealed] = useState(false);
+  const kindRef = useRef<HTMLSelectElement>(null);
+  // Focus moves to the first field the reveal shows, so a keyboard owner does not lose their place.
+  useEffect(() => {
+    if (overrideRevealed) kindRef.current?.focus();
+  }, [overrideRevealed]);
   const idBase = useId();
   // The panel's own exits: Back, Cancel, the X and Escape. The save path calls done directly.
   const done = onBack ?? onClose;
@@ -262,6 +262,7 @@ export function CashflowOverridePanel({
               </label>
               <select
                 id={kindId}
+                ref={kindRef}
                 value={form.kind}
                 disabled={saving}
                 onChange={(event) => changeKind(event.target.value as KindChoice)}
@@ -291,7 +292,7 @@ export function CashflowOverridePanel({
                   <option value="">{NO_CATEGORY_TEXT}</option>
                 ) : (
                   <>
-                    <option value="" disabled>
+                    <option value="" disabled={!defaultCategoryOffered(row, form)}>
                       {categoryRequired(form.kind) ? CHOOSE_CATEGORY_TEXT : DEFAULT_CATEGORY_TEXT}
                     </option>
                     {options.map((name) => (

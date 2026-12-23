@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { decidedByRule, hasManualEdit, ruleNoticeText, ruleResultText } from "./cashflow-rule-notice";
 import type { CashflowTransaction, CashflowTransactionOverride } from "./cashflow-types";
-import { BUCKET, OVERRIDE_KIND, TRANSACTION_SUB } from "./cashflow-types";
+import { BUCKET, OVERRIDE_KIND, REVIEW_REASON, TRANSACTION_SUB } from "./cashflow-types";
 
 function row(overrides: Partial<CashflowTransaction> = {}): CashflowTransaction {
   return {
@@ -67,9 +67,14 @@ describe("ruleResultText", () => {
     { name: "own transfer", changes: { bucket: BUCKET.MOVE, sub: TRANSACTION_SUB.OWN_TRANSFER }, result: "Own transfer" },
     { name: "investment in", changes: { bucket: BUCKET.MOVE, sub: TRANSACTION_SUB.INVESTMENT_IN }, result: "Investment" },
     { name: "investment out", changes: { bucket: BUCKET.MOVE, sub: TRANSACTION_SUB.INVESTMENT_OUT }, result: "Investment" },
+    { name: "into liquidity", changes: { bucket: BUCKET.MOVE, sub: TRANSACTION_SUB.LIQUIDITY_IN }, result: "Into liquidity" },
+    { name: "out of liquidity", changes: { bucket: BUCKET.MOVE, sub: TRANSACTION_SUB.LIQUIDITY_OUT }, result: "Out of liquidity" },
+    { name: "automatic sweep", changes: { bucket: BUCKET.MOVE, sub: TRANSACTION_SUB.AUTOMATIC_SWEEP }, result: "Automatic sweep" },
+    { name: "investment tax", changes: { bucket: BUCKET.MOVE, sub: TRANSACTION_SUB.INVESTMENT_TAX }, result: "Investment tax" },
     { name: "move with an unknown sub", changes: { bucket: BUCKET.MOVE, sub: TRANSACTION_SUB.OTHER_MANUAL }, result: null },
     { name: "investment income", changes: { bucket: BUCKET.INVESTMENT_INCOME, category: "" }, result: "Investment income" },
-    { name: "not counted yet", changes: { bucket: BUCKET.NOT_COUNTED_YET }, result: null },
+    { name: "exchange", changes: { bucket: BUCKET.NOT_COUNTED_YET, category: "Uncategorized", review_reason: REVIEW_REASON.EXCHANGE }, result: "Exchange" },
+    { name: "not counted yet without exchange", changes: { bucket: BUCKET.NOT_COUNTED_YET, category: "Uncategorized", review_reason: "" as const }, result: null },
   ])("$name", ({ changes, result }) => {
     expect(ruleResultText(row(changes))).toBe(result);
   });
@@ -108,9 +113,19 @@ describe("ruleNoticeText", () => {
       text: null,
     },
     {
-      name: "no result words shows no notice",
+      name: "a result with no words shows the match text alone",
       changes: { category: "" },
-      text: null,
+      text: "Set by rule: FAKE SUBSCRIPTION",
+    },
+    {
+      name: "liquidity move shows its result",
+      changes: { bucket: BUCKET.MOVE, sub: TRANSACTION_SUB.LIQUIDITY_OUT, category: "" },
+      text: "Set by rule: FAKE SUBSCRIPTION → Out of liquidity",
+    },
+    {
+      name: "exchange shows its result",
+      changes: { bucket: BUCKET.NOT_COUNTED_YET, category: "Uncategorized", review_reason: REVIEW_REASON.EXCHANGE },
+      text: "Set by rule: FAKE SUBSCRIPTION → Exchange",
     },
     {
       name: "empty match text drops the match",

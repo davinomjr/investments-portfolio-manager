@@ -11,10 +11,17 @@ export type KindChoice = OverrideKind | typeof NATURAL_KIND;
 export const UNTYPED_MOVE = "" as const;
 export type MoveTypeChoice = MoveType | typeof UNTYPED_MOVE;
 export const UNTYPED_MOVE_LABEL = "Other moves (manual)";
-const MOVE_TYPE_LABEL: Record<MoveType, string> = {
+export const MOVE_TYPE_LABEL: Record<MoveType, string> = {
   [MOVE_TYPE.CARD_PAYMENT]: "Card payment",
   [MOVE_TYPE.OWN_TRANSFER]: "Own transfer",
   [MOVE_TYPE.INVESTMENT]: "Investment",
+};
+export const KIND_LABEL: Record<KindChoice, string> = {
+  [NATURAL_KIND]: "Natural (from the bucket)",
+  [OVERRIDE_KIND.SPENDING]: "Spending",
+  [OVERRIDE_KIND.INCOME]: "Income",
+  [OVERRIDE_KIND.MOVE]: "Move",
+  [OVERRIDE_KIND.INVESTMENT_INCOME]: "Investment income",
 };
 
 export const REVIEW_ACTION = {
@@ -127,6 +134,12 @@ function storedCategoryUnfit(row: CashflowTransaction, categories: OverrideCateg
   const kind = row.override?.kind ?? row.natural_kind;
   if (kind === "") return false;
   return !categoryOptions(kind, row.natural_kind, categories).includes(stored);
+}
+
+// The default choice is offered on a Natural row only when a category is stored: choosing it sends
+// category null and clears the owner's category, so the row returns to its rule or seed mapping.
+export function defaultCategoryOffered(row: CashflowTransaction, form: OverrideForm): boolean {
+  return form.kind === NATURAL_KIND && (row.override?.category ?? "") !== "";
 }
 
 // An explicit spending or income kind needs a category from the list. Natural does not: the seed
