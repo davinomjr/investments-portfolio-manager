@@ -8,6 +8,7 @@ import { useCashflowOverrides } from "@/components/cashflow-override-context";
 import { CASHFLOW_SAVE_FAILED_MESSAGE } from "@/lib/cashflow-messages";
 import { patchTransactionOverride } from "@/lib/cashflow-client";
 import { formatBrl } from "@/lib/cashflow-format";
+import { CHANGE_ONE_LABEL, ruleNoticeText } from "@/lib/cashflow-rule-notice";
 import {
   NEW_CATEGORY_LABEL,
   NEW_CATEGORY_VALUE,
@@ -109,6 +110,7 @@ export function CashflowOverridePanel({
   const [draft, setDraft] = useState<NewCategoryDraft | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [overrideRevealed, setOverrideRevealed] = useState(false);
   const idBase = useId();
   // The panel's own exits: Back, Cancel, the X and Escape. The save path calls done directly.
   const done = onBack ?? onClose;
@@ -127,6 +129,9 @@ export function CashflowOverridePanel({
   const existing = draft !== null ? existingSpendingCategory(draft.name, categories) : null;
   const reviewAction = reviewActionFor(row, categories);
   const reviewLabel = reviewAction === REVIEW_ACTION.MARK_UNREVIEWED ? MARK_UNREVIEWED_LABEL : MARK_REVIEWED_LABEL;
+  const noticeText = ruleNoticeText(row);
+  // A rule-decided row hides its kind, category and type until the owner chooses to change this one.
+  const fieldsHidden = noticeText !== null && !overrideRevealed;
 
   function changeKind(kind: KindChoice) {
     setDraft(null);
@@ -238,101 +243,116 @@ export function CashflowOverridePanel({
       </dl>
 
       <div className="mt-5 flex flex-col gap-4">
-        <div>
-          <label htmlFor={kindId} className={FIELD_LABEL_CLASS}>
-            Kind
-          </label>
-          <select
-            id={kindId}
-            value={form.kind}
-            disabled={saving}
-            onChange={(event) => changeKind(event.target.value as KindChoice)}
-            className={CONTROL_CLASS}
-          >
-            {KIND_CHOICES.map((kind) => (
-              <option key={kind} value={kind} className="bg-[#1e2130]">
-                {KIND_LABEL[kind]}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div>
-          <label htmlFor={categoryId} className={FIELD_LABEL_CLASS}>
-            Category
-          </label>
-          <select
-            id={categoryId}
-            value={draft !== null ? NEW_CATEGORY_VALUE : options.includes(form.category) ? form.category : ""}
-            disabled={saving || (options.length === 0 && !offered)}
-            onChange={(event) => changeCategory(event.target.value)}
-            aria-describedby={hint !== null ? hintId : undefined}
-            className={CONTROL_CLASS}
-          >
-            {options.length === 0 && !offered ? (
-              <option value="">{NO_CATEGORY_TEXT}</option>
-            ) : (
-              <>
-                <option value="" disabled>
-                  {categoryRequired(form.kind) ? CHOOSE_CATEGORY_TEXT : DEFAULT_CATEGORY_TEXT}
-                </option>
-                {options.map((name) => (
-                  <option key={name} value={name} className="bg-[#1e2130]">
-                    {name}
-                  </option>
-                ))}
-                {offered ? (
-                  <option value={NEW_CATEGORY_VALUE} className="bg-[#1e2130]">
-                    {NEW_CATEGORY_LABEL}
-                  </option>
-                ) : null}
-              </>
-            )}
-          </select>
-          {draft !== null ? (
-            <CashflowNewCategory
-              draft={draft}
-              existing={existing}
-              hint={draftHint}
-              disabled={saving}
-              onName={(name) => setDraft(editNewCategoryName(draft, name))}
-              onUseExisting={useExisting}
-              onBack={() => setDraft(null)}
-            />
-          ) : null}
-        </div>
-
-        {form.kind === OVERRIDE_KIND.MOVE ? (
-          <div>
-            <label htmlFor={typeId} className={FIELD_LABEL_CLASS}>
-              Type
-            </label>
-            <select
-              id={typeId}
-              value={form.moveType}
-              disabled={saving}
-              onChange={(event) => setForm({ ...form, moveType: event.target.value as MoveTypeChoice })}
-              aria-describedby={countedOnOtherSide(row, form.moveType) ? typeNoteId : undefined}
-              className={CONTROL_CLASS}
-            >
-              {moveTypeRequired(row, form.kind) && form.moveType === UNTYPED_MOVE ? (
-                <option value="" disabled>
-                  {CHOOSE_TYPE_TEXT}
-                </option>
-              ) : null}
-              {moveTypeOptions(row).map((option) => (
-                <option key={option.value || UNTYPED_MOVE_KEY} value={option.value} className="bg-[#1e2130]">
-                  {option.label}
-                </option>
-              ))}
-            </select>
-            {countedOnOtherSide(row, form.moveType) ? (
-              <p id={typeNoteId} className={`mt-1 text-sm ${MUTED_TEXT_CLASS}`}>
-                {COUNTED_OTHER_SIDE_TEXT}
-              </p>
+        {noticeText !== null ? (
+          <div className="flex flex-col items-start gap-3 rounded-2xl border border-white/10 bg-white/5 p-3">
+            <p className="break-words text-sm">{noticeText}</p>
+            {fieldsHidden ? (
+              <button type="button" onClick={() => setOverrideRevealed(true)} disabled={saving} className={BUTTON_SECONDARY_CLASS}>
+                {CHANGE_ONE_LABEL}
+              </button>
             ) : null}
           </div>
         ) : null}
+
+        {fieldsHidden ? null : (
+          <>
+            <div>
+              <label htmlFor={kindId} className={FIELD_LABEL_CLASS}>
+                Kind
+              </label>
+              <select
+                id={kindId}
+                value={form.kind}
+                disabled={saving}
+                onChange={(event) => changeKind(event.target.value as KindChoice)}
+                className={CONTROL_CLASS}
+              >
+                {KIND_CHOICES.map((kind) => (
+                  <option key={kind} value={kind} className="bg-[#1e2130]">
+                    {KIND_LABEL[kind]}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label htmlFor={categoryId} className={FIELD_LABEL_CLASS}>
+                Category
+              </label>
+              <select
+                id={categoryId}
+                value={draft !== null ? NEW_CATEGORY_VALUE : options.includes(form.category) ? form.category : ""}
+                disabled={saving || (options.length === 0 && !offered)}
+                onChange={(event) => changeCategory(event.target.value)}
+                aria-describedby={hint !== null ? hintId : undefined}
+                className={CONTROL_CLASS}
+              >
+                {options.length === 0 && !offered ? (
+                  <option value="">{NO_CATEGORY_TEXT}</option>
+                ) : (
+                  <>
+                    <option value="" disabled>
+                      {categoryRequired(form.kind) ? CHOOSE_CATEGORY_TEXT : DEFAULT_CATEGORY_TEXT}
+                    </option>
+                    {options.map((name) => (
+                      <option key={name} value={name} className="bg-[#1e2130]">
+                        {name}
+                      </option>
+                    ))}
+                    {offered ? (
+                      <option value={NEW_CATEGORY_VALUE} className="bg-[#1e2130]">
+                        {NEW_CATEGORY_LABEL}
+                      </option>
+                    ) : null}
+                  </>
+                )}
+              </select>
+              {draft !== null ? (
+                <CashflowNewCategory
+                  draft={draft}
+                  existing={existing}
+                  hint={draftHint}
+                  disabled={saving}
+                  onName={(name) => setDraft(editNewCategoryName(draft, name))}
+                  onUseExisting={useExisting}
+                  onBack={() => setDraft(null)}
+                />
+              ) : null}
+            </div>
+
+            {form.kind === OVERRIDE_KIND.MOVE ? (
+              <div>
+                <label htmlFor={typeId} className={FIELD_LABEL_CLASS}>
+                  Type
+                </label>
+                <select
+                  id={typeId}
+                  value={form.moveType}
+                  disabled={saving}
+                  onChange={(event) => setForm({ ...form, moveType: event.target.value as MoveTypeChoice })}
+                  aria-describedby={countedOnOtherSide(row, form.moveType) ? typeNoteId : undefined}
+                  className={CONTROL_CLASS}
+                >
+                  {moveTypeRequired(row, form.kind) && form.moveType === UNTYPED_MOVE ? (
+                    <option value="" disabled>
+                      {CHOOSE_TYPE_TEXT}
+                    </option>
+                  ) : null}
+                  {moveTypeOptions(row).map((option) => (
+                    <option key={option.value || UNTYPED_MOVE_KEY} value={option.value} className="bg-[#1e2130]">
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+                {countedOnOtherSide(row, form.moveType) ? (
+                  <p id={typeNoteId} className={`mt-1 text-sm ${MUTED_TEXT_CLASS}`}>
+                    {COUNTED_OTHER_SIDE_TEXT}
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
+          </>
+        )}
 
         <div>
           <label htmlFor={monthId} className={FIELD_LABEL_CLASS}>

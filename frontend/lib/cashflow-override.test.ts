@@ -364,3 +364,24 @@ describe("formWithKind", () => {
     expect(checked).toBe(4 * 781);
   });
 });
+
+describe("a category under Natural", () => {
+  it("waits for the kind when the category does not fit the natural kind", () => {
+    const r = row({ bucket: "move", natural_kind: OVERRIDE_KIND.MOVE, category: "", rule_id: "card-bill", rule_match: "FAKE CARD BILL" });
+    const form = formFor(r, { kind: NATURAL_KIND, category: "fake-spend-a" });
+    expect(canSaveOverride(r, form, CATEGORIES)).toBe(false);
+    expect(categoryHint(r, form, CATEGORIES)).toBe("Choose the kind for this category to save.");
+  });
+
+  it("saves the same category once the kind it fits is chosen", () => {
+    const r = row({ bucket: "move", natural_kind: OVERRIDE_KIND.MOVE, category: "", rule_id: "card-bill", rule_match: "FAKE CARD BILL" });
+    const form = formFor(r, { kind: OVERRIDE_KIND.SPENDING, category: "fake-spend-a" });
+    expect(canSaveOverride(r, form, CATEGORIES)).toBe(true);
+    expect(categoryHint(r, form, CATEGORIES)).toBeNull();
+  });
+
+  it("saves a month change on a rule row with no category sent", () => {
+    const r = row({ rule_id: "subscriptions", rule_match: "FAKE SUBSCRIPTION" });
+    expect(canSaveOverride(r, formFor(r, { monthOffset: 1 }), CATEGORIES)).toBe(true);
+  });
+});

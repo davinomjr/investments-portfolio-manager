@@ -155,11 +155,13 @@ function moveTypeMissing(row: CashflowTransaction, form: OverrideForm, patch: Ov
 
 // Save is blocked only when the patch would set a kind or category that Save cannot send
 // validly. A month-only change, a review action or Natural never needs a category.
+// A category sent under Natural is judged against the natural kind, which is the kind without
+// rules: a category that does not fit it needs the kind chosen first.
 export function canSaveOverride(row: CashflowTransaction, form: OverrideForm, categories: OverrideCategories): boolean {
   const patch = buildOverridePatch(row, form, REVIEW_ACTION.SAVE, categories);
   if (moveTypeMissing(row, form, patch)) return false;
   if (patch.kind === undefined && patch.category === undefined) return true;
-  if (!categoryRequired(form.kind)) return true;
+  if (!categoryRequired(form.kind)) return typeof patch.category !== "string" || categoryOptions(form.kind, row.natural_kind, categories).includes(patch.category);
   return categoryOptions(form.kind, row.natural_kind, categories).includes(form.category);
 }
 
@@ -167,6 +169,7 @@ export function canSaveOverride(row: CashflowTransaction, form: OverrideForm, ca
 export function categoryHint(row: CashflowTransaction, form: OverrideForm, categories: OverrideCategories): string | null {
   if (canSaveOverride(row, form, categories)) return null;
   if (moveTypeMissing(row, form, buildOverridePatch(row, form, REVIEW_ACTION.SAVE, categories))) return "Choose a type for this move to save.";
+  if (form.kind === NATURAL_KIND) return "Choose the kind for this category to save.";
   return "Choose a category for this kind to save.";
 }
 
