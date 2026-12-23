@@ -61,6 +61,9 @@ type Service struct {
 
 	// CashflowRules are the resolved CASHFLOW_RULES, set once at startup. Nil means no rules.
 	CashflowRules []db.ResolvedCashflowRule
+
+	// CashflowRuleFailure is why CASHFLOW_RULES was not imported or not applied at startup. Nil when both worked.
+	CashflowRuleFailure error
 }
 
 func New(db *sql.DB, cfg config.Config) *Service {

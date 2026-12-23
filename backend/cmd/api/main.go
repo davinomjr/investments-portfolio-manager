@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"log"
 	"net/http"
@@ -35,10 +36,7 @@ func main() {
 	if err := db.Migrate(database); err != nil {
 		log.Fatalf("startup failed: migrate: %v", err)
 	}
-	cashflowRules, err := db.ResolveCashflowRules(database, cfg.Cashflow.Rules)
-	if err != nil {
-		log.Fatalf("startup failed: %v", err)
-	}
+	cashflowRules, cashflowRuleFailure := startCashflowRules(database, cfg.Cashflow)
 	if _, err := db.ResetHistoryOnSourceChange(database, cfg.Cashflow.SourceComplete(), cfg.Cashflow.SourceFingerprint()); err != nil {
 		log.Fatalf("startup failed: cashflow history reset: %v", err)
 	}
@@ -51,6 +49,7 @@ func main() {
 
 	service := services.New(database, cfg)
 	service.CashflowRules = cashflowRules
+	service.CashflowRuleFailure = cashflowRuleFailure
 	service.WarmTesouroDireto()
 	service.StartSyncScheduler(ctx)
 	server := &http.Server{
@@ -81,4 +80,35 @@ func main() {
 		log.Printf("database close: %v", err)
 	}
 	log.Printf("backend stopped")
+}
+
+// startCashflowRules imports CASHFLOW_RULES and resolves the variable rules the page applies. It never stops startup.
+// A bad variable or a seed mismatch applies no variable rules; a failed import leaves them applied. The returned
+// error is the first failure, for the service to show, and is nil when both steps worked.
+func startCashflowRules(database *sql.DB, cfg config.CashflowConfig) ([]db.ResolvedCashflowRule, error) {
+	imported, importErr := db.ImportCashflowRules(database, cfg.RulesRaw)
+	switch {
+	case importErr != nil:
+		log.Printf("cashflow rules not imported: %v", importErr)
+	case imported > 0:
+		log.Printf("cashflow rules imported: %d", imported)
+	}
+
+	var (
+		rules []db.ResolvedCashflowRule
+		err   error
+	)
+	if cfg.RulesErr != nil {
+		err = db.VariableRuleFailure(cfg.RulesErr)
+	} else {
+		rules, err = db.ResolveCashflowRules(database, cfg.Rules)
+	}
+	if err != nil {
+		log.Printf("cashflow rules not applied: %v", err)
+		rules = nil
+	}
+	if importErr != nil {
+		return rules, importErr
+	}
+	return rules, err
 }
