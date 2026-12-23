@@ -23,7 +23,7 @@ import { ruleCardView } from "./cashflow-rules-page";
 import type { CashflowRulePreview, CashflowRuleView, RuleDeleteSummary } from "./cashflow-types";
 
 const FAKE_ID = "r-fake1";
-const ORIGINAL = "1 row goes back to their original classification.";
+const ORIGINAL = "1 row goes back to its original classification.";
 const OLDER = "1 row goes back to an older rule that also matches.";
 
 function fakeRule(overrides: Partial<CashflowRuleView> = {}): CashflowRuleView {
@@ -80,10 +80,18 @@ describe("deleteSummaryLines", () => {
   it.each([
     [{ to_original: 0, to_older_rule: 2 }, "2 rows go back to an older rule that also matches."],
     [{ to_original: 4, to_older_rule: 0 }, "4 rows go back to their original classification."],
+    [{ to_original: 1, to_older_rule: 0 }, "1 row goes back to its original classification."],
   ])("counts only the rows that move, %j", (summary, line) => {
     const lines = deleteSummaryLines(summary);
     expect(lines[0]).toBe(line);
     expect(lines).toHaveLength(3);
+  });
+
+  it("agrees the singular and plural of each line when both moves happen", () => {
+    expect(deleteSummaryLines({ to_original: 3, to_older_rule: 1 }).slice(0, 2)).toEqual([
+      "3 rows go back to their original classification.",
+      "1 row goes back to an older rule that also matches.",
+    ]);
   });
 
   it("says no rows change when nothing goes back", () => {
@@ -246,5 +254,11 @@ describe("delete dialog state", () => {
     const gone = reduceRuleDelete(ready(initialRuleDelete(fakeRule())), { type: "gone" });
     expect(gone).toMatchObject({ status: "gone", summary: null, error: RULES_MANAGE_LABEL.GONE });
     expect(reduceRuleDelete(gone, { type: "deleteStart" }).status).toBe("gone");
+  });
+
+  it("keeps the words for both moves in the summary lines", () => {
+    const lines = deleteSummaryLines({ to_original: 1, to_older_rule: 1 });
+    expect(lines).toContain(ORIGINAL);
+    expect(lines).toContain(OLDER);
   });
 });

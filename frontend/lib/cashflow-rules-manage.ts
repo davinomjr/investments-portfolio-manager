@@ -29,8 +29,9 @@ export const RULES_MANAGE_LABEL = {
 
 const RULES_PAGE_PATH = "/cashflow/rules";
 const RULE_QUERY_KEY = "rule";
-const ORIGINAL_TARGET = "their original classification";
-const OLDER_RULE_TARGET = "an older rule that also matches";
+// Each target is worded for one row ("its") and for several ("their").
+const ORIGINAL_TARGET = { one: "its original classification", many: "their original classification" };
+const OLDER_RULE_TARGET = { one: "an older rule that also matches", many: "an older rule that also matches" };
 const STATUS_NO_RESPONSE = 0;
 const STATUS_SERVER_ERROR = 500;
 const STATUS_CONFLICT = 409;
@@ -67,8 +68,8 @@ export function isUnconfirmedFailure(failure: unknown): boolean {
   return isUnconfirmedStatus(failure.status);
 }
 
-function goBackLine(count: number, target: string): string {
-  return count === 1 ? `1 row goes back to ${target}.` : `${count} rows go back to ${target}.`;
+function goBackLine(count: number, target: { one: string; many: string }): string {
+  return count === 1 ? `1 row goes back to ${target.one}.` : `${count} rows go back to ${target.many}.`;
 }
 
 // The lines the delete dialog shows before the owner confirms: where rows go back, what stays, and what does not return.
