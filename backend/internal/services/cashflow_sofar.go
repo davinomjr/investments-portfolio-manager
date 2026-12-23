@@ -124,16 +124,19 @@ func cashflowCardDelta(value, usual int64, higherIsGood bool) cashflowDelta {
 func cashflowRowsThrough(rows []cashflowClassified, month string, day int) []cashflowClassified {
 	var out []cashflowClassified
 	for _, r := range rows {
-		if r.Result.EffectiveMonth != month {
-			continue
-		}
-		date, err := time.Parse(cashflowDayLayout, r.Result.EffectiveDate)
-		if err != nil || date.Day() > day {
+		if r.Result.EffectiveMonth != month || !cashflowEffectiveThrough(r, day) {
 			continue
 		}
 		out = append(out, r)
 	}
 	return out
+}
+
+// cashflowEffectiveThrough reports whether a row's effective date falls on or before day of
+// its month. A row with an unparseable date is never counted, so it never reaches a total.
+func cashflowEffectiveThrough(r cashflowClassified, day int) bool {
+	date, err := time.Parse(cashflowDayLayout, r.Result.EffectiveDate)
+	return err == nil && date.Day() <= day
 }
 
 func cashflowSoFarAbs(v int64) int64 {

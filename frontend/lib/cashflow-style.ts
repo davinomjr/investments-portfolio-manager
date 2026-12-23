@@ -1,5 +1,9 @@
 export const MUTED_TEXT_CLASS = "text-white/55";
 
+// A name that opens a panel: looks like text, underlines on hover and shows a focus ring.
+export const TEXT_BUTTON_CLASS =
+  "text-left underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-white";
+
 // The card's bg-white/10 blended over the page gradient (#1e2130), as a solid
 // colour, so scrolled cells in a sticky column do not show through.
 export const CARD_SOLID_BG_CLASS = "bg-[#353745]";

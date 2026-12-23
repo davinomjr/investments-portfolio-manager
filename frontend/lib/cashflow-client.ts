@@ -29,6 +29,8 @@ export type TransactionFilter = {
   month?: string;
   category?: string;
   bucket?: string;
+  // Keeps rows effective on or before this day of the month (1-31).
+  throughDay?: number;
   page?: number;
   pageSize?: number;
 };
@@ -50,6 +52,7 @@ export function transactionsUrl(filter: TransactionFilter = {}): string {
     ["month", filter.month],
     ["category", filter.category],
     ["bucket", filter.bucket],
+    ["through_day", filter.throughDay],
     ["page", filter.page],
     ["page_size", filter.pageSize],
   ]);

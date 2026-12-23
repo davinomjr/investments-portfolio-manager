@@ -1,7 +1,12 @@
+"use client";
+
+import { useState } from "react";
 import { biggestIncreases, categoryColumns, categoryRows, monthsUsedNote } from "@/lib/cashflow-categories";
-import { CARD_SOLID_BG_CLASS, CELL_BORDER_CLASS, HEADER_CELL_CLASS, MUTED_TEXT_CLASS, STICKY_EDGE_CLASS } from "@/lib/cashflow-style";
+import { CARD_SOLID_BG_CLASS, CELL_BORDER_CLASS, HEADER_CELL_CLASS, MUTED_TEXT_CLASS, STICKY_EDGE_CLASS, TEXT_BUTTON_CLASS } from "@/lib/cashflow-style";
 import type { CategoriesReport } from "@/lib/cashflow-types";
+import type { DrilldownTarget } from "@/lib/cashflow-drilldown";
 import { sectionTitleId } from "@/components/cashflow-section";
+import { CashflowDrilldown } from "@/components/cashflow-drilldown";
 import { Money } from "@/components/money";
 
 const SECTION_NUMBER = 5;
@@ -15,6 +20,8 @@ const NUMBER_CELL_CLASS = `whitespace-nowrap ${CELL_BORDER_CLASS} px-3 py-2 text
 const LABEL_CELL_CLASS = `${STICKY_EDGE_CLASS} ${CARD_SOLID_BG_CLASS} ${CELL_BORDER_CLASS} px-3 py-2 text-left font-normal whitespace-nowrap`;
 
 export function CashflowCategories({ categories }: { categories: CategoriesReport }) {
+  const [target, setTarget] = useState<DrilldownTarget | null>(null);
+
   if (categories.categories.length === 0) {
     return <p className={MUTED_NOTE_CLASS}>{EMPTY_TEXT}</p>;
   }
@@ -23,6 +30,20 @@ export function CashflowCategories({ categories }: { categories: CategoriesRepor
   const increases = biggestIncreases(categories);
   const columns = categoryColumns(categories);
   const rows = categoryRows(categories);
+  const lastMonth = categories.months[categories.months.length - 1];
+
+  function openCell(categoryIndex: number, month: string) {
+    const source = categories.categories[categoryIndex];
+    const cell = source.months.find((item) => item.month === month);
+    if (cell === undefined) return;
+    setTarget({
+      category: source.category,
+      month,
+      monthTotalCents: cell.cents,
+      averageCents: source.average_cents,
+      monthsUsed: categories.months_used,
+    });
+  }
 
   return (
     <>
@@ -66,14 +87,26 @@ export function CashflowCategories({ categories }: { categories: CategoriesRepor
             </tr>
           </thead>
           <tbody>
-            {rows.map((row) => (
+            {rows.map((row, categoryIndex) => (
               <tr key={row.key}>
                 <th scope="row" className={LABEL_CELL_CLASS}>
-                  {row.name}
+                  <button
+                    type="button"
+                    onClick={() => openCell(categoryIndex, lastMonth)}
+                    className={TEXT_BUTTON_CLASS}
+                  >
+                    {row.name}
+                  </button>
                 </th>
                 {row.cells.map((cell) => (
                   <td key={cell.month} className={`${NUMBER_CELL_CLASS} ${cell.tone}`}>
-                    {cell.money ? <Money>{cell.text}</Money> : cell.text}
+                    <button
+                      type="button"
+                      onClick={() => openCell(categoryIndex, cell.month)}
+                      className={`${TEXT_BUTTON_CLASS} tabular-nums`}
+                    >
+                      {cell.money ? <Money>{cell.text}</Money> : cell.text}
+                    </button>
                   </td>
                 ))}
                 <td className={NUMBER_CELL_CLASS}>{row.average.money ? <Money>{row.average.text}</Money> : row.average.text}</td>
@@ -83,6 +116,10 @@ export function CashflowCategories({ categories }: { categories: CategoriesRepor
           </tbody>
         </table>
       </div>
+
+      {target !== null ? (
+        <CashflowDrilldown key={`${target.month}|${target.category}`} target={target} onClose={() => setTarget(null)} />
+      ) : null}
     </>
   );
 }

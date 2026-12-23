@@ -36,6 +36,10 @@ describe("URL building", () => {
     [{}, "/cashflow/transactions"],
     [{ month: "2026-03" }, "/cashflow/transactions?month=2026-03"],
     [
+      { month: "2026-03", category: "fake-cat", bucket: "spending", throughDay: 21, page: 2, pageSize: 50 },
+      "/cashflow/transactions?month=2026-03&category=fake-cat&bucket=spending&through_day=21&page=2&page_size=50",
+    ],
+    [
       { month: "2026-03", category: "fake-cat", bucket: "spending", page: 2, pageSize: 50 },
       "/cashflow/transactions?month=2026-03&category=fake-cat&bucket=spending&page=2&page_size=50",
     ],

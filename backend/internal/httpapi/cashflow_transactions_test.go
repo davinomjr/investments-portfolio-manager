@@ -24,6 +24,8 @@ const (
 	cashflowTxHTTPGroID      = "fake-cft-gro"
 	cashflowTxHTTPTraID      = "fake-cft-tra"
 	cashflowTxHTTPNowID      = "fake-cft-now"
+	cashflowTxHTTPEarlyID    = "fake-cft-early"
+	cashflowTxHTTPLateID     = "fake-cft-late"
 	cashflowTxHTTPDescSQL    = `SELECT description FROM transactions WHERE id = ?`
 	cashflowTxHTTPAllIDsSQL  = `SELECT id FROM transactions`
 	cashflowTxHTTPBucketIn   = "income"
@@ -164,6 +166,29 @@ func TestCashflowTransactionsFilters(t *testing.T) {
 	}
 }
 
+// Two current-month rows sit on either side of day 10: the early one and the seeded row on day 1
+// are listed, the late one on day 20 is not. The 400 cases are covered elsewhere.
+func TestCashflowTransactionsThroughDayReachesFilter(t *testing.T) {
+	database := newTestDB(t)
+	_, cur := seedCashflowTxFixture(t, database)
+	seedCashflowTx(t, database, cashflowTxHTTPEarlyID, cur.AddDate(0, 0, 4), cashflowTxHTTPCurrentAmt, cashflowHTTPGroceriesCat, "")
+	seedCashflowTx(t, database, cashflowTxHTTPLateID, cur.AddDate(0, 0, 19), cashflowTxHTTPCurrentAmt, cashflowHTTPGroceriesCat, "")
+	h := newTransactionsHandler(database, cashflowHTTPItem)
+	curMonth := cur.Format(cashflowHTTPMonthLayout)
+
+	cutoff := cashflowTxPageOK(t, getCashflowTransactions(t, h, true, "?month="+curMonth+"&through_day=10"))
+	cashflowTxSameIDs(t, "through day 10", cutoff.Items, cashflowTxHTTPNowID, cashflowTxHTTPEarlyID)
+	if cutoff.Total != 2 {
+		t.Fatalf("total = %d, want 2", cutoff.Total)
+	}
+
+	whole := cashflowTxPageOK(t, getCashflowTransactions(t, h, true, "?month="+curMonth))
+	cashflowTxSameIDs(t, "whole month", whole.Items, cashflowTxHTTPNowID, cashflowTxHTTPEarlyID, cashflowTxHTTPLateID)
+	if whole.Total != 3 {
+		t.Fatalf("whole-month total = %d, want 3", whole.Total)
+	}
+}
+
 func TestCashflowTransactionsPaging(t *testing.T) {
 	database := newTestDB(t)
 	seedCashflowTxFixture(t, database)
@@ -199,6 +224,11 @@ func TestCashflowTransactionsRejectsBadParamsWithFixedText(t *testing.T) {
 		{"?bucket=bogus", "invalid bucket"},
 		{"?bucket=", "invalid bucket"},
 		{"?category=", "invalid category"},
+		{"?through_day=0", "invalid through_day"},
+		{"?through_day=32", "invalid through_day"},
+		{"?through_day=-1", "invalid through_day"},
+		{"?through_day=x", "invalid through_day"},
+		{"?through_day=", "invalid through_day"},
 		{"?page=0", "invalid page"},
 		{"?page=-1", "invalid page"},
 		{"?page=x", "invalid page"},
