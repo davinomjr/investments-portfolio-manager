@@ -22,6 +22,7 @@ const (
 	ScenarioItemOnly        Scenario = "item-only"
 	ScenarioPartialAccounts Scenario = "partial-accounts"
 	ScenarioDueNow          Scenario = "due-now"
+	ScenarioReview          Scenario = "review"
 )
 
 const (
@@ -77,7 +78,7 @@ func ParseScenario(s string) (Scenario, error) {
 	sc := Scenario(s)
 	switch sc {
 	case ScenarioHealthy, ScenarioFailed, ScenarioRunning, ScenarioStale, ScenarioUnhealthy,
-		ScenarioItemOnly, ScenarioPartialAccounts, ScenarioDueNow:
+		ScenarioItemOnly, ScenarioPartialAccounts, ScenarioDueNow, ScenarioReview:
 		return sc, nil
 	}
 	return "", errors.New(errUnknownScenario)
@@ -116,6 +117,8 @@ func Apply(ctx context.Context, database *sql.DB, scenario Scenario, now time.Ti
 		return addPartialAccount(ctx, database, now)
 	case ScenarioDueNow:
 		return addDueNow(ctx, database, now)
+	case ScenarioReview:
+		return addReview(ctx, database, now)
 	}
 	return errors.New(errUnknownScenario)
 }
