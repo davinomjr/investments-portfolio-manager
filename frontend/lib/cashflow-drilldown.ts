@@ -1,8 +1,8 @@
 import { formatBrl, formatMonthLong } from "./cashflow-format";
-import type { CashflowTransaction } from "./cashflow-types";
+import { BUCKET, type CashflowBucket, type CashflowTransaction } from "./cashflow-types";
 
 export const DRILLDOWN_PAGE_SIZE = 100;
-export const DRILLDOWN_BUCKET = "spending";
+export const DRILLDOWN_BUCKET: CashflowBucket = BUCKET.SPENDING;
 
 export const DRILLDOWN_LABEL = {
   MONTH_TOTAL: "Month total",

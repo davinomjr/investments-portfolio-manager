@@ -1,23 +1,24 @@
 import { describe, expect, it } from "vitest";
 import { DRILLDOWN_LABEL, drilldownHeader, drilldownRow, hasMore, moreText, rowTags } from "./cashflow-drilldown";
-import type { CashflowTransaction } from "./cashflow-types";
+import { ACCOUNT_TYPE, BUCKET, OVERRIDE_KIND, TRANSACTION_STATUS, TRANSACTION_SUB, type CashflowTransaction } from "./cashflow-types";
 
 function transaction(overrides: Partial<CashflowTransaction> = {}): CashflowTransaction {
   return {
     id: "tx-1",
     account_id: "acc-1",
     account: "Card",
-    account_type: "card",
+    account_type: ACCOUNT_TYPE.CREDIT,
     date: "2026-11-03",
     description: "Market",
     cents: 1234,
-    bucket: "spending",
-    sub: "",
+    bucket: BUCKET.SPENDING,
+    natural_kind: OVERRIDE_KIND.SPENDING,
+    sub: TRANSACTION_SUB.NONE,
     category: "Food",
     review_reason: "",
     effective_month: "2026-11",
     effective_date: "2026-11-03",
-    status: "completed",
+    status: TRANSACTION_STATUS.POSTED,
     override: null,
     ...overrides,
   };
@@ -47,7 +48,7 @@ describe("rowTags", () => {
     { name: "refund", item: transaction({ cents: -500 }), tags: ["refund"] },
     {
       name: "overridden refund",
-      item: transaction({ cents: -500, override: { category: "", month_offset: 1, kind: "spending", reviewed: null } }),
+      item: transaction({ cents: -500, override: { category: "", month_offset: 1, kind: OVERRIDE_KIND.SPENDING, reviewed: null } }),
       tags: ["overridden", "refund"],
     },
   ])("tags $name", ({ item, tags }) => {
