@@ -20,8 +20,17 @@ const (
 	startupTimeout = 90 * time.Second
 	startupNeedle  = "needlezq"
 	validRule      = `{"id":"a_1","match":"fake tx","account_type":"BANK","class":"card_payment"}`
+	validRulesEnv  = "CASHFLOW_RULES=[" + validRule + "]"
 	markerCountSQL = `SELECT COUNT(*) FROM cashflow_meta WHERE key = 'rules_imported'`
 	ruleCountSQL   = `SELECT COUNT(*) FROM cashflow_rules`
+
+	failRulesTriggerSQL     = `CREATE TRIGGER fail_rules BEFORE INSERT ON cashflow_rules BEGIN SELECT RAISE(ABORT, 'forced'); END;`
+	dropFailRulesTriggerSQL = `DROP TRIGGER fail_rules`
+
+	importedOneLog        = "cashflow rules imported: 1"
+	parseFailedLog        = "cashflow rules import failed: CASHFLOW_RULES rule 2: unknown key"
+	seedFailedLog         = "cashflow rules import failed: CASHFLOW_RULES rule 2: unknown category"
+	databaseImportFailLog = "cashflow rules import failed: CASHFLOW_RULES import: database error"
 )
 
 func buildAPI(t *testing.T) string {
@@ -149,12 +158,12 @@ func TestStartupServesWithBadCashflowRules(t *testing.T) {
 		{
 			name:    "parse failure",
 			rules:   `[` + validRule + `,{"id":"needle_id","match":"needlezq text","account_type":"BANK","directon":"debit","class":"card_payment"}]`,
-			message: "cashflow rules not imported: CASHFLOW_RULES rule 2: unknown key",
+			message: parseFailedLog,
 		},
 		{
 			name:    "seed failure",
 			rules:   `[` + validRule + `,{"id":"needle_id","match":"needlezq text","account_type":"BANK","category":"No Such Category needlezq"}]`,
-			message: "cashflow rules not imported: CASHFLOW_RULES rule 2: unknown category",
+			message: seedFailedLog,
 		},
 	}
 	for _, tt := range tests {
@@ -173,8 +182,8 @@ func TestStartupServesWithBadCashflowRules(t *testing.T) {
 				t.Fatalf("marker set after a failed import")
 			}
 			// The marker is absent, so a corrected value imports on the next start.
-			out = serveAPI(t, bin, dir, "CASHFLOW_RULES=["+validRule+"]")
-			if !strings.Contains(out, "cashflow rules imported: 1") {
+			out = serveAPI(t, bin, dir, validRulesEnv)
+			if !strings.Contains(out, importedOneLog) {
 				t.Fatalf("corrected value not imported\n%s", out)
 			}
 		})
@@ -187,11 +196,10 @@ func TestStartupServesWhenCashflowImportFailsInDatabase(t *testing.T) {
 	}
 	bin := buildAPI(t)
 	dir := t.TempDir()
-	execSQL(t, dir, `CREATE TRIGGER fail_rules BEFORE INSERT ON cashflow_rules BEGIN SELECT RAISE(ABORT, 'forced'); END;`)
-	out := serveAPI(t, bin, dir, "CASHFLOW_RULES=["+validRule+"]")
-	const message = "cashflow rules not imported: CASHFLOW_RULES import: database error"
-	if !strings.Contains(out, message) {
-		t.Fatalf("output does not contain %q\n%s", message, out)
+	execSQL(t, dir, failRulesTriggerSQL)
+	out := serveAPI(t, bin, dir, validRulesEnv)
+	if !strings.Contains(out, databaseImportFailLog) {
+		t.Fatalf("output does not contain %q\n%s", databaseImportFailLog, out)
 	}
 	if strings.Contains(out, "fake tx") || strings.Contains(out, "forced") {
 		t.Fatalf("output names the rule or the database error text\n%s", out)
@@ -200,9 +208,9 @@ func TestStartupServesWhenCashflowImportFailsInDatabase(t *testing.T) {
 		t.Fatalf("marker set after a failed import")
 	}
 
-	execSQL(t, dir, `DROP TRIGGER fail_rules`)
-	out = serveAPI(t, bin, dir, "CASHFLOW_RULES=["+validRule+"]")
-	if !strings.Contains(out, "cashflow rules imported: 1") {
+	execSQL(t, dir, dropFailRulesTriggerSQL)
+	out = serveAPI(t, bin, dir, validRulesEnv)
+	if !strings.Contains(out, importedOneLog) {
 		t.Fatalf("corrected value not imported\n%s", out)
 	}
 }
@@ -213,17 +221,16 @@ func TestStartupImportsCashflowRulesOnce(t *testing.T) {
 	}
 	bin := buildAPI(t)
 	dir := t.TempDir()
-	rules := "CASHFLOW_RULES=[" + validRule + "]"
 
-	out := serveAPI(t, bin, dir, rules)
-	if !strings.Contains(out, "cashflow rules imported: 1") {
+	out := serveAPI(t, bin, dir, validRulesEnv)
+	if !strings.Contains(out, importedOneLog) {
 		t.Fatalf("first start did not import\n%s", out)
 	}
 	if n := queryCount(t, dir, ruleCountSQL); n != 1 {
 		t.Fatalf("rows after first start = %d, want 1", n)
 	}
 
-	out = serveAPI(t, bin, dir, rules)
+	out = serveAPI(t, bin, dir, validRulesEnv)
 	if strings.Contains(out, "cashflow rules imported") {
 		t.Fatalf("second start imported again\n%s", out)
 	}
@@ -246,8 +253,8 @@ func TestStartupWithoutCashflowRulesSetsNoMarker(t *testing.T) {
 		t.Fatalf("marker set with no variable")
 	}
 
-	out := serveAPI(t, bin, dir, "CASHFLOW_RULES=["+validRule+"]")
-	if !strings.Contains(out, "cashflow rules imported: 1") {
+	out := serveAPI(t, bin, dir, validRulesEnv)
+	if !strings.Contains(out, importedOneLog) {
 		t.Fatalf("rules added later were not imported\n%s", out)
 	}
 }

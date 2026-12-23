@@ -9,18 +9,21 @@ import (
 
 func TestLevel(t *testing.T) {
 	cases := map[string]string{
-		"backend listening on http://0.0.0.0:8080":                           "info",
-		"sync scheduler: 08:00,22:00 BRT for [pluggy, ibkr]":                 "info",
-		"td refresh complete in 53.5s (130 products)":                        "info",
-		"quote fan-out: 20 requests, 18 resolved, 1.2s":                      "info",
-		"usd-brl awesomeapi failed: status 429; trying frankfurter":          "warn",
-		"fundsexplorer fii: no data for XPML11, falling back to Fundamentus": "warn",
-		"sync scheduler: pluggy already running (job 3), skipping":           "warn",
-		"quote fetch failed for XUSE: yahoo http 404":                        "error",
-		"sync scheduler: scheduled ibkr sync failed: boom":                   "error",
-		"startup failed: database is locked":                                 "error",
-		`ibkr sync job 3 failed: exec: "python": executable file not found`:  "error",
-		"ibkr sync job 3 completed: 12 positions":                            "info",
+		"backend listening on http://0.0.0.0:8080":                                "info",
+		"sync scheduler: 08:00,22:00 BRT for [pluggy, ibkr]":                      "info",
+		"td refresh complete in 53.5s (130 products)":                             "info",
+		"quote fan-out: 20 requests, 18 resolved, 1.2s":                           "info",
+		"usd-brl awesomeapi failed: status 429; trying frankfurter":               "warn",
+		"fundsexplorer fii: no data for XPML11, falling back to Fundamentus":      "warn",
+		"sync scheduler: pluggy already running (job 3), skipping":                "warn",
+		"quote fetch failed for XUSE: yahoo http 404":                             "error",
+		"sync scheduler: scheduled ibkr sync failed: boom":                        "error",
+		"startup failed: database is locked":                                      "error",
+		"cashflow rules imported: 1":                                              "info",
+		"cashflow rules import failed: CASHFLOW_RULES rule 2: unknown key":        "error",
+		"cashflow rules failed to apply: CASHFLOW_RULES rule 2: unknown category": "error",
+		`ibkr sync job 3 failed: exec: "python": executable file not found`:       "error",
+		"ibkr sync job 3 completed: 12 positions":                                 "info",
 	}
 	for msg, want := range cases {
 		if got := Level(msg); got != want {
