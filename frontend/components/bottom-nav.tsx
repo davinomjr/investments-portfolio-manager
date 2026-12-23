@@ -3,11 +3,10 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState, useEffect } from "react";
-import { Home, ChartNoAxesCombined, Building2, ChartCandlestick } from "lucide-react";
+import { Home, Building2, ChartCandlestick } from "lucide-react";
 
 const ITEMS = [
   { href: "/", label: "Portfolio", Icon: Home },
-  { href: "/results", label: "Stocks", Icon: ChartNoAxesCombined },
   { href: "/fiis", label: "FIIs", Icon: Building2 },
   { href: "/simulator", label: "Simulator", Icon: ChartCandlestick },
 ] as const;

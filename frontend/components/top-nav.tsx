@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useVisibility } from "@/components/visibility-context";
-import { Home, ChartNoAxesCombined, Building2, ChartCandlestick } from "lucide-react";
+import { Home, Building2, ChartCandlestick } from "lucide-react";
 
 function RefreshIcon({ className = "" }: { className?: string }) {
   return (
@@ -19,7 +19,6 @@ const HOME_SITE_URL = "https://davinomjr.com";
 
 const ITEMS = [
   { href: "/", label: "Portfolio", Icon: Home },
-  { href: "/results", label: "Stocks", Icon: ChartNoAxesCombined },
   { href: "/fiis", label: "FIIs", Icon: Building2 },
   { href: "/simulator", label: "Simulator", Icon: ChartCandlestick },
 ] as const;

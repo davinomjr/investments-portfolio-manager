@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { removePosition, setManualAvgPrice, type Position } from "@/lib/api";
@@ -242,12 +241,7 @@ export function PositionsTable({ positions }: { positions: Position[] }) {
                 return (
                   <tr key={position.ticker} className="rounded-2xl border border-white/10 bg-[#272a36]">
                     <td className="rounded-l-2xl px-3 py-2.5 font-semibold md:px-4 md:py-3">
-                      <Link
-                        href={`/results#${position.ticker}`}
-                        className="transition-colors hover:text-white/80 hover:underline"
-                      >
-                        {formatHoldingLabel(position.ticker, position.company_name, position.asset_type)}
-                      </Link>
+                      {formatHoldingLabel(position.ticker, position.company_name, position.asset_type)}
                       {position.quote_status === "stale" ? (
                         <span className="ml-2 text-[10px] uppercase tracking-[0.2em] text-amber-300/80">stale</span>
                       ) : null}
