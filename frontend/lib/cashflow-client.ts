@@ -1,12 +1,15 @@
 import {
   CASHFLOW_LOAD_FAILED_MESSAGE,
   CASHFLOW_SAVE_FAILED_MESSAGE,
+  CATEGORY_DELETE_FAILED_MESSAGE,
   CashflowFetchError,
+  RULE_DELETE_FAILED_MESSAGE,
   RULE_PREVIEW_FAILED_MESSAGE,
   RULE_SAVE_FAILED_MESSAGE,
   STATUS_UNAUTHORIZED,
 } from "./cashflow-messages";
 import type { RuleBody, RuleProbeBody } from "./cashflow-rule-form";
+import { categoryDeleteBody, ruleDeleteBody, ruleDeleteProbeBody } from "./cashflow-rules-manage";
 import type {
   CashflowReviewPage,
   CashflowRulePreview,
@@ -108,19 +111,33 @@ async function requestJson<T>(url: string, init: RequestInit | undefined, fallba
   } catch {
     throw new CashflowFetchError(STATUS_NO_RESPONSE, fallback);
   }
-  if (!response.ok) {
-    if (response.status === STATUS_UNAUTHORIZED) {
-      throw new CashflowFetchError(response.status);
-    }
-    const payload: unknown = await response.json().catch(() => null);
-    const detail = (payload as { detail?: unknown } | null)?.detail;
-    throw new CashflowFetchError(response.status, typeof detail === "string" && detail !== "" ? detail : fallback);
-  }
+  if (!response.ok) await throwFailed(response, fallback);
   try {
     return (await response.json()) as T;
   } catch {
     throw new CashflowFetchError(response.status, fallback);
   }
+}
+
+// For a 204 answer: success has no body to read.
+async function requestNoContent(url: string, init: RequestInit, fallback: string): Promise<void> {
+  let response: Response;
+  try {
+    response = await fetch(url, init);
+  } catch {
+    throw new CashflowFetchError(STATUS_NO_RESPONSE, fallback);
+  }
+  if (!response.ok) await throwFailed(response, fallback);
+}
+
+// A non-2xx answer as a CashflowFetchError: a 401 keeps its sign-in text, otherwise the API's detail or the fallback.
+async function throwFailed(response: Response, fallback: string): Promise<never> {
+  if (response.status === STATUS_UNAUTHORIZED) {
+    throw new CashflowFetchError(response.status);
+  }
+  const payload: unknown = await response.json().catch(() => null);
+  const detail = (payload as { detail?: unknown } | null)?.detail;
+  throw new CashflowFetchError(response.status, typeof detail === "string" && detail !== "" ? detail : fallback);
 }
 
 export function fetchCashflowTransactions(filter: TransactionFilter = {}): Promise<CashflowTransactionsPage> {
@@ -174,6 +191,25 @@ export function createCashflowRule(body: RuleBody): Promise<CashflowRuleSaved> {
 // The edit sends the revision the owner last read. A stale one is refused with 409 and nothing is written.
 export function updateCashflowRule(id: string, body: RuleBody, revision: number): Promise<CashflowRuleSaved> {
   return requestJson<CashflowRuleSaved>(ruleUrl(id), jsonInit("PUT", { ...body, revision }), RULE_SAVE_FAILED_MESSAGE);
+}
+
+// The preview of a delete: the same endpoint as a save preview, with the rule id alone. It writes nothing.
+export function previewCashflowRuleDelete(id: string): Promise<CashflowRulePreview> {
+  return requestJson<CashflowRulePreview>(rulesPreviewUrl(), jsonInit("POST", ruleDeleteProbeBody(id)), RULE_PREVIEW_FAILED_MESSAGE);
+}
+
+// The delete sends the revision the owner last read. A stale one is refused with 409 "rule changed" and nothing is deleted.
+export function deleteCashflowRule(id: string, revision: number): Promise<void> {
+  return requestNoContent(ruleUrl(id), jsonInit("DELETE", ruleDeleteBody(revision)), RULE_DELETE_FAILED_MESSAGE);
+}
+
+export function categoriesUrl(): string {
+  return `${API_BASE}/cashflow/categories`;
+}
+
+// Deletes an owner category by name in the body. Refused with 409 while a transaction or rule still uses it.
+export function deleteCashflowCategory(name: string): Promise<void> {
+  return requestNoContent(categoriesUrl(), jsonInit("DELETE", categoryDeleteBody(name)), CATEGORY_DELETE_FAILED_MESSAGE);
 }
 
 export function patchTransactionOverride(id: string, patch: OverridePatch): Promise<CashflowTransaction> {

@@ -488,6 +488,15 @@ export type CashflowRulePreview = {
   months: CashflowRulePreviewMonth[];
   rows: CashflowRulePreviewRows;
   overlap?: CashflowRulePreviewOverlap;
+  // Set for a delete preview only.
+  delete?: RuleDeleteSummary | null;
+};
+
+// The rows a delete sends back: to their original classification, or to an older rule that also matches.
+// Manual edits are not counted; they stay.
+export type RuleDeleteSummary = {
+  to_original: number;
+  to_older_rule: number;
 };
 
 // One rule's counts over every month, as the save response reports them after the write.

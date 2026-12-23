@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
 import { CashflowApplySimilar } from "@/components/cashflow-apply-similar";
 import { CashflowNewCategory } from "@/components/cashflow-new-category";
 import { CashflowRuleForm } from "@/components/cashflow-rule-form";
@@ -9,6 +10,7 @@ import { Money } from "@/components/money";
 import { useCashflowOverrides } from "@/components/cashflow-override-context";
 import { CASHFLOW_SAVE_FAILED_MESSAGE } from "@/lib/cashflow-messages";
 import { fetchCashflowRules, patchTransactionOverride } from "@/lib/cashflow-client";
+import { rulesPageHref } from "@/lib/cashflow-rules-manage";
 import { applySubmitPlan, committedNotice, overrideNoteText } from "@/lib/cashflow-apply-similar";
 import { ruleDraftHint } from "@/lib/cashflow-rule-form";
 import { useApplySimilar } from "@/lib/use-apply-similar";
@@ -130,7 +132,14 @@ export function CashflowOverridePanel({
   // The stored rule that decided this row, read for its Edit button. Null when unknown or not listed.
   const [decidingRule, setDecidingRule] = useState<CashflowRuleView | null>(null);
   const [ruleOpen, setRuleOpen] = useState(false);
+  const router = useRouter();
   const idBase = useId();
+  // A rule the form cannot express is edited on its card on the Rules page; the URL carries its id only.
+  function editDecidingRule() {
+    if (decidingRule === null) return;
+    if (decidingRule.editable) setRuleOpen(true);
+    else router.push(rulesPageHref(decidingRule.id));
+  }
   // The panel's own exits: Back, Cancel, the X and Escape. The save path calls done directly.
   const done = onBack ?? onClose;
   const leave = () => {
@@ -333,8 +342,8 @@ export function CashflowOverridePanel({
           <div className="flex flex-col items-start gap-3 rounded-2xl border border-white/10 bg-white/5 p-3">
             <p className="break-words text-sm">{noticeText}</p>
             <div className="flex flex-wrap gap-2">
-              {decidingRule !== null && decidingRule.editable ? (
-                <button type="button" onClick={() => setRuleOpen(true)} disabled={saving} className={BUTTON_SECONDARY_CLASS}>
+              {decidingRule !== null ? (
+                <button type="button" onClick={editDecidingRule} disabled={saving} className={BUTTON_SECONDARY_CLASS}>
                   {EDIT_RULE_LABEL}
                 </button>
               ) : null}
