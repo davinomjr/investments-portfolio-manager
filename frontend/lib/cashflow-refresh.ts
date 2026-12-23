@@ -1,3 +1,5 @@
+import type { CashflowSummary, OverrideCategories } from "./cashflow-types";
+
 // Only the newest summary request may apply. A response from an older request is dropped, whether
 // it succeeded or failed, so quick saves cannot leave older totals on screen.
 export type RequestGate = {
@@ -26,4 +28,10 @@ export function createRequestGate(): RequestGate {
 // has re-read the summary, those props are older than what is on screen, so they are not applied.
 export function shouldAdoptInitial(clientReadApplied: boolean): boolean {
   return !clientReadApplied;
+}
+
+// A category refresh replaces only the override category lists. Totals, banners and every other field stay as
+// the newest read left them, so an older category response cannot roll them back.
+export function withOverrideCategories(summary: CashflowSummary, categories: OverrideCategories): CashflowSummary {
+  return { ...summary, override_categories: categories };
 }
