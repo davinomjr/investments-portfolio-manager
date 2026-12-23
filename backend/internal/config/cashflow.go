@@ -19,6 +19,8 @@ type CashflowConfig struct {
 	LiquidityMarkers   []string
 	// ReserveCents is nil when CASHFLOW_RESERVE_BRL is absent.
 	ReserveCents *int64
+	// Rules is nil when CASHFLOW_RULES is absent. Rules are parsed here; they are not applied yet.
+	Rules []CashflowRule
 }
 
 // reserveDecimal allows at most two decimals: a thousands-separated value such as 50.000 would otherwise read as R$50.00.
@@ -52,6 +54,9 @@ func LoadCashflowFrom(getenv func(string) string) (CashflowConfig, error) {
 	cfg.LiquidityTickers = splitList(getenv("CASHFLOW_LIQUIDITY_TICKERS"))
 	cfg.LiquidityMarkers = splitList(getenv("CASHFLOW_LIQUIDITY_MARKERS"))
 	if cfg.ReserveCents, err = loadReserveCents(getenv); err != nil {
+		return CashflowConfig{}, err
+	}
+	if cfg.Rules, err = loadCashflowRules(getenv); err != nil {
 		return CashflowConfig{}, err
 	}
 	return cfg, nil

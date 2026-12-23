@@ -4,11 +4,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
 
-	"golang.org/x/text/runes"
-	"golang.org/x/text/transform"
-	"golang.org/x/text/unicode/norm"
+	"investments-portfolio-manager/backend/internal/textfold"
 )
 
 type cashflowBucket string
@@ -310,11 +307,7 @@ func cashflowHasMarker(description string, markers []string) bool {
 
 // cashflowFold lowercases and strips diacritics so "Aplicação" matches "aplicacao".
 func cashflowFold(s string) string {
-	folded, _, err := transform.String(transform.Chain(norm.NFD, runes.Remove(runes.In(unicode.Mn)), norm.NFC), strings.ToLower(s))
-	if err != nil {
-		return strings.ToLower(s)
-	}
-	return folded
+	return textfold.Fold(s)
 }
 
 // Only spending and income classes supply a category; any other class falls back to Uncategorized.
