@@ -9,24 +9,32 @@ import (
 )
 
 const (
-	ruleTestCatSeedSpending = "cat-seed-spending"
-	ruleTestCatSeedGeneric  = "cat-seed-generic"
-	ruleTestCatSeedSamePers = "cat-seed-same-person"
-	ruleTestCatSeedCard     = "cat-seed-card-payment"
-	ruleTestCatSeedSalary   = "cat-seed-salary"
-	ruleTestCatSeedCash     = "cat-seed-cash"
-	ruleTestCatSeedInvest   = "cat-seed-invest"
+	ruleTestCatSeedSpending  = "cat-seed-spending"
+	ruleTestCatSeedGeneric   = "cat-seed-generic"
+	ruleTestCatSeedSamePers  = "cat-seed-same-person"
+	ruleTestCatSeedCard      = "cat-seed-card-payment"
+	ruleTestCatSeedSalary    = "cat-seed-salary"
+	ruleTestCatSeedCash      = "cat-seed-cash"
+	ruleTestCatSeedInvest    = "cat-seed-invest"
+	ruleTestCatSeedExchange  = "cat-seed-exchange"
+	ruleTestCatSeedSweep     = "cat-seed-sweep"
+	ruleTestCatSeedInvIncome = "cat-seed-inv-income"
+	ruleTestCatSeedInvTax    = "cat-seed-inv-tax"
 )
 
 func ruleTestClasses() map[string]cashflowClassEntry {
 	return map[string]cashflowClassEntry{
-		ruleTestCatSeedSpending: {Class: classSpending, Category: "Groceries"},
-		ruleTestCatSeedGeneric:  {Class: classGenericTransfer},
-		ruleTestCatSeedSamePers: {Class: classSamePersonTransfer},
-		ruleTestCatSeedCard:     {Class: classCardPayment},
-		ruleTestCatSeedSalary:   {Class: classIncome, Category: "Salary"},
-		ruleTestCatSeedCash:     {Class: classCashTransfer},
-		ruleTestCatSeedInvest:   {Class: classInvestmentMove},
+		ruleTestCatSeedSpending:  {Class: classSpending, Category: "Groceries"},
+		ruleTestCatSeedGeneric:   {Class: classGenericTransfer},
+		ruleTestCatSeedSamePers:  {Class: classSamePersonTransfer},
+		ruleTestCatSeedCard:      {Class: classCardPayment},
+		ruleTestCatSeedSalary:    {Class: classIncome, Category: "Salary"},
+		ruleTestCatSeedCash:      {Class: classCashTransfer},
+		ruleTestCatSeedInvest:    {Class: classInvestmentMove},
+		ruleTestCatSeedExchange:  {Class: classExchange},
+		ruleTestCatSeedSweep:     {Class: classAutomaticSweep},
+		ruleTestCatSeedInvIncome: {Class: classInvestmentIncome},
+		ruleTestCatSeedInvTax:    {Class: classInvestmentTax},
 	}
 }
 
@@ -237,7 +245,7 @@ func TestCashflowRuleRetroactive(t *testing.T) {
 	row := ruleTestRow("merchant m charge", txTypeDebit, "", ruleTestCatSeedGeneric)
 	rule := ruleTestRule("r_subs", "merchant m", accountTypeBank, "", classSpending, "Subscriptions")
 
-	before := classifyCashflowWithoutRules(ruleTestInput(accountTypeBank, row))
+	before := classifyCashflowNoRule(ruleTestInput(accountTypeBank, row))
 	after := classifyCashflow(ruleTestInput(accountTypeBank, row, rule))
 	if before.Category != categoryUncategorized || before.RuleID != "" {
 		t.Fatalf("without rule: cat = %q rule = %q", before.Category, before.RuleID)

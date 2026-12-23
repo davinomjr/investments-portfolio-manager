@@ -136,14 +136,11 @@ type cashflowResult struct {
 	RuleID string
 }
 
-// classifyCashflowWithoutRules is the result the row would get with no rules configured.
-func classifyCashflowWithoutRules(in cashflowInput) cashflowResult {
-	return classifyCashflowNoRule(in)
-}
-
-// classifyCashflow applies the first matching rule, if one may decide the row. The rule
-// swaps the class; the override category is judged against the bucket the rule produces,
-// so an override that fits that bucket wins and any other is dropped.
+// classifyCashflow is pure: the clock is Input.Today and nothing is logged.
+// Each amount is rounded to cents before any summing, and a CREDIT (card)
+// account flips the stored sign so the result is the cash effect on the owner.
+// The first matching rule may decide the row; the override category is kept only
+// when it fits the bucket that result lands in.
 func classifyCashflow(in cashflowInput) cashflowResult {
 	rule, ok := cashflowRuleFor(in)
 	if !ok {
@@ -166,9 +163,8 @@ func classifyCashflow(in cashflowInput) cashflowResult {
 	return res
 }
 
-// classifyCashflow is pure: the clock is Input.Today and nothing is logged.
-// Each amount is rounded to cents before any summing, and a CREDIT (card)
-// account flips the stored sign so the result is the cash effect on the owner.
+// classifyCashflowNoRule classifies a row with no rule applied: the seed class and
+// mapped category decide, and the override category is used as the step allows.
 func classifyCashflowNoRule(in cashflowInput) cashflowResult {
 	amount := in.Row.Amount
 	if in.Row.AmountAccountCurrency != nil {
