@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { CashflowApplySimilar } from "@/components/cashflow-apply-similar";
 import { CashflowNewCategory } from "@/components/cashflow-new-category";
 import { CashflowRuleForm } from "@/components/cashflow-rule-form";
 import { CashflowSidePanel } from "@/components/cashflow-side-panel";
@@ -8,6 +9,8 @@ import { Money } from "@/components/money";
 import { useCashflowOverrides } from "@/components/cashflow-override-context";
 import { CASHFLOW_SAVE_FAILED_MESSAGE } from "@/lib/cashflow-messages";
 import { fetchCashflowRules, patchTransactionOverride } from "@/lib/cashflow-client";
+import { ruleDraftHint } from "@/lib/cashflow-rule-form";
+import { useApplySimilar } from "@/lib/use-apply-similar";
 import { formatBrl } from "@/lib/cashflow-format";
 import { CHANGE_ONE_LABEL, decidedByRule, ruleNoticeText } from "@/lib/cashflow-rule-notice";
 import {
@@ -105,8 +108,19 @@ export function CashflowOverridePanel({
   const [form, setForm] = useState<OverrideForm>(() => formFromRow(row));
   // Set while the owner is typing a new spending category; null when a listed category is chosen.
   const [draft, setDraft] = useState<NewCategoryDraft | null>(null);
-  const [saving, setSaving] = useState(false);
+  const [overrideSaving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The checkbox and its rule save. Its save and the override save share the panel's busy state.
+  const apply = useApplySimilar({
+    row,
+    form,
+    newCategory: draft,
+    categories,
+    enabled: ruleNoticeText(row) === null,
+    refreshCategories,
+    onCategoryTaken: () => setDraft((current) => (current === null ? null : markNewCategoryTaken(current))),
+  });
+  const saving = overrideSaving || apply.saving;
   const [overrideRevealed, setOverrideRevealed] = useState(false);
   const kindRef = useRef<HTMLSelectElement>(null);
   // Focus moves to the first field the reveal shows, so a keyboard owner does not lose their place.
@@ -127,9 +141,14 @@ export function CashflowOverridePanel({
   };
   const options = categoryOptions(form.kind, row.natural_kind, categories);
   const offered = newCategoryOffered(form.kind, row.natural_kind);
-  const canSave = (draft !== null ? newCategoryReady(draft) : canSaveOverride(row, form, categories)) && !saving;
+  const overrideCanSave = (draft !== null ? newCategoryReady(draft) : canSaveOverride(row, form, categories)) && !saving;
+  const canSave = apply.checked ? apply.canSave : overrideCanSave;
   // While a new name is typed, its length hint sits under the name field, so the footer shows none.
-  const hint = draft !== null ? null : categoryHint(row, form, categories);
+  const hint = apply.checked
+    ? (apply.reason ?? ruleDraftHint(apply.draft, categories))
+    : draft !== null
+      ? null
+      : categoryHint(row, form, categories);
   const draftHint = draft !== null ? newCategoryHint(draft) : null;
   const existing = draft !== null ? existingSpendingCategory(draft.name, categories) : null;
   const reviewAction = reviewActionFor(row, categories);
@@ -174,6 +193,14 @@ export function CashflowOverridePanel({
 
   async function submit(action: (typeof REVIEW_ACTION)[keyof typeof REVIEW_ACTION]) {
     if (!canSave) return;
+    if (apply.checked) {
+      // The rule save applies to this row and replaces the override save: the row's own edits are cleared on the server.
+      await apply.save(() => {
+        saved();
+        done();
+      });
+      return;
+    }
     const patch =
       draft !== null ? buildNewCategoryPatch(row, form, action, categories, draft.name) : buildOverridePatch(row, form, action, categories);
     if (Object.keys(patch).length === 0) {
@@ -212,11 +239,12 @@ export function CashflowOverridePanel({
   const typeNoteId = `${idBase}-type-note`;
   const hintId = `${idBase}-hint`;
 
+  const shownError = apply.error ?? error;
   const footer: ReactNode = (
     <div className="flex flex-col gap-3">
-      {error !== null ? (
+      {shownError !== null ? (
         <p role="alert" className={ERROR_TEXT_CLASS}>
-          {error}
+          {shownError}
         </p>
       ) : null}
       {hint !== null ? (
@@ -228,7 +256,13 @@ export function CashflowOverridePanel({
         <button type="button" onClick={leave} disabled={saving} className={BUTTON_SECONDARY_CLASS}>
           {CANCEL_LABEL}
         </button>
-        <button type="button" onClick={() => submit(reviewAction)} disabled={!canSave} aria-describedby={hint !== null ? hintId : undefined} className={BUTTON_SECONDARY_CLASS}>
+        <button
+          type="button"
+          onClick={() => submit(reviewAction)}
+          disabled={!canSave || apply.checked}
+          aria-describedby={hint !== null ? hintId : undefined}
+          className={BUTTON_SECONDARY_CLASS}
+        >
           {reviewLabel}
         </button>
         <button type="button" onClick={() => submit(REVIEW_ACTION.SAVE)} disabled={!canSave} aria-describedby={hint !== null ? hintId : undefined} className={BUTTON_PRIMARY_CLASS}>
@@ -419,6 +453,21 @@ export function CashflowOverridePanel({
             ))}
           </select>
         </div>
+
+        {noticeText === null ? (
+          <CashflowApplySimilar
+            checked={apply.checked}
+            reason={apply.reason}
+            match={apply.match}
+            ready={apply.readyPreview}
+            failedMessage={apply.failedMessage}
+            hasBody={apply.hasBody}
+            disabled={saving}
+            onChecked={apply.setChecked}
+            onMatch={apply.setMatch}
+            onRetry={apply.retry}
+          />
+        ) : null}
 
         <p className={`text-sm ${MUTED_TEXT_CLASS}`}>{NOTE_TEXT}</p>
       </div>

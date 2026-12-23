@@ -453,6 +453,12 @@ export type CashflowRulePreview = {
   changed: number;
   changed_months: number;
   keep_manual_edit: number;
+  // Set only when the request names a transaction: false means the save would be refused.
+  transaction_decided?: boolean | null;
+  // Why the named row cannot take the draft, in fixed words; null or absent when it can.
+  transaction_reason?: string | null;
+  // The text to offer for the named row when the draft has none.
+  suggested_match?: string;
   months: CashflowRulePreviewMonth[];
   overlap?: CashflowRulePreviewOverlap;
 };

@@ -6,7 +6,7 @@ import {
   RULE_SAVE_FAILED_MESSAGE,
   STATUS_UNAUTHORIZED,
 } from "./cashflow-messages";
-import type { RuleBody } from "./cashflow-rule-form";
+import type { RuleBody, RuleProbeBody } from "./cashflow-rule-form";
 import type {
   CashflowReviewPage,
   CashflowRulePreview,
@@ -153,7 +153,7 @@ export function fetchCashflowRules(): Promise<CashflowRulesList> {
   return requestJson<CashflowRulesList>(rulesUrl(), undefined, CASHFLOW_LOAD_FAILED_MESSAGE);
 }
 
-export function previewCashflowRule(body: RuleBody & { rule_id?: string }): Promise<CashflowRulePreview> {
+export function previewCashflowRule(body: (RuleBody & { rule_id?: string }) | RuleProbeBody): Promise<CashflowRulePreview> {
   return requestJson<CashflowRulePreview>(rulesPreviewUrl(), jsonInit("POST", body), RULE_PREVIEW_FAILED_MESSAGE);
 }
 

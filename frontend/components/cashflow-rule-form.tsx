@@ -386,7 +386,7 @@ export function CashflowRuleForm({
 
 // The preview's own states: incomplete draft, failed (the server's text and Retry), pending, or its summary.
 // The footer never repeats these messages.
-function PreviewBody({
+export function PreviewBody({
   hasBody,
   ready,
   failedMessage,
