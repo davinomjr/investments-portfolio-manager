@@ -1,12 +1,27 @@
 "use client";
 
 import { useId, useState, type ReactNode } from "react";
+import { CashflowNewCategory } from "@/components/cashflow-new-category";
 import { CashflowSidePanel } from "@/components/cashflow-side-panel";
 import { Money } from "@/components/money";
 import { useCashflowOverrides } from "@/components/cashflow-override-context";
 import { CASHFLOW_SAVE_FAILED_MESSAGE } from "@/lib/cashflow-messages";
 import { patchTransactionOverride } from "@/lib/cashflow-client";
 import { formatBrl } from "@/lib/cashflow-format";
+import {
+  NEW_CATEGORY_LABEL,
+  NEW_CATEGORY_VALUE,
+  buildNewCategoryPatch,
+  editNewCategoryName,
+  existingSpendingCategory,
+  isCategoryTaken,
+  markNewCategoryTaken,
+  newCategoryDraft,
+  newCategoryHint,
+  newCategoryOffered,
+  newCategoryReady,
+  type NewCategoryDraft,
+} from "@/lib/cashflow-new-category";
 import {
   NATURAL_KIND,
   REVIEW_ACTION,
@@ -86,6 +101,8 @@ export function CashflowOverridePanel({
 }) {
   const { categories, saved } = useCashflowOverrides();
   const [form, setForm] = useState<OverrideForm>(() => formFromRow(row));
+  // Set while the owner is typing a new spending category; null when a listed category is chosen.
+  const [draft, setDraft] = useState<NewCategoryDraft | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const idBase = useId();
@@ -98,18 +115,31 @@ export function CashflowOverridePanel({
     if (!saving) onClose();
   };
   const options = categoryOptions(form.kind, row.natural_kind, categories);
-  const canSave = canSaveOverride(row, form, categories) && !saving;
-  const hint = categoryHint(row, form, categories);
+  const offered = newCategoryOffered(form.kind, row.natural_kind);
+  const canSave = (draft !== null ? newCategoryReady(draft) : canSaveOverride(row, form, categories)) && !saving;
+  const hint = draft !== null ? newCategoryHint(draft) : categoryHint(row, form, categories);
+  const existing = draft !== null ? existingSpendingCategory(draft.name, categories) : null;
   const reviewAction = reviewActionFor(row, categories);
   const reviewLabel = reviewAction === REVIEW_ACTION.MARK_UNREVIEWED ? MARK_UNREVIEWED_LABEL : MARK_REVIEWED_LABEL;
 
   function changeKind(kind: KindChoice) {
+    setDraft(null);
     setForm(formWithKind(row, form, kind, categories));
+  }
+
+  function changeCategory(value: string) {
+    if (value === NEW_CATEGORY_VALUE) {
+      setDraft(newCategoryDraft());
+      return;
+    }
+    setDraft(null);
+    setForm({ ...form, category: value });
   }
 
   async function submit(action: (typeof REVIEW_ACTION)[keyof typeof REVIEW_ACTION]) {
     if (!canSave) return;
-    const patch = buildOverridePatch(row, form, action, categories);
+    const patch =
+      draft !== null ? buildNewCategoryPatch(row, form, action, categories, draft.name) : buildOverridePatch(row, form, action, categories);
     if (Object.keys(patch).length === 0) {
       done();
       return;
@@ -121,9 +151,19 @@ export function CashflowOverridePanel({
       saved();
       done();
     } catch (failure) {
-      setError(errorText(failure));
+      // A refused name keeps the typed text and offers the existing category; other failures only show the error.
+      if (draft !== null && isCategoryTaken(failure)) {
+        setDraft(markNewCategoryTaken(draft));
+      } else {
+        setError(errorText(failure));
+      }
       setSaving(false);
     }
+  }
+
+  function useExisting(name: string) {
+    setDraft(null);
+    setForm({ ...form, category: name });
   }
 
   const monthId = `${idBase}-month`;
@@ -214,13 +254,13 @@ export function CashflowOverridePanel({
           </label>
           <select
             id={categoryId}
-            value={options.includes(form.category) ? form.category : ""}
-            disabled={saving || options.length === 0}
-            onChange={(event) => setForm({ ...form, category: event.target.value })}
+            value={draft !== null ? NEW_CATEGORY_VALUE : options.includes(form.category) ? form.category : ""}
+            disabled={saving || (options.length === 0 && !offered)}
+            onChange={(event) => changeCategory(event.target.value)}
             aria-describedby={hint !== null ? hintId : undefined}
             className={CONTROL_CLASS}
           >
-            {options.length === 0 ? (
+            {options.length === 0 && !offered ? (
               <option value="">{NO_CATEGORY_TEXT}</option>
             ) : (
               <>
@@ -232,9 +272,24 @@ export function CashflowOverridePanel({
                     {name}
                   </option>
                 ))}
+                {offered ? (
+                  <option value={NEW_CATEGORY_VALUE} className="bg-[#1e2130]">
+                    {NEW_CATEGORY_LABEL}
+                  </option>
+                ) : null}
               </>
             )}
           </select>
+          {draft !== null ? (
+            <CashflowNewCategory
+              draft={draft}
+              existing={existing}
+              disabled={saving}
+              onName={(name) => setDraft(editNewCategoryName(draft, name))}
+              onUseExisting={useExisting}
+              onBack={() => setDraft(null)}
+            />
+          ) : null}
         </div>
 
         {form.kind === OVERRIDE_KIND.MOVE ? (
