@@ -1,7 +1,7 @@
 import { Money } from "@/components/money";
 import { sectionTitleId } from "@/components/cashflow-section";
 import { MUTED_TEXT_CLASS } from "@/lib/cashflow-style";
-import { categoryRowsOf, cardsOf, monthsUsedNote, thisMonthHeading } from "@/lib/cashflow-this-month";
+import { categoryRowsOf, cardsOf, monthsUsedNote, thisMonthHeading, usualHeader } from "@/lib/cashflow-this-month";
 import type { ThisMonth } from "@/lib/cashflow-types";
 
 const NO_SPENDING_TEXT = "No spending yet this month.";
@@ -10,13 +10,13 @@ const SECTION_NUMBER = 1;
 export function CashflowThisMonth({ thisMonth }: { thisMonth: ThisMonth }) {
   const cards = cardsOf(thisMonth);
   const categories = categoryRowsOf(thisMonth);
-  const note = monthsUsedNote(thisMonth.months_used);
+  const note = monthsUsedNote(thisMonth.months_used, thisMonth.day);
 
   return (
     <div className="flex min-w-0 flex-col gap-5">
       <div className="min-w-0">
         <h3 className="break-words text-lg font-semibold">{thisMonthHeading(thisMonth.month, thisMonth.day)}</h3>
-        {note !== null ? <p className={`mt-1 break-words text-sm ${MUTED_TEXT_CLASS}`}>{note}</p> : null}
+        <p className={`mt-1 break-words text-sm ${MUTED_TEXT_CLASS}`}>{note}</p>
       </div>
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
@@ -43,7 +43,7 @@ export function CashflowThisMonth({ thisMonth }: { thisMonth: ThisMonth }) {
               <tr>
                 <th scope="col" className="px-2 py-2 font-medium md:px-4 md:py-3">Category</th>
                 <th scope="col" className="px-2 py-2 text-right font-medium md:px-4 md:py-3">So Far</th>
-                <th scope="col" className="px-2 py-2 text-right font-medium md:px-4 md:py-3">Usual</th>
+                <th scope="col" className="px-2 py-2 text-right font-medium md:px-4 md:py-3">{usualHeader(thisMonth.day)}</th>
                 <th scope="col" className="px-2 py-2 text-right font-medium md:px-4 md:py-3">Diff</th>
               </tr>
             </thead>
