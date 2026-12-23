@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net/http"
 	"slices"
 	"strings"
 	"time"
@@ -21,6 +22,9 @@ import (
 type cashflowRuleError string
 
 func (e cashflowRuleError) Error() string { return string(e) }
+
+// ErrCashflowRuleInvalid is the fixed refusal of a malformed or refused rule body.
+var ErrCashflowRuleInvalid error = errRuleInvalid
 
 const (
 	errRuleInvalid      cashflowRuleError = "invalid rule"
@@ -44,21 +48,23 @@ const (
 )
 
 // CashflowRuleDraft is a parsed POST /cashflow/rules body. The Set flags tell an absent key from an empty value.
+// MonthSet with a nil or zero MonthOffset clears the row's stored offset, as PATCH does; without MonthSet the offset is kept.
 type CashflowRuleDraft struct {
 	Match       string
-	AccountType string
-	Direction   string
+	AccountType config.RuleAccountType
+	Direction   config.RuleDirection
 	Class       string
 	ClassSet    bool
 	Category    string
 	CategorySet bool
-	MoveType    string
+	MoveType    config.RuleMoveType
 
 	NewCategory    string
 	NewCategorySet bool
 
 	TransactionID    string
 	TransactionIDSet bool
+	MonthSet         bool
 	MonthOffset      *int
 }
 
@@ -70,9 +76,9 @@ func CashflowRuleRejection(err error) (detail string, status int, ok bool) {
 		return "", 0, false
 	}
 	if rejection == errRuleCategoryTake {
-		return rejection.Error(), 409, true
+		return rejection.Error(), http.StatusConflict, true
 	}
-	return rejection.Error(), 400, true
+	return rejection.Error(), http.StatusBadRequest, true
 }
 
 // ParseCashflowRuleBody decodes a rule save as one JSON object. Unknown keys, repeated keys, wrong types
@@ -83,15 +89,21 @@ func ParseCashflowRuleBody(body []byte) (CashflowRuleDraft, error) {
 		return CashflowRuleDraft{}, errRuleInvalid
 	}
 	var d CashflowRuleDraft
-	if d.Match, err = cashflowRequiredString(top, "match"); err != nil {
+	match, err := cashflowRequiredString(top, "match")
+	if err != nil {
 		return CashflowRuleDraft{}, errRuleInvalid
 	}
-	if d.AccountType, err = cashflowRequiredString(top, "account_type"); err != nil {
+	d.Match = match
+	account, err := cashflowRequiredString(top, "account_type")
+	if err != nil {
 		return CashflowRuleDraft{}, errRuleInvalid
 	}
-	if d.Direction, err = cashflowOptionalString(top, "direction"); err != nil {
+	d.AccountType = config.RuleAccountType(account)
+	direction, err := cashflowOptionalString(top, "direction")
+	if err != nil {
 		return CashflowRuleDraft{}, errRuleInvalid
 	}
+	d.Direction = config.RuleDirection(direction)
 	if err := cashflowParseResult(top, &d); err != nil {
 		return CashflowRuleDraft{}, errRuleInvalid
 	}
@@ -101,12 +113,15 @@ func ParseCashflowRuleBody(body []byte) (CashflowRuleDraft, error) {
 	if d.TransactionID, d.TransactionIDSet, err = cashflowOptionalStringSet(top, "transaction_id"); err != nil {
 		return CashflowRuleDraft{}, errRuleInvalid
 	}
-	if raw, ok := top["month_offset"]; ok && string(raw) != "null" {
-		var v int
-		if err := json.Unmarshal(raw, &v); err != nil {
-			return CashflowRuleDraft{}, errRuleInvalid
+	if raw, ok := top["month_offset"]; ok {
+		d.MonthSet = true
+		if string(raw) != "null" {
+			var v int
+			if err := json.Unmarshal(raw, &v); err != nil {
+				return CashflowRuleDraft{}, errRuleInvalid
+			}
+			d.MonthOffset = &v
 		}
-		d.MonthOffset = &v
 	}
 	return d, nil
 }
@@ -126,7 +141,8 @@ func cashflowParseResult(top map[string]json.RawMessage, d *CashflowRuleDraft) e
 	if d.Category, d.CategorySet, err = cashflowOptionalStringSet(res, "category"); err != nil {
 		return err
 	}
-	d.MoveType, err = cashflowOptionalString(res, "move_type")
+	move, err := cashflowOptionalString(res, "move_type")
+	d.MoveType = config.RuleMoveType(move)
 	return err
 }
 
@@ -190,178 +206,155 @@ func cashflowOptionalStringSet(obj map[string]json.RawMessage, key string) (stri
 }
 
 // CreateCashflowRule stores a new rule, newest, and, when a transaction is named, clears that row's
-// manual edit and applies its month offset, all in one SQL transaction. The row must follow the new rule:
+// manual edit and sets its month offset, all in one SQL transaction. The row must follow the new rule:
 // without that, the save writes nothing and answers errRuleNotDecided.
 func (s *Service) CreateCashflowRule(ctx context.Context, d CashflowRuleDraft) (models.CashflowRuleCreated, error) {
-	if d.MonthOffset != nil && (!d.TransactionIDSet || *d.MonthOffset < cashflowRuleMonthMin || *d.MonthOffset > cashflowRuleMonthMax) {
+	return s.createCashflowRule(ctx, d, nil)
+}
+
+// createCashflowRule runs beforeLock, when set, between the request and the write lock; tests use it to
+// land a sync or an edit there.
+func (s *Service) createCashflowRule(ctx context.Context, d CashflowRuleDraft, beforeLock func()) (models.CashflowRuleCreated, error) {
+	if d.MonthSet && !d.TransactionIDSet {
+		return models.CashflowRuleCreated{}, errRuleInvalid
+	}
+	if d.MonthOffset != nil && (*d.MonthOffset < cashflowRuleMonthMin || *d.MonthOffset > cashflowRuleMonthMax) {
 		return models.CashflowRuleCreated{}, errRuleInvalid
 	}
 	// A masked match would show other text than the owner typed, and it must not carry tax IDs.
 	if piimask.Description(d.Match) != d.Match {
 		return models.CashflowRuleCreated{}, errRuleInvalid
 	}
-	var in cashflowInput
-	if d.TransactionIDSet {
-		data, err := s.loadCashflow(ctx)
-		if err != nil {
+	if beforeLock != nil {
+		beforeLock()
+	}
+	return s.writeCashflowRuleTx(ctx, d)
+}
+
+// writeCashflowRuleTx takes the write lock first. Everything the save judges is read after the lock, on the
+// locked connection, and so is the response, so nothing is reloaded after the commit.
+func (s *Service) writeCashflowRuleTx(ctx context.Context, d CashflowRuleDraft) (models.CashflowRuleCreated, error) {
+	conn, err := s.DB.Conn(ctx)
+	if err != nil {
+		return models.CashflowRuleCreated{}, errors.New("open rule connection")
+	}
+	defer func() { _ = conn.Close() }()
+	if _, err := conn.ExecContext(ctx, cashflowBeginImmediateSQL); err != nil {
+		return models.CashflowRuleCreated{}, errors.New("begin rule write")
+	}
+	created, err := s.applyCashflowRuleLocked(ctx, conn, d)
+	if err != nil {
+		rollbackCashflowOverride(conn)
+		return models.CashflowRuleCreated{}, err
+	}
+	if _, err := conn.ExecContext(ctx, cashflowCommitSQL); err != nil {
+		rollbackCashflowOverride(conn)
+		return models.CashflowRuleCreated{}, errors.New("commit rule write")
+	}
+	return created, nil
+}
+
+// applyCashflowRuleLocked holds the write lock. The category is stored first so the reads that follow see it;
+// the new rule is judged before anything is written for the row, and the response is read last.
+func (s *Service) applyCashflowRuleLocked(ctx context.Context, conn *sql.Conn, d CashflowRuleDraft) (models.CashflowRuleCreated, error) {
+	locked := db.CashflowLockedConn{Ctx: ctx, Conn: conn}
+	stamp := s.pluggyNow().UTC().Format(time.RFC3339)
+	if d.NewCategorySet {
+		if err := s.cashflowRuleStep(cashflowRuleStepCategory); err != nil {
 			return models.CashflowRuleCreated{}, err
 		}
+		stored, err := db.InsertNewCashflowOwnerCategory(locked, d.NewCategory, stamp)
+		if err != nil {
+			return models.CashflowRuleCreated{}, cashflowRuleCategoryError(err)
+		}
+		if d.CategorySet && strings.TrimSpace(d.Category) != stored {
+			return models.CashflowRuleCreated{}, errRuleInvalid
+		}
+		d.Category, d.CategorySet = stored, true
+	}
+
+	data, err := s.loadCashflowOn(ctx, conn)
+	if err != nil {
+		return models.CashflowRuleCreated{}, err
+	}
+	var in cashflowInput
+	if d.TransactionIDSet {
 		found, ok := cashflowFindInput(data, d.TransactionID)
 		if !ok {
 			return models.CashflowRuleCreated{}, ErrCashflowTransactionNotFound
 		}
 		in = found
 	}
-	stored, editable, err := s.writeCashflowRuleTx(ctx, d, in)
-	if err != nil {
-		return models.CashflowRuleCreated{}, err
-	}
-	data, err := s.loadCashflow(ctx)
-	if err != nil {
-		return models.CashflowRuleCreated{}, err
-	}
-	classified := data.classifyAll()
-	stats := cashflowRuleStatsByID(classified)
-	view := models.CashflowRuleView{
-		ID:          stored.ID,
-		Match:       stored.Match,
-		AccountType: stored.AccountType,
-		Direction:   stored.Direction,
-		Class:       stored.Class,
-		Category:    stored.Category,
-		MoveType:    stored.MoveType,
-		Revision:    1,
-		Editable:    editable,
-	}
-	if n := stats[stored.ID]; n.Count > 0 {
-		view.Count = n.Count
-		last := n.Last
-		view.LastMatchDate = &last
-	}
-	var counts models.CashflowRuleCounts
-	for _, c := range data.cashflowRuleCounts(classified) {
-		if c.ID == stored.ID {
-			counts = c
-		}
-	}
-	return models.CashflowRuleCreated{Rule: view, Counts: counts}, nil
-}
 
-// writeCashflowRuleTx runs the save inside BEGIN IMMEDIATE on one connection. Every read and write in the
-// lock goes through that connection, because the pool holds one. It returns the stored rule and whether
-// the form can edit it; the connection is released before the caller reads again.
-func (s *Service) writeCashflowRuleTx(ctx context.Context, d CashflowRuleDraft, in cashflowInput) (db.CashflowRule, bool, error) {
-	conn, err := s.DB.Conn(ctx)
-	if err != nil {
-		return db.CashflowRule{}, false, errors.New("open rule connection")
-	}
-	defer func() { _ = conn.Close() }()
-	if _, err := conn.ExecContext(ctx, `BEGIN IMMEDIATE`); err != nil {
-		return db.CashflowRule{}, false, errors.New("begin rule write")
-	}
-	rule, editable, err := s.applyCashflowRuleLocked(ctx, conn, d, in)
-	if err != nil {
-		rollbackCashflowOverride(conn)
-		return db.CashflowRule{}, false, err
-	}
-	if _, err := conn.ExecContext(ctx, `COMMIT`); err != nil {
-		rollbackCashflowOverride(conn)
-		return db.CashflowRule{}, false, errors.New("commit rule write")
-	}
-	return rule, editable, nil
-}
-
-// applyCashflowRuleLocked holds the write lock. The category is stored first so the names and the rules
-// that follow see it; the new rule is judged before anything is written for the row.
-func (s *Service) applyCashflowRuleLocked(ctx context.Context, conn *sql.Conn, d CashflowRuleDraft, in cashflowInput) (db.CashflowRule, bool, error) {
-	locked := db.CashflowLockedConn{Ctx: ctx, Conn: conn}
-	stamp := s.pluggyNow().UTC().Format(time.RFC3339)
-	if d.NewCategorySet {
-		if err := s.cashflowRuleStep(cashflowRuleStepCategory); err != nil {
-			return db.CashflowRule{}, false, err
-		}
-		stored, err := db.InsertNewCashflowOwnerCategory(locked, d.NewCategory, stamp)
-		if err != nil {
-			return db.CashflowRule{}, false, cashflowRuleCategoryError(err)
-		}
-		if d.CategorySet && strings.TrimSpace(d.Category) != stored {
-			return db.CashflowRule{}, false, errRuleInvalid
-		}
-		d.Category, d.CategorySet = stored, true
-	}
-
-	spending, income, err := cashflowCategoryKindsOn(ctx, conn)
-	if err != nil {
-		return db.CashflowRule{}, false, err
-	}
-	kinds := make(map[string]string, len(spending)+len(income))
-	for name := range spending {
-		kinds[name] = kindSpending
-	}
-	for name := range income {
-		kinds[name] = kindIncome
-	}
-	statuses, err := db.LoadCashflowRuleStatuses(ctx, conn)
-	if err != nil {
-		return db.CashflowRule{}, false, err
-	}
 	id, err := db.NewCashflowRuleID()
 	if err != nil {
-		return db.CashflowRule{}, false, err
+		return models.CashflowRuleCreated{}, err
 	}
+	kinds := cashflowRuleKinds(data)
 	fields := config.RuleFields{
 		ID:          id,
 		Match:       d.Match,
-		AccountType: config.RuleAccountType(d.AccountType),
-		Direction:   config.RuleDirection(d.Direction),
+		AccountType: d.AccountType,
+		Direction:   d.Direction,
 		Class:       d.Class,
 		Category:    d.Category,
-		MoveType:    config.RuleMoveType(d.MoveType),
+		MoveType:    d.MoveType,
 		HasClass:    d.ClassSet,
 		HasCategory: d.CategorySet,
 	}
 	resolved, problem := db.ValidateCashflowRule(fields, config.RuleFromStore, kinds)
 	if problem != "" || !db.CashflowRuleEditable(fields, kinds) {
-		return db.CashflowRule{}, false, errRuleInvalid
+		return models.CashflowRuleCreated{}, errRuleInvalid
 	}
-
 	if d.TransactionIDSet {
-		if err := s.checkRuleDecidesRow(in, resolved, statuses, spending, income); err != nil {
-			return db.CashflowRule{}, false, err
+		if err := checkRuleDecidesRow(in, resolved, data); err != nil {
+			return models.CashflowRuleCreated{}, err
 		}
 	}
 
 	position, err := db.NextCashflowRulePosition(locked)
 	if err != nil {
-		return db.CashflowRule{}, false, err
+		return models.CashflowRuleCreated{}, err
 	}
 	rule := db.CashflowRule{
-		ID: id, Position: position, Match: d.Match, AccountType: d.AccountType, Direction: d.Direction,
-		Class: d.Class, Category: d.Category, MoveType: d.MoveType, CreatedAt: stamp,
+		ID: id, Position: position, Match: d.Match, AccountType: string(d.AccountType), Direction: string(d.Direction),
+		Class: d.Class, Category: d.Category, MoveType: string(d.MoveType), CreatedAt: stamp,
 	}
 	if err := s.cashflowRuleStep(cashflowRuleStepRule); err != nil {
-		return db.CashflowRule{}, false, err
+		return models.CashflowRuleCreated{}, err
 	}
 	if err := db.InsertCashflowRule(locked, rule); err != nil {
-		return db.CashflowRule{}, false, err
+		return models.CashflowRuleCreated{}, err
 	}
 	if d.TransactionIDSet {
 		if err := s.clearCashflowRuleRow(ctx, conn, d, stamp); err != nil {
-			return db.CashflowRule{}, false, err
+			return models.CashflowRuleCreated{}, err
 		}
 	}
-	return rule, true, nil
+	return s.cashflowRuleResponse(ctx, conn, rule)
+}
+
+// cashflowRuleKinds is the category-to-kind map the validator takes, from the locked read.
+func cashflowRuleKinds(data cashflowData) map[string]string {
+	kinds := make(map[string]string, len(data.SpendingCategories)+len(data.IncomeCategories))
+	for name := range data.SpendingCategories {
+		kinds[name] = kindSpending
+	}
+	for name := range data.IncomeCategories {
+		kinds[name] = kindIncome
+	}
+	return kinds
 }
 
 // checkRuleDecidesRow classifies the row as if posted, with its manual edit cleared and the new rule
 // newest. The save goes ahead only when that rule takes the row.
-func (s *Service) checkRuleDecidesRow(in cashflowInput, resolved db.ResolvedCashflowRule, statuses []db.CashflowRuleStatus, spending, income map[string]bool) error {
-	rules, _ := db.SplitCashflowRules(statuses)
+func checkRuleDecidesRow(in cashflowInput, resolved db.ResolvedCashflowRule, data cashflowData) error {
+	rules := append([]db.ResolvedCashflowRule{resolved}, data.Rules...)
 	probe := in
 	probe.Override = nil
 	probe.Row.Status = txStatusPosted
-	probe.SpendingCategories, probe.IncomeCategories = spending, income
-	probe.Rules = append([]db.ResolvedCashflowRule{resolved}, rules...)
+	probe.SpendingCategories, probe.IncomeCategories = data.SpendingCategories, data.IncomeCategories
+	probe.Rules = rules
 	won, ok := cashflowRuleFor(probe)
 	if !ok || won.Rule.ID != resolved.Rule.ID {
 		return errRuleNotDecided
@@ -369,8 +362,8 @@ func (s *Service) checkRuleDecidesRow(in cashflowInput, resolved db.ResolvedCash
 	return nil
 }
 
-// clearCashflowRuleRow clears the row's category, kind, move type and review mark, keeps the month
-// offset, and then applies the requested month offset. Each write is its own fault step.
+// clearCashflowRuleRow clears the row's category, kind, move type and review mark and keeps its month offset.
+// A requested month offset then replaces it; zero or null removes it. A row left with nothing is deleted.
 func (s *Service) clearCashflowRuleRow(ctx context.Context, conn *sql.Conn, d CashflowRuleDraft, stamp string) error {
 	cur, err := readCashflowOverride(ctx, conn, d.TransactionID)
 	if err != nil {
@@ -387,14 +380,53 @@ func (s *Service) clearCashflowRuleRow(ctx context.Context, conn *sql.Conn, d Ca
 	if err := writeCashflowOverrideLocked(ctx, conn, d.TransactionID, next, next.MonthOffset == nil, stamp); err != nil {
 		return err
 	}
-	if d.MonthOffset == nil {
+	if !d.MonthSet {
 		return nil
 	}
-	next.MonthOffset = d.MonthOffset
+	next.MonthOffset = nil
+	if d.MonthOffset != nil && *d.MonthOffset != 0 {
+		month := *d.MonthOffset
+		next.MonthOffset = &month
+	}
 	if err := s.cashflowRuleStep(cashflowRuleStepMonth); err != nil {
 		return err
 	}
-	return writeCashflowOverrideLocked(ctx, conn, d.TransactionID, next, false, stamp)
+	return writeCashflowOverrideLocked(ctx, conn, d.TransactionID, next, next.MonthOffset == nil, stamp)
+}
+
+// cashflowRuleResponse reads the state after the writes, on the same locked connection, so the counts
+// describe the saved rule and cannot fail after the commit.
+func (s *Service) cashflowRuleResponse(ctx context.Context, conn *sql.Conn, rule db.CashflowRule) (models.CashflowRuleCreated, error) {
+	after, err := s.loadCashflowOn(ctx, conn)
+	if err != nil {
+		return models.CashflowRuleCreated{}, err
+	}
+	classified := after.classifyAll()
+	stats := cashflowRuleStatsByID(classified)
+	view := models.CashflowRuleView{
+		ID:          rule.ID,
+		Match:       rule.Match,
+		AccountType: rule.AccountType,
+		Direction:   rule.Direction,
+		Class:       rule.Class,
+		Category:    rule.Category,
+		MoveType:    rule.MoveType,
+		Revision:    1,
+		// The save takes only shapes the form can edit, so the rule is editable.
+		Editable: true,
+	}
+	if n := stats[rule.ID]; n.Count > 0 {
+		view.Count = n.Count
+		last := n.Last
+		view.LastMatchDate = &last
+	}
+	var counts models.CashflowRuleCounts
+	for _, c := range after.cashflowRuleCounts(classified) {
+		if c.ID == rule.ID {
+			counts = c
+		}
+	}
+	return models.CashflowRuleCreated{Rule: view, Counts: counts}, nil
 }
 
 // cashflowRuleStep runs the test fault hook, if set, before a write of the rule save.

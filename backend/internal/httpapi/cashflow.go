@@ -75,19 +75,25 @@ const (
 func (s *Server) handleCashflowRuleCreate(w http.ResponseWriter, r *http.Request) {
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, cashflowRuleMaxBodyBytes))
 	if err != nil {
-		writeErr(w, "invalid rule", http.StatusBadRequest)
+		writeRuleError(w, services.ErrCashflowRuleInvalid)
 		return
 	}
 	draft, err := services.ParseCashflowRuleBody(body)
 	if err != nil {
-		writeErr(w, "invalid rule", http.StatusBadRequest)
+		writeRuleError(w, err)
 		return
 	}
 	created, err := s.Service.CreateCashflowRule(r.Context(), draft)
-	if err == nil {
-		writeJSON(w, created, nil, http.StatusCreated)
+	if err != nil {
+		writeRuleError(w, err)
 		return
 	}
+	writeJSON(w, created, nil, http.StatusCreated)
+}
+
+// writeRuleError answers a failed rule save with its fixed detail and status. Only a failure with no fixed
+// text is logged, and the log line carries no error text.
+func writeRuleError(w http.ResponseWriter, err error) {
 	if errors.Is(err, services.ErrCashflowTransactionNotFound) {
 		writeErr(w, cashflowOverrideDetailMiss, http.StatusNotFound)
 		return
