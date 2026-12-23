@@ -179,7 +179,7 @@ export function CashflowTwelveMonthsChart({ months, onPin, dismissSignal }: Mont
 function MonthLabel({ column }: { column: ChartColumn }) {
   return (
     <span
-      className={`${HIT_TARGET_MIN_WIDTH_CLASS} flex-1 whitespace-nowrap text-center text-xs ${MUTED_TEXT_CLASS} ${column.current ? "italic" : ""}`}
+      className={`relative ${HIT_TARGET_MIN_WIDTH_CLASS} flex-1 whitespace-nowrap text-center text-xs ${MUTED_TEXT_CLASS} ${column.current ? "italic" : ""}`}
     >
       {column.label}
       {column.current ? <span className="sr-only"> {SO_FAR_TEXT}</span> : null}
