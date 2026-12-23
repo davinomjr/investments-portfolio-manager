@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"investments-portfolio-manager/backend/internal/config"
+	"investments-portfolio-manager/backend/internal/db"
 )
 
 // Property test over every combination of the inputs that decide a row. Fake data only.
@@ -170,4 +171,107 @@ func identityRow(in cashflowInput) bool {
 		return in.Row.OwnTransfer || (mapped && entry.Class == classSamePersonTransfer)
 	}
 	return false
+}
+
+// The override category is judged against the kind of the bucket the rule produces,
+// not against the rule's class.
+func TestCashflowRuleOverrideFitsResultingKind(t *testing.T) {
+	tests := []struct {
+		name       string
+		acct, typ  string
+		catID      string
+		rule       db.ResolvedCashflowRule
+		override   string
+		wantBucket cashflowBucket
+		wantSub    string
+		wantCat    string
+		wantReason string
+	}{
+		{
+			name: "generic transfer rule keeps a spending override", acct: accountTypeBank, typ: txTypeDebit, catID: ruleTestCatSeedGeneric,
+			rule:       ruleTestRule("r_gen", "merchant m", accountTypeBank, "", classGenericTransfer, ""),
+			override:   "Groceries",
+			wantBucket: bucketSpending, wantCat: "Groceries", wantReason: reasonBankTransfers,
+		},
+		{
+			name: "cash transfer rule keeps a spending override", acct: accountTypeBank, typ: txTypeCredit, catID: ruleTestCatSeedCash,
+			rule:       ruleTestRule("r_cash", "merchant m", accountTypeBank, "", classCashTransfer, ""),
+			override:   "Groceries",
+			wantBucket: bucketSpending, wantCat: "Groceries", wantReason: reasonBankTransfers,
+		},
+		{
+			name: "income class on a debit lands in spending and keeps a spending override", acct: accountTypeBank, typ: txTypeDebit, catID: ruleTestCatSeedGeneric,
+			rule:       ruleTestRule("r_inc", "merchant m", accountTypeBank, "", classIncome, ""),
+			override:   "Groceries",
+			wantBucket: bucketSpending, wantCat: "Groceries", wantReason: reasonUncategorized,
+		},
+		{
+			name: "income class on a credit without a category drops an income override", acct: accountTypeBank, typ: txTypeCredit, catID: "",
+			rule:       ruleTestRule("r_inc", "merchant m", accountTypeBank, "", classIncome, ""),
+			override:   "Salary",
+			wantBucket: bucketSpending, wantCat: categoryUncategorized, wantReason: reasonUncategorized,
+		},
+		{
+			name: "income class on a credit without a category keeps a spending override", acct: accountTypeBank, typ: txTypeCredit, catID: "",
+			rule:       ruleTestRule("r_inc", "merchant m", accountTypeBank, "", classIncome, ""),
+			override:   "Groceries",
+			wantBucket: bucketSpending, wantCat: "Groceries", wantReason: reasonUncategorized,
+		},
+		{
+			name: "same-person rule moves the row and drops the spending override", acct: accountTypeBank, typ: txTypeDebit, catID: ruleTestCatSeedGeneric,
+			rule:       ruleTestRule("r_same", "merchant m", accountTypeBank, "", classSamePersonTransfer, ""),
+			override:   "Groceries",
+			wantBucket: bucketMove, wantSub: subOwnTransfer, wantCat: "",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			in := ruleTestInput(tt.acct, ruleTestRow("merchant m charge", tt.typ, "", tt.catID), tt.rule)
+			in.Override = &cashflowOverride{Category: tt.override}
+			got := classifyCashflow(in)
+			if got.Bucket != tt.wantBucket || got.Sub != tt.wantSub || got.Category != tt.wantCat || got.ReviewReason != tt.wantReason {
+				t.Errorf("got bucket=%q sub=%q cat=%q reason=%q, want bucket=%q sub=%q cat=%q reason=%q",
+					got.Bucket, got.Sub, got.Category, got.ReviewReason, tt.wantBucket, tt.wantSub, tt.wantCat, tt.wantReason)
+			}
+			if got.RuleID != tt.rule.Rule.ID {
+				t.Errorf("rule id = %q, want %q", got.RuleID, tt.rule.Rule.ID)
+			}
+		})
+	}
+}
+
+// Hand-written outcome of a BANK debit with no seed category, for each rule class and no override.
+func TestCashflowRuleClassOutcome(t *testing.T) {
+	tests := []struct {
+		class, category string
+		wantBucket      cashflowBucket
+		wantSub         string
+		wantCat         string
+		wantReason      string
+	}{
+		{class: classSpending, wantBucket: bucketSpending, wantCat: categoryUncategorized, wantReason: reasonUncategorized},
+		{class: classIncome, wantBucket: bucketSpending, wantCat: categoryUncategorized, wantReason: reasonUncategorized},
+		{class: classGenericTransfer, wantBucket: bucketSpending, wantCat: categoryUncategorized, wantReason: reasonBankTransfers},
+		{class: classCashTransfer, wantBucket: bucketSpending, wantCat: categoryUncategorized, wantReason: reasonBankTransfers},
+		{class: classCardPayment, wantBucket: bucketMove, wantSub: subCardPayment},
+		{class: classSamePersonTransfer, wantBucket: bucketMove, wantSub: subOwnTransfer},
+		{class: classInvestmentMove, wantBucket: bucketMove, wantSub: subInvestmentOut},
+		{class: classExchange, wantBucket: bucketNotCounted, wantCat: categoryUncategorized, wantReason: reasonExchange},
+		{class: classAutomaticSweep, wantBucket: bucketMove, wantSub: subAutomaticSweep},
+		{class: classInvestmentIncome, wantBucket: bucketInvestmentIncome},
+		{class: classInvestmentTax, wantBucket: bucketMove, wantSub: subInvestmentTax},
+	}
+	for _, tt := range tests {
+		t.Run(tt.class, func(t *testing.T) {
+			rule := ruleTestRule("r_class", "merchant m", accountTypeBank, "", tt.class, "")
+			got := classifyCashflow(ruleTestInput(accountTypeBank, ruleTestRow("merchant m charge", txTypeDebit, "", ""), rule))
+			if got.Bucket != tt.wantBucket || got.Sub != tt.wantSub || got.Category != tt.wantCat || got.ReviewReason != tt.wantReason {
+				t.Errorf("got bucket=%q sub=%q cat=%q reason=%q, want bucket=%q sub=%q cat=%q reason=%q",
+					got.Bucket, got.Sub, got.Category, got.ReviewReason, tt.wantBucket, tt.wantSub, tt.wantCat, tt.wantReason)
+			}
+			if got.RuleID != "r_class" {
+				t.Errorf("rule id = %q, want r_class", got.RuleID)
+			}
+		})
+	}
 }
