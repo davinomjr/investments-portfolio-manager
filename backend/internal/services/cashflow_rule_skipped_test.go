@@ -58,7 +58,7 @@ func skipTestCounts(rules []db.ResolvedCashflowRule, ins ...cashflowInput) []mod
 func TestCashflowRuleSkippedCounts(t *testing.T) {
 	rules := skipTestRules()
 	cat := &cashflowOverride{Category: "Groceries"}
-	kind := classSpending
+	kind := kindSpending
 	cases := []struct {
 		name string
 		ins  []cashflowInput
@@ -139,6 +139,33 @@ func TestCashflowRuleSkippedBaselineIdentity(t *testing.T) {
 		}
 		if c.Skipped != wantSkipped[c.ID] {
 			t.Errorf("rule %s skipped = %d, want %d", c.ID, c.Skipped, wantSkipped[c.ID])
+		}
+	}
+
+	// Changed before: the recorded result differs from the row's classification without rules.
+	// The no-rule path is the same before and after this change, so it is computed from the
+	// current classifier; the recorded result comes from the file.
+	oldChanged := map[string]int{}
+	inputs := map[string]cashflowInput{}
+	for _, in := range d.Inputs {
+		inputs[in.Row.ID] = in
+	}
+	for _, line := range readCashflowBaseline(t) {
+		if line.RuleID == "" {
+			continue
+		}
+		in := d.effectiveInput(inputs[line.ID])
+		in.Rules = nil
+		recorded := cashflowResult{Bucket: cashflowBucket(line.Bucket), Sub: line.Sub, Category: line.Category, ReviewReason: line.ReviewReason}
+		if !cashflowSameOutcome(classifyCashflowNoRule(in), recorded) {
+			oldChanged[line.RuleID]++
+		}
+	}
+	for _, c := range now {
+		// A row that was changed and is now skipped leaves Changed; no other row can.
+		if drop := oldChanged[c.ID] - c.Changed; drop < 0 || drop > c.Skipped {
+			t.Errorf("rule %s: changed before %d minus now %d = %d, want between 0 and skipped %d",
+				c.ID, oldChanged[c.ID], c.Changed, drop, c.Skipped)
 		}
 	}
 
