@@ -1,15 +1,34 @@
+"use client";
+
+import { useId, useState, type FormEvent } from "react";
+import { CashflowSearchResults } from "@/components/cashflow-search-results";
 import { sectionTitleId } from "@/components/cashflow-section";
 import { STATUS_TONE_STYLE, statusLine } from "@/lib/cashflow-status";
 import { REVIEW_SECTION_NUMBER, reviewPillText } from "@/lib/cashflow-review";
+import { SEARCH_LABEL, searchQuery } from "@/lib/cashflow-search";
 import type { CashflowStatus, Review } from "@/lib/cashflow-types";
 
 const REVIEW_PILL_CLASS =
   "inline-flex items-center rounded-full border border-amber-300/60 bg-amber-300/15 px-3 py-1 text-sm font-semibold text-amber-100 underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-white";
+const SEARCH_INPUT_CLASS =
+  "min-w-0 flex-1 rounded-2xl border border-white/20 bg-white/5 px-3 py-2 text-sm text-white placeholder:text-white/45 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white";
+const SEARCH_BUTTON_CLASS =
+  "shrink-0 rounded-2xl border border-white/20 px-4 py-2 text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-white";
 
 export function CashflowHeader({ status, now, review }: { status: CashflowStatus; now: Date; review: Review }) {
   const line = statusLine(status, now);
   const style = STATUS_TONE_STYLE[line.tone];
   const pill = reviewPillText(review.total);
+  const [draft, setDraft] = useState("");
+  const [submitted, setSubmitted] = useState<string | null>(null);
+  const inputId = useId();
+
+  // Only Enter or the button searches; blank input leaves the current results alone.
+  function onSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const query = searchQuery(draft);
+    if (query !== null) setSubmitted(query);
+  }
 
   return (
     <header className="flex flex-col gap-3">
@@ -31,6 +50,25 @@ export function CashflowHeader({ status, now, review }: { status: CashflowStatus
             {pill}
           </a>
         </p>
+      ) : null}
+      <form role="search" onSubmit={onSubmit} className="flex w-full min-w-0 gap-2">
+        <label htmlFor={inputId} className="sr-only">
+          {SEARCH_LABEL.INPUT}
+        </label>
+        <input
+          id={inputId}
+          type="search"
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+          placeholder={SEARCH_LABEL.PLACEHOLDER}
+          className={SEARCH_INPUT_CLASS}
+        />
+        <button type="submit" className={SEARCH_BUTTON_CLASS}>
+          {SEARCH_LABEL.SUBMIT}
+        </button>
+      </form>
+      {submitted !== null ? (
+        <CashflowSearchResults key={submitted} query={submitted} onClose={() => setSubmitted(null)} />
       ) : null}
     </header>
   );
