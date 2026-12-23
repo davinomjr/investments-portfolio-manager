@@ -65,7 +65,7 @@ export function CashflowTwelveMonths({ months }: CashflowTwelveMonthsProps) {
       {/* The pin container holds only the table and its panel, so a chart tap is an outside tap here. */}
       <section ref={containerRef} className="flex min-w-0 flex-col gap-5">
       <div className="min-w-0 overflow-x-auto">
-        <table aria-labelledby={sectionTitleId(SECTION_NUMBER)} className="min-w-[48rem] border-separate border-spacing-0 text-sm tabular-nums">
+        <table aria-labelledby={sectionTitleId(SECTION_NUMBER)} className="w-full min-w-[48rem] border-separate border-spacing-0 text-sm tabular-nums">
           <thead>
             <tr>
               <th scope="col" className={`${STICKY_EDGE_CLASS} ${CARD_SOLID_BG_CLASS} px-3 py-2 text-left font-normal ${MUTED_TEXT_CLASS}`}>

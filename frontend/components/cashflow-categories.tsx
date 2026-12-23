@@ -46,7 +46,7 @@ export function CashflowCategories({ categories }: { categories: CategoriesRepor
       ) : null}
 
       <div className="min-w-0 overflow-x-auto">
-        <table aria-labelledby={sectionTitleId(SECTION_NUMBER)} className="min-w-[36rem] border-separate border-spacing-0 text-sm tabular-nums">
+        <table aria-labelledby={sectionTitleId(SECTION_NUMBER)} className="w-full min-w-[36rem] border-separate border-spacing-0 text-sm tabular-nums">
           <thead>
             <tr>
               <th scope="col" className={`${STICKY_EDGE_CLASS} ${CARD_SOLID_BG_CLASS} px-3 py-2 text-left font-normal ${MUTED_TEXT_CLASS}`}>
