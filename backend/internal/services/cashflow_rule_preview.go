@@ -47,6 +47,10 @@ func (s *Service) PreviewCashflowRule(ctx context.Context, d CashflowRuleDraft, 
 		if rowIndex = cashflowInputIndex(data, d.TransactionID); rowIndex < 0 {
 			return models.CashflowRulePreview{}, ErrCashflowTransactionNotFound
 		}
+		// A row that cannot take a rule, or a draft with no text yet, gets the reason and the suggested text only.
+		if reason := cashflowRuleBlock(data.Inputs[rowIndex], d, kinds); reason != "" || d.Match == "" {
+			return cashflowBlockedPreview(data, d, reason, f), nil
+		}
 	}
 	id, err := db.NewCashflowRuleID()
 	if err != nil {
@@ -69,6 +73,33 @@ func (s *Service) PreviewCashflowRule(ctx context.Context, d CashflowRuleDraft, 
 		out.TransactionDecided = &decided
 	}
 	return out, nil
+}
+
+// cashflowBlockedPreview answers a create preview whose named row cannot take the draft, or whose draft has no
+// text. Nothing is compared: the save is refused, so the counts would be zero. A draft without text gets the
+// suggested text, from the named row.
+func cashflowBlockedPreview(data cashflowData, d CashflowRuleDraft, reason string, f CashflowRulePreviewFilter) models.CashflowRulePreview {
+	decided := false
+	out := models.CashflowRulePreview{
+		AccountType:        string(d.AccountType),
+		TransactionDecided: &decided,
+		Months:             []models.CashflowRulePreviewMonth{},
+		Rows:               cashflowPreviewRows(nil, data.Inputs, nil, nil, f),
+		Overlap:            &models.CashflowRulePreviewOverlap{},
+	}
+	for _, in := range data.Inputs {
+		if in.AccountType == string(d.AccountType) {
+			out.Total++
+		}
+	}
+	if reason != "" {
+		out.TransactionReason = &reason
+	}
+	if d.Match == "" {
+		suggested := cashflowSuggestMatch(data.Inputs[cashflowInputIndex(data, d.TransactionID)], data.Inputs)
+		out.SuggestedMatch = &suggested
+	}
+	return out
 }
 
 // PreviewCashflowRuleEdit previews an edit of a stored rule. The draft takes the rule's place in the list, and
