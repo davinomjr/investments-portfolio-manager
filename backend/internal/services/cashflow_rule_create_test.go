@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,6 +22,11 @@ const (
 	cashflowRuleCreateSQL      = `SELECT COUNT(*) FROM cashflow_rules`
 	cashflowRuleCreateOwnerSQL = `SELECT COUNT(*) FROM cashflow_owner_categories`
 	cashflowRuleCreateRowSQL   = `SELECT id FROM cashflow_rules ORDER BY position DESC, id LIMIT 1`
+
+	cashflowRuleDumpRulesSQL = `SELECT id, position, "match", account_type, direction, class, category, move_type, revision, created_at
+		FROM cashflow_rules ORDER BY id`
+	cashflowRuleDumpOwnersSQL = `SELECT name FROM cashflow_owner_categories ORDER BY name`
+	cashflowRuleDumpMovesSQL  = `SELECT transaction_id, COALESCE(move_type, '') FROM transaction_overrides ORDER BY transaction_id`
 )
 
 // cashflowRuleBody builds a request body from a map, so every value is JSON-escaped.
@@ -45,14 +51,43 @@ func cashflowRuleParse(t *testing.T, body []byte) CashflowRuleDraft {
 // cashflowRuleState is every table a failed save must leave as it found it.
 func cashflowRuleState(t *testing.T, svc *Service) string {
 	t.Helper()
-	var rules, owners int
-	if err := svc.DB.QueryRowContext(context.Background(), cashflowRuleCreateSQL).Scan(&rules); err != nil {
-		t.Fatalf("count rules: %v", err)
+	return cashflowRuleDump(t, svc) + "\n" + cashflowWriteDump(t, svc)
+}
+
+// cashflowRuleDump lists every column of every stored rule, the owner category names and each override's move
+// type, so a changed value in any of them shows up in a comparison.
+func cashflowRuleDump(t *testing.T, svc *Service) string {
+	t.Helper()
+	var b strings.Builder
+	dump := func(q string, cols int) {
+		rows, err := svc.DB.QueryContext(context.Background(), q)
+		if err != nil {
+			t.Fatalf("dump %q: %v", q, err)
+		}
+		defer func() { _ = rows.Close() }()
+		for rows.Next() {
+			vals := make([]sql.NullString, cols)
+			ptrs := make([]any, cols)
+			for i := range vals {
+				ptrs[i] = &vals[i]
+			}
+			if err := rows.Scan(ptrs...); err != nil {
+				t.Fatalf("scan %q: %v", q, err)
+			}
+			for _, v := range vals {
+				fmt.Fprintf(&b, "%q|", v.String)
+			}
+			b.WriteString("\n")
+		}
+		if err := rows.Err(); err != nil {
+			t.Fatalf("rows %q: %v", q, err)
+		}
+		b.WriteString("--\n")
 	}
-	if err := svc.DB.QueryRowContext(context.Background(), cashflowRuleCreateOwnerSQL).Scan(&owners); err != nil {
-		t.Fatalf("count owner categories: %v", err)
-	}
-	return fmt.Sprintf("rules=%d owners=%d\n%s", rules, owners, cashflowWriteDump(t, svc))
+	dump(cashflowRuleDumpRulesSQL, 10)
+	dump(cashflowRuleDumpOwnersSQL, 1)
+	dump(cashflowRuleDumpMovesSQL, 2)
+	return b.String()
 }
 
 // cashflowRuleSetup is the write fixture with a reviewed manual edit on the spending row, which a rule clears.
@@ -278,5 +313,32 @@ func TestCreateCashflowRuleCommittedRow(t *testing.T) {
 	})
 	if _, err := svc.CreateCashflowRule(context.Background(), cashflowRuleParse(t, body)); err != nil {
 		t.Fatalf("committed row: %v", err)
+	}
+}
+
+// A client that disconnects while the rule is written must not leave the write lock held: the save finishes,
+// and the next write on the same database goes through.
+func TestCreateCashflowRuleSurvivesCancelDuringLock(t *testing.T) {
+	svc, spendName := cashflowRuleSetup(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	svc.cashflowRuleFault = func(step string) error {
+		if step == cashflowRuleStepRule {
+			cancel()
+		}
+		return nil
+	}
+	fields := map[string]any{
+		"match": testfixture.Description("spend"), "account_type": "BANK", "result": map[string]any{"category": spendName},
+	}
+	if _, err := svc.CreateCashflowRule(ctx, cashflowRuleParse(t, cashflowRuleBody(t, fields))); err != nil {
+		t.Fatalf("save after the client cancelled: %v", err)
+	}
+	svc.cashflowRuleFault = nil
+	if _, err := svc.CreateCashflowRule(context.Background(), cashflowRuleParse(t, cashflowRuleBody(t, fields))); err != nil {
+		t.Fatalf("following write: %v", err)
+	}
+	if n := cashflowRuleCount(t, svc); n != 2 {
+		t.Fatalf("rules = %d, want 2", n)
 	}
 }

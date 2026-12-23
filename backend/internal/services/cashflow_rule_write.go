@@ -234,6 +234,8 @@ func (s *Service) createCashflowRule(ctx context.Context, d CashflowRuleDraft, b
 // writeCashflowRuleTx takes the write lock first. Everything the save judges is read after the lock, on the
 // locked connection, and so is the response, so nothing is reloaded after the commit.
 func (s *Service) writeCashflowRuleTx(ctx context.Context, d CashflowRuleDraft) (models.CashflowRuleCreated, error) {
+	// A client cancel mid-transaction would leave the lock held, so everything under it ignores cancellation.
+	ctx = context.WithoutCancel(ctx)
 	conn, err := s.DB.Conn(ctx)
 	if err != nil {
 		return models.CashflowRuleCreated{}, errors.New("open rule connection")
