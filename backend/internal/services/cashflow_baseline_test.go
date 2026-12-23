@@ -3,7 +3,6 @@ package services
 import (
 	"context"
 	"encoding/json"
-	"flag"
 	"os"
 	"reflect"
 	"strings"
@@ -15,9 +14,6 @@ import (
 
 // Fake data only: every description comes from cashflowOracleDescription.
 // The baseline is the classifier's full result per row, compared on every run.
-
-// updateCashflowBaseline rewrites the baseline file from the current classifier.
-var updateCashflowBaseline = flag.Bool("update-cashflow-baseline", false, "rewrite testdata/cashflow_baseline.json from the current classifier")
 
 const cashflowBaselineFile = "testdata/cashflow_baseline.json"
 
@@ -64,12 +60,41 @@ func cashflowBaselineRows() []cashflowOracleRow {
 		{ID: "card_rule", Account: "c", Date: "2026-11-17", Type: txTypeDebit, Cents: 4321, CategoryID: "08000000", Desc: "merchant m coffee"},
 		{ID: "card_plain", Account: "c", Date: "2026-11-18", Type: txTypeDebit, Cents: 1999, CategoryID: "08000000", Desc: "plain card purchase"},
 		{ID: "unmapped_plain", Account: "a", Date: "2026-11-19", Type: txTypeDebit, Cents: -1500, CategoryID: "00000000", Desc: "plain unmapped debit"},
+
+		// Edits on a card-payment-class text: a category that does not fit the rule's move result.
+		{ID: "edit_bill_groceries", Account: "a", Date: "2026-11-20", Type: txTypeDebit, Cents: -800, CategoryID: "11000000", Desc: "issuer c bill groceries",
+			Override: &cashflowOracleOverride{Category: "Groceries"}},
+		// Edits on a generic-transfer row that the ovl rule matches.
+		{ID: "ovl_cat_only", Account: "a", Date: "2026-11-21", Type: txTypeDebit, Cents: -900, CategoryID: "05000000", Desc: "ovl generic cat only",
+			Override: &cashflowOracleOverride{Category: "Groceries"}},
+		{ID: "ovl_kind_cat", Account: "a", Date: "2026-11-22", Type: txTypeDebit, Cents: -950, CategoryID: "05000000", Desc: "ovl generic kind cat",
+			Override: &cashflowOracleOverride{Category: "Groceries", Kind: cashflowBaselineKind(kindSpending)}},
+		{ID: "ovl_kind_only", Account: "a", Date: "2026-11-23", Type: txTypeDebit, Cents: -970, CategoryID: "05000000", Desc: "ovl generic kind only",
+			Override: &cashflowOracleOverride{Kind: cashflowBaselineKind(kindSpending)}},
+		// A category that the seed no longer has, on a row the ovl rule matches.
+		{ID: "vanished_edit", Account: "a", Date: "2026-11-24", Type: txTypeDebit, Cents: -1100, CategoryID: "11000000", Desc: "ovl vanished category",
+			Override: &cashflowOracleOverride{Category: "Retired Tag"}},
+		// Rule scope: a credit whose text matches a debit-only rule, a card row with a bank rule's text,
+		// and a credit that a credit-only rule matches.
+		{ID: "scope_credit_debit_rule", Account: "a", Date: "2026-11-25", Type: txTypeCredit, Cents: 450, CategoryID: "19000000", Desc: "trip m refund"},
+		{ID: "scope_card_bank_text", Account: "c", Date: "2026-11-26", Type: txTypeDebit, Cents: 2750, CategoryID: "08000000", Desc: "ovl card purchase"},
+		{ID: "scope_credit_only_rule", Account: "a", Date: "2026-11-27", Type: txTypeCredit, Cents: 600, CategoryID: "00000000", Desc: "refund shop cashback"},
+		// Own-account rows of the other kinds, each with text the ovl rule matches.
+		{ID: "own_elsewhere", Account: "a", Date: "2026-11-28", Type: txTypeDebit, Cents: -5000, CategoryID: "05000000", Source: sourceOwnElsewhere, Desc: "ovl own elsewhere"},
+		{ID: "own_flag", Account: "a", Date: "2026-11-29", Type: txTypeDebit, Cents: -6000, CategoryID: "05000000", OwnFlag: true, Desc: "ovl own flag move"},
+		{ID: "own_same_person", Account: "a", Date: "2026-11-30", Type: txTypeDebit, Cents: -7000, CategoryID: "04000000", Desc: "ovl same person move"},
+		// Flagged under the cash rule: one unreviewed and one reviewed.
+		{ID: "cash_open", Account: "a", Date: "2026-12-01", Type: txTypeDebit, Cents: -2000, CategoryID: "05020000", Desc: "cash deposit atm open"},
+		{ID: "cash_reviewed", Account: "a", Date: "2026-12-02", Type: txTypeDebit, Cents: -2100, CategoryID: "05020000", Desc: "cash deposit atm reviewed",
+			Override: &cashflowOracleOverride{}},
+		// Mixed case and accents in the rule text.
+		{ID: "accent_match", Account: "a", Date: "2026-12-03", Type: txTypeDebit, Cents: -3300, CategoryID: "00000000", Desc: "Café Lúcia padaria"},
 	}
 }
 
 // cashflowBaselineReviewedIDs are the rows whose override holds only the reviewed mark.
 func cashflowBaselineReviewedIDs() []string {
-	return []string{"reviewed_only"}
+	return []string{"reviewed_only", "cash_reviewed"}
 }
 
 // cashflowBaselineRules is the rule list in configured order. The first matching rule wins.
@@ -81,13 +106,20 @@ func cashflowBaselineRules() []config.CashflowRule {
 		{ID: "inv_fund", Match: "fundo aplicacao", AccountType: config.RuleAccountBank, Direction: config.RuleDirectionDebit, Class: classInvestmentMove},
 		{ID: "bill_pay", Match: "issuer c bill", AccountType: config.RuleAccountBank, Direction: config.RuleDirectionDebit, Class: classCardPayment},
 		{ID: "card_shop", Match: "merchant m", AccountType: config.RuleAccountCredit, Direction: config.RuleDirectionDebit, Category: "Shopping"},
+		{ID: "credit_refund", Match: "refund shop", AccountType: config.RuleAccountBank, Direction: config.RuleDirectionCredit, Category: "Shopping"},
+		{ID: "cash_move", Match: "cash deposit", AccountType: config.RuleAccountBank, Direction: config.RuleDirectionDebit, Class: classCashTransfer},
+		{ID: "acc_lucia", Match: "Café Lúcia", AccountType: config.RuleAccountBank, Category: "Eating Out"},
 	}
 }
 
 // cashflowBaselineSeedRows seeds the fake rows and reviewed marks, with no rules set.
+// The app stores NULL for "not reviewed", so the seed helper's 0 is cleared first.
 func cashflowBaselineSeedRows(t *testing.T) *Service {
 	t.Helper()
 	svc := cashflowOracleSeed(t, cashflowBaselineRows())
+	if _, err := svc.DB.ExecContext(context.Background(), `UPDATE transaction_overrides SET reviewed = NULL WHERE reviewed = 0`); err != nil {
+		t.Fatalf("clear reviewed zeros: %v", err)
+	}
 	for _, id := range cashflowBaselineReviewedIDs() {
 		if _, err := svc.DB.ExecContext(context.Background(), `UPDATE transaction_overrides SET reviewed = 1 WHERE transaction_id = ?`, id); err != nil {
 			t.Fatalf("mark %s reviewed: %v", id, err)
@@ -166,24 +198,10 @@ func readCashflowBaseline(t *testing.T) []cashflowBaselineLine {
 	return want
 }
 
-func writeCashflowBaseline(t *testing.T, got []cashflowBaselineLine) {
-	t.Helper()
-	b, err := json.MarshalIndent(got, "", "  ")
-	if err != nil {
-		t.Fatalf("marshal baseline: %v", err)
-	}
-	if err := os.MkdirAll("testdata", 0o755); err != nil {
-		t.Fatalf("create testdata: %v", err)
-	}
-	if err := os.WriteFile(cashflowBaselineFile, append(b, '\n'), 0o644); err != nil {
-		t.Fatalf("write %s: %v", cashflowBaselineFile, err)
-	}
-	t.Logf("wrote %d rows to %s", len(got), cashflowBaselineFile)
-}
-
-// cashflowBaselineCheckSituations fails when a case the baseline must cover does not occur,
-// so a fixture change cannot pass with the situation silently gone.
-func cashflowBaselineCheckSituations(t *testing.T, rows []cashflowClassified) {
+// cashflowBaselineCheckSituations asserts the inputs of each case: the edit, the rule text, the
+// rule's scope and whether an edit fits the seed. It never asserts a result, so a later change to
+// the classifier cannot silence a case; the baseline file holds the results.
+func cashflowBaselineCheckSituations(t *testing.T, d cashflowData, rows []cashflowClassified) {
 	t.Helper()
 	byID := map[string]cashflowClassified{}
 	for _, c := range rows {
@@ -211,80 +229,139 @@ func cashflowBaselineCheckSituations(t *testing.T, rows []cashflowClassified) {
 			t.Errorf("%s: situation does not occur: %s", id, what)
 		}
 	}
+	// editCategory is the stored category, or "" when the edit names none.
+	editCategory := func(c cashflowClassified) string {
+		if c.Input.Override == nil {
+			return ""
+		}
+		return c.Input.Override.Category
+	}
+	hasKind := func(c cashflowClassified) bool {
+		return c.Input.Override != nil && c.Input.Override.Kind != nil
+	}
 
 	shop, cafe := at("overlap_shop"), at("overlap_cafe")
 	expect("overlap_shop", "two rules match and the earlier one is listed first",
-		matches(shop, "ovl_shop") && matches(shop, "ovl_any") && order["ovl_shop"] < order["ovl_any"] &&
-			shop.Result.RuleID == "ovl_shop" && shop.Result.Category == "Groceries")
-	expect("overlap_cafe", "only the later rule matches", !matches(cafe, "ovl_shop") && cafe.Result.RuleID == "ovl_any")
+		matches(shop, "ovl_shop") && matches(shop, "ovl_any") && order["ovl_shop"] < order["ovl_any"])
+	expect("overlap_cafe", "only the later rule matches", !matches(cafe, "ovl_shop") && matches(cafe, "ovl_any"))
 
 	trip, twin := at("trailing_space_match"), at("trailing_space_twin")
-	expect("trailing_space_match", "trailing-space rule matches its row", matches(trip, "trip_space") && trip.Result.RuleID == "trip_space")
-	expect("trailing_space_twin", "twin has the text without the space, so the trailing space blocks the rule",
-		strings.Contains(text(twin), "trip m") && !matches(twin, "trip_space") && twin.Result.RuleID == "" && twin.Result.Category == "Transportation")
+	expect("trailing_space_match", "the trailing-space rule matches its row",
+		matches(trip, "trip_space") && strings.HasSuffix(rules["trip_space"].Match, " "))
+	expect("trailing_space_twin", "the twin has the rule text without its trailing space",
+		strings.Contains(text(twin), "trip m") && !matches(twin, "trip_space"))
 
 	fits, misfit := at("category_fits"), at("category_misfit")
-	expect("category_fits", "category-only override that fits the rule's result is kept",
-		matches(fits, "ovl_any") && fits.Result.RuleID == "ovl_any" && fits.Result.Category == "Groceries")
-	expect("category_misfit", "category-only override that does not fit is dropped for the rule's category",
-		matches(misfit, "ovl_any") && misfit.Result.RuleID == "ovl_any" && misfit.Result.Category == "Eating Out")
+	expect("category_fits", "category-only edit fits the matched rule's spending result",
+		matches(fits, "ovl_any") && editCategory(fits) != "" && !hasKind(fits) && d.SpendingCategories[editCategory(fits)])
+	expect("category_misfit", "category-only edit does not fit the matched rule's spending result",
+		matches(misfit, "ovl_any") && editCategory(misfit) != "" && !hasKind(misfit) && !d.SpendingCategories[editCategory(misfit)])
 
 	kind := at("kind_override")
-	expect("kind_override", "kind override on a rule-matched row skips the rule",
-		matches(kind, "ovl_any") && kind.Input.Override != nil && kind.Input.Override.Kind != nil && kind.Result.RuleID == "")
+	expect("kind_override", "kind edit on a row the rule text matches", matches(kind, "ovl_any") && hasKind(kind))
 
 	inv := at("invest_marker")
-	expect("invest_marker", "investment_move rule with a liquidity marker is liquidity in",
-		inv.Result.RuleID == "inv_fund" && inv.Result.Bucket == bucketMove && inv.Result.Sub == subLiquidityIn &&
+	expect("invest_marker", "investment_move rule matches a bank debit with the liquidity marker",
+		matches(inv, "inv_fund") && rules["inv_fund"].Class == classInvestmentMove && inv.Input.Row.Type == txTypeDebit &&
 			strings.Contains(text(inv), cashflowFold(cashflowOracleMarker)))
 
 	bill := at("card_payment_bank")
-	expect("card_payment_bank", "card-payment rule on a bank debit is a card payment move",
-		bill.Result.RuleID == "bill_pay" && bill.Result.Bucket == bucketMove && bill.Result.Sub == subCardPayment)
+	expect("card_payment_bank", "card-payment rule matches a bank debit",
+		matches(bill, "bill_pay") && rules["bill_pay"].Class == classCardPayment && bill.Input.AccountType == accountTypeBank)
 
 	for _, id := range []string{"identity_salary", "identity_rsu", "identity_other_income", "identity_provider_w", "identity_own_account"} {
 		c := at(id)
-		expect(id, "identity row whose text a rule matches is skipped by the rule",
-			matches(c, "ovl_any") && c.Result.RuleID == "")
+		expect(id, "identity source with text the open rule matches", matches(c, "ovl_any") && c.Input.Row.SourceClass != "" && rules["ovl_any"].Direction == "")
 	}
 
 	future := at("committed_future")
-	expect("committed_future", "committed row whose text a rule matches is skipped by the rule",
-		matches(future, "ovl_any") && future.Input.Row.Date > cashflowOracleToday.Format(cashflowDayLayout) &&
-			future.Result.Bucket == bucketCommitted && future.Result.RuleID == "")
+	expect("committed_future", "pending row dated after today, with text a rule matches",
+		matches(future, "ovl_any") && future.Input.Row.Status == txStatusPending && future.Input.Row.Date > cashflowOracleToday.Format(cashflowDayLayout))
 
 	offset := at("month_offset")
-	expect("month_offset", "month offset alone keeps the rule", offset.Result.RuleID == "ovl_any" && offset.Result.EffectiveMonth == "2026-12")
+	expect("month_offset", "month offset is the only edit", matches(offset, "ovl_any") && offset.Input.Override != nil &&
+		offset.Input.Override.MonthOffset != nil && editCategory(offset) == "" && !hasKind(offset))
 
 	reviewed := at("reviewed_only")
-	expect("reviewed_only", "reviewed mark alone keeps the rule",
-		reviewed.Result.RuleID == "ovl_any" && reviewed.Input.Override != nil &&
-			reviewed.Input.Override.Reviewed != nil && *reviewed.Input.Override.Reviewed)
+	expect("reviewed_only", "reviewed mark is the only edit",
+		matches(reviewed, "ovl_any") && reviewed.Input.Override != nil && reviewed.Input.Override.Reviewed != nil &&
+			*reviewed.Input.Override.Reviewed && editCategory(reviewed) == "" && !hasKind(reviewed))
 
 	card := at("card_rule")
-	expect("card_rule", "card rule matches a credit account", card.Result.RuleID == "card_shop" && card.Result.Category == "Shopping")
+	expect("card_rule", "bank-scope card row whose text the card rule matches", card.Input.AccountType == accountTypeCredit && matches(card, "card_shop"))
+
+	payment := at("edit_bill_groceries")
+	expect("edit_bill_groceries", "category-only edit on a card-payment text, the category fits spending only",
+		matches(payment, "bill_pay") && editCategory(payment) == "Groceries" && !hasKind(payment) &&
+			d.SpendingCategories["Groceries"] && rules["bill_pay"].Class == classCardPayment)
+
+	catOnly := at("ovl_cat_only")
+	expect("ovl_cat_only", "category-only edit that fits spending, unreviewed",
+		matches(catOnly, "ovl_any") && editCategory(catOnly) == "Groceries" && !hasKind(catOnly) &&
+			d.SpendingCategories["Groceries"] && catOnly.Input.Override.Reviewed == nil)
+
+	kindCat := at("ovl_kind_cat")
+	expect("ovl_kind_cat", "kind and category edit, unreviewed",
+		matches(kindCat, "ovl_any") && editCategory(kindCat) == "Groceries" && hasKind(kindCat) && kindCat.Input.Override.Reviewed == nil)
+
+	kindOnly := at("ovl_kind_only")
+	expect("ovl_kind_only", "kind-only edit, unreviewed",
+		matches(kindOnly, "ovl_any") && editCategory(kindOnly) == "" && hasKind(kindOnly) && kindOnly.Input.Override.Reviewed == nil)
+
+	vanished := at("vanished_edit")
+	expect("vanished_edit", "category edit naming a category the seed does not have, on a rule-matched row",
+		matches(vanished, "ovl_any") && editCategory(vanished) != "" && !d.SeedCategories[editCategory(vanished)])
+
+	scopeCredit := at("scope_credit_debit_rule")
+	expect("scope_credit_debit_rule", "bank credit with no source, whose text a debit-only rule matches",
+		matches(scopeCredit, "trip_space") && scopeCredit.Input.Row.Type == txTypeCredit && scopeCredit.Input.Row.SourceClass == "" &&
+			rules["trip_space"].Direction == config.RuleDirectionDebit)
+
+	scopeCard := at("scope_card_bank_text")
+	expect("scope_card_bank_text", "card row whose text a bank rule matches", scopeCard.Input.AccountType == accountTypeCredit &&
+		matches(scopeCard, "ovl_any") && rules["ovl_any"].AccountType == config.RuleAccountBank)
+
+	scopeRefund := at("scope_credit_only_rule")
+	expect("scope_credit_only_rule", "bank credit that a credit-only rule matches",
+		matches(scopeRefund, "credit_refund") && scopeRefund.Input.Row.Type == txTypeCredit && rules["credit_refund"].Direction == config.RuleDirectionCredit)
+
+	elsewhere := at("own_elsewhere")
+	expect("own_elsewhere", "own-elsewhere source with text the rule matches", elsewhere.Input.Row.SourceClass == sourceOwnElsewhere && matches(elsewhere, "ovl_any"))
+
+	ownFlag := at("own_flag")
+	expect("own_flag", "own-transfer flag with text the rule matches", ownFlag.Input.Row.OwnTransfer && ownFlag.Input.Row.SourceClass == "" && matches(ownFlag, "ovl_any"))
+
+	person := at("own_same_person")
+	expect("own_same_person", "same-person class with text the rule matches",
+		d.Classes[person.Input.Row.PluggyCategoryID].Class == classSamePersonTransfer && person.Input.Row.SourceClass == "" && matches(person, "ovl_any"))
+
+	cashOpen, cashReviewed := at("cash_open"), at("cash_reviewed")
+	expect("cash_open", "cash rule matches an unreviewed row with no edit",
+		matches(cashOpen, "cash_move") && cashOpen.Input.Override == nil && rules["cash_move"].Class == classCashTransfer)
+	expect("cash_reviewed", "cash rule matches and the row carries the reviewed mark",
+		matches(cashReviewed, "cash_move") && cashReviewed.Input.Override != nil && cashReviewed.Input.Override.Reviewed != nil && *cashReviewed.Input.Override.Reviewed)
+
+	accent := at("accent_match")
+	expect("accent_match", "rule text has mixed case and accents that the folded description matches",
+		matches(accent, "acc_lucia") && rules["acc_lucia"].Match != cashflowFold(rules["acc_lucia"].Match))
+	expect("vanished_edit", "the vanished category is not in the seed", !d.SeedCategories["Retired Tag"])
 }
 
 // TestCashflowBaselineSituationsOccur fails if the fixture stops covering a required case.
 func TestCashflowBaselineSituationsOccur(t *testing.T) {
 	svc := cashflowBaselineSeedRows(t)
 	cashflowBaselineSetRules(t, svc, cashflowBaselineRules())
-	_, rows := cashflowBaselineClassify(t, svc)
-	cashflowBaselineCheckSituations(t, rows)
+	d, rows := cashflowBaselineClassify(t, svc)
+	cashflowBaselineCheckSituations(t, d, rows)
 }
 
 // TestCashflowBaselineMatchesFile compares every row's full result with testdata/cashflow_baseline.json.
-// Run with -update-cashflow-baseline only when a change is meant to move the recorded results.
+// The file is never re-recorded: a changed result needs an explicit exception in the test.
 func TestCashflowBaselineMatchesFile(t *testing.T) {
 	svc := cashflowBaselineSeedRows(t)
 	cashflowBaselineSetRules(t, svc, cashflowBaselineRules())
 	d, rows := cashflowBaselineClassify(t, svc)
-	got := cashflowBaselineLines(rows, d.SeedCategories)
-	if *updateCashflowBaseline {
-		writeCashflowBaseline(t, got)
-		return
-	}
-	cashflowBaselineCompare(t, got, readCashflowBaseline(t))
+	cashflowBaselineCompare(t, cashflowBaselineLines(rows, d.SeedCategories), readCashflowBaseline(t))
 }
 
 func cashflowBaselineKind(kind string) *string { return &kind }
