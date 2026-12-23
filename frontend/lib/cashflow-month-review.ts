@@ -35,8 +35,9 @@ export const INCOME_LABEL = {
   TOTAL: "Total",
 } as const;
 
-export type ReviewCard = { title: string; value: string; detail: string | null };
-export type ReviewRow = { label: string; value: string; muted: boolean; strong: boolean };
+// valueMoney says whether value is a R$ amount; the detail lines never are.
+export type ReviewCard = { title: string; value: string; valueMoney: boolean; detail: string | null };
+export type ReviewRow = { label: string; value: string; money: boolean; muted: boolean; strong: boolean };
 export type MonthReviewOutputs = Pick<Outputs, "average_monthly_spending_cents" | "months_used">;
 export type MonthReviewLiquidity = Pick<Liquidity, "coverage_months" | "reserve_setting_cents">;
 
@@ -87,24 +88,31 @@ export function reviewCards(review: MonthReview, spending: MonthReviewOutputs, l
   }
 
   return [
-    { title: REVIEW_CARD_TITLE.SURPLUS, value: signedBrl(review.surplus_cents), detail: null },
-    { title: REVIEW_CARD_TITLE.INVESTED, value: formatBrl(review.invested_net_cents), detail: investedDetail },
+    { title: REVIEW_CARD_TITLE.SURPLUS, value: signedBrl(review.surplus_cents), valueMoney: true, detail: null },
+    {
+      title: REVIEW_CARD_TITLE.INVESTED,
+      value: formatBrl(review.invested_net_cents),
+      valueMoney: true,
+      detail: investedDetail,
+    },
     {
       title: REVIEW_CARD_TITLE.SAVINGS_RATE,
       value: formatRatio(review.savings_rate),
+      valueMoney: false,
       detail: `${SIX_MONTH_PREFIX}${formatRatio(review.savings_rate_6m)}`,
     },
     {
       title: REVIEW_CARD_TITLE.AVERAGE_SPENDING,
       value: formatBrl(average),
+      valueMoney: average !== null,
       detail: average === null ? null : fullMonthsNote(spending.months_used),
     },
-    { title: REVIEW_CARD_TITLE.RESERVE_COVERAGE, value: reserve.value, detail: reserve.detail },
+    { title: REVIEW_CARD_TITLE.RESERVE_COVERAGE, value: reserve.value, valueMoney: false, detail: reserve.detail },
   ];
 }
 
 function row(label: string, cents: number, options: { muted?: boolean; strong?: boolean } = {}): ReviewRow {
-  return { label, value: formatBrl(cents), muted: options.muted ?? false, strong: options.strong ?? false };
+  return { label, value: formatBrl(cents), money: true, muted: options.muted ?? false, strong: options.strong ?? false };
 }
 
 export function incomeRows(review: MonthReview): ReviewRow[] {

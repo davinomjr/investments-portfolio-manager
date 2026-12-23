@@ -10,6 +10,7 @@ import { usePinnedDetail } from "@/lib/use-pinned-detail";
 import { CashflowSection, sectionTitleId } from "@/components/cashflow-section";
 import { CashflowTwelveMonthsChart } from "@/components/cashflow-twelve-months-chart";
 import { DetailLine } from "@/components/cashflow-detail-line";
+import { Money } from "@/components/money";
 
 const SECTION_NUMBER = 4;
 const SECTION_TITLE = "12 Months";
@@ -151,7 +152,7 @@ function TwelveMonthRow({ row, columns }: { row: TableRow; columns: MonthColumn[
           key={columns[index].month}
           className={`whitespace-nowrap ${CELL_BORDER_CLASS} px-3 py-2 text-right ${columns[index].current ? "italic" : ""} ${mutedClass}`}
         >
-          {cell}
+          {cell.money ? <Money>{cell.text}</Money> : cell.text}
         </td>
       ))}
     </tr>
@@ -191,7 +192,7 @@ function PinnedPanel({
       </div>
       <ul className="flex min-w-0 flex-col">
         {lines.map((line) => (
-          <DetailLine key={line.key} line={line} />
+          <DetailLine key={line.key} line={line} money={line.money} />
         ))}
       </ul>
     </section>

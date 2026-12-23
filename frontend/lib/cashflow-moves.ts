@@ -25,6 +25,7 @@ export type MoveColumn = {
 export type MoveCell = {
   month: string;
   text: string;
+  money: boolean;
 };
 
 export type MoveRow = {
@@ -49,10 +50,10 @@ export function moveTable(moves: Moves): MovesModel | null {
     rows: moves.lines.map(({ line, cents }) => ({
       key: line,
       label: MOVE_LABEL[line],
-      cells: moves.months.map((month, index) => ({
-        month,
-        text: index < cents.length ? formatBrl(cents[index]) : NO_VALUE,
-      })),
+      cells: moves.months.map((month, index) => {
+        const hasValue = index < cents.length;
+        return { month, text: hasValue ? formatBrl(cents[index]) : NO_VALUE, money: hasValue };
+      }),
       note: line === MOVE_LINE.AUTOMATIC_SWEEPS ? SWEEPS_NOTE : null,
     })),
     note: MOVE_NOTE,

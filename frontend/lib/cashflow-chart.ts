@@ -99,8 +99,11 @@ export function legendItems(): LegendItem[] {
   }));
 }
 
-export function chartAccessibleName(month: MonthSummary): string {
+// With hideAmounts the name keeps the month and, for the current month, its so-far note,
+// so no R$ amount is read out while values are hidden.
+export function chartAccessibleName(month: MonthSummary, hideAmounts: boolean): string {
   const when = month.current ? `${formatMonthLong(month.month)} (${SO_FAR_TEXT})` : formatMonthLong(month.month);
+  if (hideAmounts) return when;
   const parts = SERIES_DEFINITIONS.map((definition) => `${definition.label.toLowerCase()} ${formatBrl(definition.read(month))}`);
   return `${when}: ${parts.join(", ")}`;
 }

@@ -98,14 +98,23 @@ describe("legendItems", () => {
 });
 
 describe("chartAccessibleName", () => {
-  it("names the month with its three values", () => {
-    expect(chartAccessibleName(month({ month: "2026-11", income_cents: 123_400, spending_cents: 50_000, invested_net_cents: -20_000 }))).toBe(
-      "November 2026: income R$ 1.234, spending R$ 500, invested -R$ 200",
-    );
+  const november = month({ month: "2026-11", income_cents: 123_400, spending_cents: 50_000, invested_net_cents: -20_000 });
+
+  it("names the month with its three values when amounts are shown", () => {
+    expect(chartAccessibleName(november, false)).toBe("November 2026: income R$ 1.234, spending R$ 500, invested -R$ 200");
   });
 
-  it("marks the current month as so far", () => {
-    expect(chartAccessibleName(month({ month: "2026-12", current: true }))).toMatch(/^December 2026 \(so far\):/);
+  it("marks the current month as so far when amounts are shown", () => {
+    expect(chartAccessibleName(month({ month: "2026-12", current: true }), false)).toMatch(/^December 2026 \(so far\):/);
+  });
+
+  it("drops every amount when hidden, leaving the month name only", () => {
+    expect(chartAccessibleName(november, true)).toBe("November 2026");
+    expect(chartAccessibleName(november, true)).not.toMatch(/R\$|-/);
+  });
+
+  it("keeps so far for the current month when hidden", () => {
+    expect(chartAccessibleName(month({ month: "2026-12", current: true }), true)).toBe("December 2026 (so far)");
   });
 });
 

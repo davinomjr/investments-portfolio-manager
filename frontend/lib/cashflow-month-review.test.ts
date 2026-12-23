@@ -116,6 +116,22 @@ describe("reviewCards", () => {
   });
 
   it.each([
+    { title: "Surplus", want: true },
+    { title: "Invested", want: true },
+    { title: "Average Spending", want: true },
+    { title: "Savings Rate", want: false },
+    { title: "Reserve Coverage", want: false },
+  ])("marks $title value money: $want", ({ title, want }) => {
+    const card = cardByTitle(reviewCards(review(), outputs(), liquidity(2.5)), title);
+    expect(card.valueMoney).toBe(want);
+  });
+
+  it("marks the average spending value as not money when the average is null", () => {
+    const card = cardByTitle(reviewCards(review(), outputs({ average_monthly_spending_cents: null, months_used: 0 }), liquidity(1)), "Average Spending");
+    expect(card.valueMoney).toBe(false);
+  });
+
+  it.each([
     { name: "positive surplus gets an explicit plus", surplus: 121_500, want: "+R$ 1.215" },
     { name: "negative surplus keeps its minus", surplus: -30_000, want: "-R$ 300" },
     { name: "zero surplus has no sign", surplus: 0, want: "R$ 0" },
@@ -184,11 +200,11 @@ describe("reviewCards", () => {
 describe("incomeRows", () => {
   it("lists salary, RSU, other income, total, then the muted not-counted investment income", () => {
     expect(incomeRows(review())).toEqual([
-      { label: "Salary", value: "R$ 5.000", muted: false, strong: false },
-      { label: "RSU", value: "R$ 1.000", muted: false, strong: false },
-      { label: "Other Income", value: "R$ 200", muted: false, strong: false },
-      { label: "Total", value: "R$ 6.200", muted: false, strong: true },
-      { label: "Investment income (not counted)", value: "R$ 42", muted: true, strong: false },
+      { label: "Salary", value: "R$ 5.000", money: true, muted: false, strong: false },
+      { label: "RSU", value: "R$ 1.000", money: true, muted: false, strong: false },
+      { label: "Other Income", value: "R$ 200", money: true, muted: false, strong: false },
+      { label: "Total", value: "R$ 6.200", money: true, muted: false, strong: true },
+      { label: "Investment income (not counted)", value: "R$ 42", money: true, muted: true, strong: false },
     ]);
   });
 });
@@ -196,10 +212,10 @@ describe("incomeRows", () => {
 describe("splitRows", () => {
   it("lists invested, into liquidity, left in accounts and surplus", () => {
     expect(splitRows(review())).toEqual([
-      { label: "Invested", value: "R$ 150", muted: false, strong: false },
-      { label: "Into Liquidity (net)", value: "R$ 500", muted: false, strong: false },
-      { label: "Left In The Accounts", value: "R$ 565", muted: false, strong: false },
-      { label: "Surplus", value: "+R$ 1.215", muted: false, strong: true },
+      { label: "Invested", value: "R$ 150", money: true, muted: false, strong: false },
+      { label: "Into Liquidity (net)", value: "R$ 500", money: true, muted: false, strong: false },
+      { label: "Left In The Accounts", value: "R$ 565", money: true, muted: false, strong: false },
+      { label: "Surplus", value: "+R$ 1.215", money: true, muted: false, strong: true },
     ]);
   });
 });

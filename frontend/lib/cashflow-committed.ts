@@ -10,10 +10,12 @@ export const COMMITTED_LABEL = {
 // Calendar months after the current one that get their own row. Any month beyond them folds into Later.
 export const COMMITTED_MONTHS_SHOWN = 4;
 
+// amountMoney marks the R$ amount, which is hidden with the values; purchases never is.
 export type CommittedDisplayRow = {
   key: string;
   label: string;
   amount: string;
+  amountMoney: boolean;
   purchases: string;
   emphasis: boolean;
   total: boolean;
@@ -35,6 +37,7 @@ function monthRow(month: CommittedMonth, label: string): CommittedDisplayRow {
     key: `month:${month.month}`,
     label,
     amount: formatBrl(month.cents),
+    amountMoney: true,
     purchases: purchasesText(month.count),
     emphasis: false,
     total: false,
@@ -53,6 +56,7 @@ export function committedRows(committed: Committed, currentMonth: string): Commi
       key: "due-now",
       label: COMMITTED_LABEL.DUE_NOW,
       amount: formatBrl(committed.due_now.cents),
+      amountMoney: true,
       purchases: purchasesText(committed.due_now.count),
       emphasis: true,
       total: false,
@@ -72,12 +76,21 @@ export function committedRows(committed: Committed, currentMonth: string): Commi
       key: "later",
       label: COMMITTED_LABEL.LATER,
       amount: formatBrl(later.reduce((sum, month) => sum + month.cents, 0)),
+      amountMoney: true,
       purchases: NO_VALUE,
       emphasis: false,
       total: false,
     });
   }
 
-  rows.push({ key: "total", label: COMMITTED_LABEL.TOTAL, amount: formatBrl(committed.total_cents), purchases: "", emphasis: false, total: true });
+  rows.push({
+    key: "total",
+    label: COMMITTED_LABEL.TOTAL,
+    amount: formatBrl(committed.total_cents),
+    amountMoney: true,
+    purchases: "",
+    emphasis: false,
+    total: true,
+  });
   return rows;
 }

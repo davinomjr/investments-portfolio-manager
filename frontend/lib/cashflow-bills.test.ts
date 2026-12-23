@@ -70,8 +70,28 @@ describe("billRows", () => {
   it("shows the absolute difference when the bill differs", () => {
     const [over] = billRows([bill({ matches: false, diff_cents: 1_250 })], YEAR);
     const [under] = billRows([bill({ matches: false, diff_cents: -1_250 })], YEAR);
-    expect(over.match).toEqual({ state: BILL_MATCH.DIFFERS, symbol: BILL_MATCH_SYMBOL.DIFFERS, text: "Differs by R$ 13" });
-    expect(under.match).toEqual({ state: BILL_MATCH.DIFFERS, symbol: BILL_MATCH_SYMBOL.DIFFERS, text: "Differs by R$ 13" });
+    const differs = { state: BILL_MATCH.DIFFERS, symbol: BILL_MATCH_SYMBOL.DIFFERS, text: "Differs by", amount: { text: "R$ 13", money: true } };
+    expect(over.match).toEqual(differs);
+    expect(under.match).toEqual(differs);
+  });
+
+  it("marks the total as money when there is one, and not when it is missing", () => {
+    const [withTotal] = billRows([bill({ total_cents: 123_400 })], YEAR);
+    const [withoutTotal] = billRows([bill({ total_cents: null, matches: null, diff_cents: null })], YEAR);
+    expect(withTotal.totalMoney).toBe(true);
+    expect(withoutTotal.totalMoney).toBe(false);
+  });
+
+  it("has no money amount for the Open, No total and Matches states", () => {
+    const states = billRows(
+      [
+        bill({ status: BILL_STATUS.OPEN, matches: null, diff_cents: null }),
+        bill({ total_cents: null, matches: null, diff_cents: null }),
+        bill({ matches: true, diff_cents: 0 }),
+      ],
+      YEAR,
+    );
+    expect(states.map((row) => row.match.amount)).toEqual([null, null, null]);
   });
 
   it("keeps the API order", () => {

@@ -24,10 +24,12 @@ export const BILL_MATCH_SYMBOL = {
 
 export const BILL_NOTE = "The match is information only and does not change any number.";
 
+// The amount is the part of the match text that is money; it is rendered after text.
 export type BillMatch = {
   state: BillMatchState;
   symbol: string | null;
   text: string;
+  amount: { text: string; money: boolean } | null;
 };
 
 export type BillRow = {
@@ -35,6 +37,7 @@ export type BillRow = {
   card: string;
   due: string;
   total: string;
+  totalMoney: boolean;
   match: BillMatch;
 };
 
@@ -45,17 +48,18 @@ export function dueDateText(date: string, currentYear: number): string {
 }
 
 function billMatch(bill: Bill): BillMatch {
-  if (bill.status === BILL_STATUS.OPEN) return { state: BILL_MATCH.OPEN, symbol: null, text: BILL_MATCH_TEXT.OPEN };
+  if (bill.status === BILL_STATUS.OPEN) return { state: BILL_MATCH.OPEN, symbol: null, text: BILL_MATCH_TEXT.OPEN, amount: null };
   if (bill.matches === null || bill.diff_cents === null) {
-    return { state: BILL_MATCH.NO_TOTAL, symbol: null, text: BILL_MATCH_TEXT.NO_TOTAL };
+    return { state: BILL_MATCH.NO_TOTAL, symbol: null, text: BILL_MATCH_TEXT.NO_TOTAL, amount: null };
   }
   if (bill.matches) {
-    return { state: BILL_MATCH.MATCHED, symbol: BILL_MATCH_SYMBOL.MATCHED, text: BILL_MATCH_TEXT.MATCHED };
+    return { state: BILL_MATCH.MATCHED, symbol: BILL_MATCH_SYMBOL.MATCHED, text: BILL_MATCH_TEXT.MATCHED, amount: null };
   }
   return {
     state: BILL_MATCH.DIFFERS,
     symbol: BILL_MATCH_SYMBOL.DIFFERS,
-    text: `${BILL_MATCH_TEXT.DIFFERS_PREFIX} ${formatBrl(Math.abs(bill.diff_cents))}`,
+    text: BILL_MATCH_TEXT.DIFFERS_PREFIX,
+    amount: { text: formatBrl(Math.abs(bill.diff_cents)), money: true },
   };
 }
 
@@ -65,6 +69,7 @@ export function billRows(bills: Bill[], currentYear: number): BillRow[] {
     card: bill.card,
     due: dueDateText(bill.due_date, currentYear),
     total: formatBrl(bill.total_cents),
+    totalMoney: bill.total_cents !== null,
     match: billMatch(bill),
   }));
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { asOfText, donut, donutSummary, historyBars, historyLines, liquidityState, message, rows } from "./cashflow-liquidity";
+import { asOfText, donut, donutSummary, historyBars, historyLines, liquidityState, message, rows, type TextPart } from "./cashflow-liquidity";
 import { NO_VALUE } from "./cashflow-format";
 import type { Liquidity } from "./cashflow-types";
 
@@ -38,14 +38,44 @@ describe("liquidityState", () => {
   });
 });
 
+const textOf = (parts: TextPart[]) => parts.map((part) => part.text).join("");
+
 describe("rows", () => {
   it("shows held, available, missing and balance with the target", () => {
     expect(rows(liquidity())).toEqual([
-      { key: "emergency", label: "Emergency Reserve", value: "R$ 10.000", note: "target R$ 10.000" },
-      { key: "available", label: "Available", value: "R$ 1.800", note: null },
-      { key: "missing", label: "Missing", value: "R$ 0", note: null },
-      { key: "now", label: "Liquidity Now", value: "R$ 11.800", note: "As of Dec 22, 2026" },
+      {
+        key: "emergency",
+        label: "Emergency Reserve",
+        value: "R$ 10.000",
+        valueMoney: true,
+        note: "target R$ 10.000",
+        noteMoney: true,
+      },
+      { key: "available", label: "Available", value: "R$ 1.800", valueMoney: true, note: null, noteMoney: false },
+      { key: "missing", label: "Missing", value: "R$ 0", valueMoney: true, note: null, noteMoney: false },
+      { key: "now", label: "Liquidity Now", value: "R$ 11.800", valueMoney: true, note: "As of Dec 22, 2026", noteMoney: false },
     ]);
+  });
+
+  it.each([
+    { key: "emergency", want: true },
+    { key: "available", want: true },
+    { key: "missing", want: true },
+    { key: "now", want: true },
+  ])("marks the $key value as money", ({ key, want }) => {
+    const row = rows(liquidity()).find((r) => r.key === key);
+    expect(row?.valueMoney).toBe(want);
+  });
+
+  it("marks no value or note as money when the balance is null, so the dash stays visible", () => {
+    const result = rows(liquidity({ balance_cents: null, emergency_reserve_cents: null, available_cents: null, missing_cents: null, as_of_date: null }));
+    expect(result.map((row) => row.valueMoney)).toEqual([false, false, false, false]);
+  });
+
+  it("marks the target note as money only when a reserve is set", () => {
+    const result = rows(liquidity({ reserve_setting_cents: null, emergency_reserve_cents: null, available_cents: null, missing_cents: null }));
+    expect(result.map((row) => row.noteMoney)).toEqual([false, false, false, false]);
+    expect(result.map((row) => row.valueMoney)).toEqual([false, false, false, true]);
   });
 
   it("uses the dash for null values", () => {
@@ -56,7 +86,14 @@ describe("rows", () => {
 
   it("marks the reserve rows when no reserve is set", () => {
     const result = rows(liquidity({ reserve_setting_cents: null, emergency_reserve_cents: null, available_cents: null, missing_cents: null }));
-    expect(result[0]).toEqual({ key: "emergency", label: "Emergency Reserve", value: NO_VALUE, note: RESERVE_NOT_CONFIGURED });
+    expect(result[0]).toEqual({
+      key: "emergency",
+      label: "Emergency Reserve",
+      value: NO_VALUE,
+      valueMoney: false,
+      note: RESERVE_NOT_CONFIGURED,
+      noteMoney: false,
+    });
     expect(result[1].value).toBe(NO_VALUE);
     expect(result[2].value).toBe(NO_VALUE);
     expect(result[3].value).toBe("R$ 11.800");
@@ -117,38 +154,61 @@ describe("donut", () => {
 
 describe("message", () => {
   it("is bad with the amount and coverage when below the reserve", () => {
-    expect(message(BELOW)).toEqual({ tone: "bad", text: "Below the reserve by R$ 1.800 · covers 3,1 months" });
+    const result = message(BELOW);
+    expect(result.tone).toBe("bad");
+    expect(textOf(result.parts)).toBe("Below the reserve by R$ 1.800 · covers 3,1 months");
   });
 
-  it("is good when the reserve is complete", () => {
-    expect(message(liquidity())).toEqual({ tone: "good", text: "Reserve complete · covers 4,3 months" });
+  it("marks only the shortfall amount as money when below the reserve", () => {
+    expect(message(BELOW).parts).toEqual([
+      { text: "Below the reserve by ", money: false },
+      { text: "R$ 1.800", money: true },
+      { text: " · covers 3,1 months", money: false },
+    ]);
+  });
+
+  it("is good when the reserve is complete, with no money part", () => {
+    const result = message(liquidity());
+    expect(result).toEqual({
+      tone: "good",
+      parts: [
+        { text: "Reserve complete", money: false },
+        { text: " · covers 4,3 months", money: false },
+      ],
+    });
   });
 
   it("treats a balance exactly equal to the reserve as complete", () => {
     const result = message(liquidity({ balance_cents: 1_000_000, available_cents: 0, missing_cents: 0 }));
     expect(result.tone).toBe("good");
+    expect(result.parts.some((part) => part.money)).toBe(false);
   });
 
   it("omits the coverage part when coverage is null", () => {
-    expect(message({ ...BELOW, coverage_months: null })).toEqual({
-      tone: "bad",
-      text: "Below the reserve by R$ 1.800",
-    });
-    expect(message(liquidity({ coverage_months: null })).text).toBe("Reserve complete");
+    const below = message({ ...BELOW, coverage_months: null });
+    expect(below.tone).toBe("bad");
+    expect(textOf(below.parts)).toBe("Below the reserve by R$ 1.800");
+    expect(textOf(message(liquidity({ coverage_months: null })).parts)).toBe("Reserve complete");
   });
 
   it("is muted without a reserve", () => {
-    expect(message(liquidity({ reserve_setting_cents: null, missing_cents: null }))).toEqual({ tone: "muted", text: RESERVE_NOT_CONFIGURED });
+    expect(message(liquidity({ reserve_setting_cents: null, missing_cents: null }))).toEqual({
+      tone: "muted",
+      parts: [{ text: RESERVE_NOT_CONFIGURED, money: false }],
+    });
   });
 
   it("is muted when not configured", () => {
-    expect(message(liquidity({ configured: false }))).toEqual({ tone: "muted", text: "Liquidity not configured" });
+    expect(message(liquidity({ configured: false }))).toEqual({
+      tone: "muted",
+      parts: [{ text: "Liquidity not configured", money: false }],
+    });
   });
 
   it("is muted when the balance is unknown", () => {
     expect(message(liquidity({ missing_cents: null, balance_cents: null }))).toEqual({
       tone: "muted",
-      text: "Liquidity balance not available",
+      parts: [{ text: "Liquidity balance not available", money: false }],
     });
   });
 });
@@ -205,15 +265,21 @@ describe("historyLines", () => {
       { month: "2026-11", balance_cents: null },
       { month: "2026-12", balance_cents: 1_200_000 },
     ];
-    expect(historyLines(history, 1_000_000)).toEqual([
-      "Oct: R$ 9.000, below the reserve",
-      "Nov: no data",
-      "Dec: R$ 12.000",
+    const lines = historyLines(history, 1_000_000).map(textOf);
+    expect(lines).toEqual(["Oct: R$ 9.000, below the reserve", "Nov: no data", "Dec: R$ 12.000"]);
+  });
+
+  it("marks only the balance as money, so the month names stay readable", () => {
+    expect(historyLines([{ month: "2026-10", balance_cents: 900_000 }], 1_000_000)[0]).toEqual([
+      { text: "Oct: ", money: false },
+      { text: "R$ 9.000", money: true },
+      { text: ", below the reserve", money: false },
     ]);
+    expect(historyLines([{ month: "2026-11", balance_cents: null }], null)[0].some((part) => part.money)).toBe(false);
   });
 
   it("omits the reserve comparison when there is no reserve", () => {
-    expect(historyLines([{ month: "2026-10", balance_cents: 900_000 }], null)).toEqual(["Oct: R$ 9.000"]);
+    expect(historyLines([{ month: "2026-10", balance_cents: 900_000 }], null).map(textOf)).toEqual(["Oct: R$ 9.000"]);
   });
 });
 

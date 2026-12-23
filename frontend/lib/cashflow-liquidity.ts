@@ -46,11 +46,16 @@ const MONTHS_SUFFIX = "months";
 const SEPARATOR = " · ";
 const PERCENT = 100;
 
+// A piece of a sentence; money marks the R$ amounts, which are hidden with the values.
+export type TextPart = { text: string; money: boolean };
+
 export type LiquidityRow = {
   key: RowKey;
   label: string;
   value: string;
+  valueMoney: boolean;
   note: string | null;
+  noteMoney: boolean;
 };
 
 export type DonutSegment = {
@@ -65,7 +70,7 @@ export type Donut = {
 
 export type LiquidityMessage = {
   tone: MessageTone;
-  text: string;
+  parts: TextPart[];
 };
 
 export type HistoryBar = {
@@ -97,25 +102,33 @@ export function rows(liquidity: Liquidity): LiquidityRow[] {
       key: ROW_KEY.EMERGENCY,
       label: "Emergency Reserve",
       value: hasReserve ? formatBrl(liquidity.emergency_reserve_cents) : NO_VALUE,
+      valueMoney: hasReserve && liquidity.emergency_reserve_cents !== null,
       note: hasReserve ? `${TARGET_PREFIX} ${formatBrl(liquidity.reserve_setting_cents)}` : RESERVE_NOT_CONFIGURED_TEXT,
+      noteMoney: hasReserve,
     },
     {
       key: ROW_KEY.AVAILABLE,
       label: "Available",
       value: hasReserve ? formatBrl(liquidity.available_cents) : NO_VALUE,
+      valueMoney: hasReserve && liquidity.available_cents !== null,
       note: null,
+      noteMoney: false,
     },
     {
       key: ROW_KEY.MISSING,
       label: "Missing",
       value: hasReserve ? formatBrl(liquidity.missing_cents) : NO_VALUE,
+      valueMoney: hasReserve && liquidity.missing_cents !== null,
       note: null,
+      noteMoney: false,
     },
     {
       key: ROW_KEY.NOW,
       label: "Liquidity Now",
       value: formatBrl(liquidity.balance_cents),
+      valueMoney: liquidity.balance_cents !== null,
       note: asOfText(liquidity.as_of_date),
+      noteMoney: false,
     },
   ];
 }
@@ -161,19 +174,25 @@ export function donutSummary(liquidity: Liquidity): string | null {
   return `${DONUT_SUMMARY_PREFIX} ${centre} ${DONUT_SUMMARY_SUFFIX}`;
 }
 
+function plain(text: string): TextPart {
+  return { text, money: false };
+}
+
 export function message(liquidity: Liquidity): LiquidityMessage {
   const state = liquidityState(liquidity);
-  if (state === LIQUIDITY_STATE.NOT_CONFIGURED) return { tone: MESSAGE_TONE.MUTED, text: LIQUIDITY_NOT_CONFIGURED_TEXT };
-  if (state === LIQUIDITY_STATE.NO_RESERVE) return { tone: MESSAGE_TONE.MUTED, text: RESERVE_NOT_CONFIGURED_TEXT };
-  if (liquidity.missing_cents === null) return { tone: MESSAGE_TONE.MUTED, text: BALANCE_NOT_AVAILABLE_TEXT };
+  if (state === LIQUIDITY_STATE.NOT_CONFIGURED) return { tone: MESSAGE_TONE.MUTED, parts: [plain(LIQUIDITY_NOT_CONFIGURED_TEXT)] };
+  if (state === LIQUIDITY_STATE.NO_RESERVE) return { tone: MESSAGE_TONE.MUTED, parts: [plain(RESERVE_NOT_CONFIGURED_TEXT)] };
+  if (liquidity.missing_cents === null) return { tone: MESSAGE_TONE.MUTED, parts: [plain(BALANCE_NOT_AVAILABLE_TEXT)] };
 
   const isBelow = liquidity.missing_cents > 0;
-  const head = isBelow ? `${BELOW_RESERVE_PREFIX} ${formatBrl(liquidity.missing_cents)}` : RESERVE_COMPLETE_TEXT;
-  const parts = [head];
+  const head: TextPart[] = isBelow
+    ? [plain(`${BELOW_RESERVE_PREFIX} `), { text: formatBrl(liquidity.missing_cents), money: true }]
+    : [plain(RESERVE_COMPLETE_TEXT)];
+  const parts = [...head];
   if (liquidity.coverage_months !== null) {
-    parts.push(`${COVERS_PREFIX} ${formatDecimal(liquidity.coverage_months)} ${MONTHS_SUFFIX}`);
+    parts.push(plain(`${SEPARATOR}${COVERS_PREFIX} ${formatDecimal(liquidity.coverage_months)} ${MONTHS_SUFFIX}`));
   }
-  return { tone: isBelow ? MESSAGE_TONE.BAD : MESSAGE_TONE.GOOD, text: parts.join(SEPARATOR) };
+  return { tone: isBelow ? MESSAGE_TONE.BAD : MESSAGE_TONE.GOOD, parts };
 }
 
 // Heights share one scale: the larger of the top balance and the reserve, so
@@ -198,12 +217,12 @@ export function historyBars(history: Liquidity["history"], reserve: number | nul
 }
 
 // The plain-text history for screen readers, one line per month.
-export function historyLines(history: Liquidity["history"], reserve: number | null): string[] {
+export function historyLines(history: Liquidity["history"], reserve: number | null): TextPart[][] {
   return history.map((point) => {
     const label = formatMonthShort(point.month);
-    if (point.balance_cents === null) return `${label}: ${NO_DATA_TEXT}`;
+    if (point.balance_cents === null) return [plain(`${label}: ${NO_DATA_TEXT}`)];
     const below = reserve !== null && point.balance_cents < reserve ? BELOW_RESERVE_SUFFIX : "";
-    return `${label}: ${formatBrl(point.balance_cents)}${below}`;
+    return [plain(`${label}: `), { text: formatBrl(point.balance_cents), money: true }, plain(below)];
   });
 }
 

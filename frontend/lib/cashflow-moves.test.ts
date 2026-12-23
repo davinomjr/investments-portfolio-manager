@@ -63,6 +63,14 @@ describe("moveTable", () => {
     expect(table?.rows[0].cells.map((cell) => cell.month)).toEqual(MONTHS);
   });
 
+  it("marks every amount as money, zero and negative included, and the missing-month dash as not money", () => {
+    const table = moveTable(moves([{ line: MOVE_LINE.OUT_OF_LIQUIDITY, cents: [-1_250_000, 0] }, { line: MOVE_LINE.CARD_PAYMENTS, cents: [500_00] }]));
+    expect(table?.rows.map((row) => row.cells.map((cell) => cell.money))).toEqual([
+      [true, true],
+      [true, false],
+    ]);
+  });
+
   it("notes only automatic sweeps, that they stay as cash", () => {
     const withNote = (moveTable(fullMoves())?.rows ?? []).filter((row) => row.note !== null);
     expect(withNote.map((row) => row.key)).toEqual([MOVE_LINE.AUTOMATIC_SWEEPS]);

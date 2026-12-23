@@ -1,3 +1,4 @@
+import { Money } from "@/components/money";
 import { moveTable } from "@/lib/cashflow-moves";
 import { BODY_CELL_CLASS, CARD_SOLID_BG_CLASS, CELL_BORDER_CLASS, HEADER_CELL_CLASS, MUTED_TEXT_CLASS, STICKY_EDGE_CLASS } from "@/lib/cashflow-style";
 import type { Moves } from "@/lib/cashflow-types";
@@ -41,7 +42,7 @@ export function CashflowMoves({ moves }: { moves: Moves }) {
                 </th>
                 {row.cells.map((cell) => (
                   <td key={cell.month} className={BODY_CELL_CLASS}>
-                    {cell.text}
+                    {cell.money ? <Money>{cell.text}</Money> : cell.text}
                   </td>
                 ))}
               </tr>
