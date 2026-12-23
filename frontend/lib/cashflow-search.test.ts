@@ -21,6 +21,7 @@ function transaction(overrides: Partial<CashflowTransaction> = {}): CashflowTran
     effective_date: "",
     status: "POSTED",
     override: null,
+    rule_id: null,
     ...overrides,
   };
 }

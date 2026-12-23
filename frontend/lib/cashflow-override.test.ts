@@ -43,6 +43,7 @@ function row(overrides: Partial<CashflowTransaction> = {}): CashflowTransaction 
     effective_date: "2026-03-14",
     status: "POSTED",
     override: null,
+    rule_id: null,
     ...overrides,
   };
 }

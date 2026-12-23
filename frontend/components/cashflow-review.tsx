@@ -256,6 +256,11 @@ function ReviewRowCells({ view, onSelect }: { view: ReviewRowView; onSelect?: ()
         ) : (
           view.description
         )}
+        {view.tags.map((tag) => (
+          <span key={tag} className="ml-2 inline-block rounded-full border border-white/20 px-2 py-0.5 text-xs text-white/75">
+            {tag}
+          </span>
+        ))}
       </td>
       <td className={BODY_CELL_CLASS}>
         <Money>{view.amountText}</Money>

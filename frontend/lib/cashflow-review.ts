@@ -1,3 +1,4 @@
+import { DRILLDOWN_LABEL, rowTags } from "./cashflow-drilldown";
 import { formatBrl } from "./cashflow-format";
 import { REVIEW_REASON, type CashflowReviewItem, type Review, type ReviewReason } from "./cashflow-types";
 
@@ -105,7 +106,13 @@ export type ReviewRowView = {
   description: string;
   amountText: string;
   reasonLabel: string;
+  tags: string[];
 };
+
+// The overridden and rule tags, as in the drill-down. A refund tag is not shown here.
+export function reviewTags(item: CashflowReviewItem): string[] {
+  return rowTags(item).filter((tag) => tag !== DRILLDOWN_LABEL.REFUND);
+}
 
 // The API cash effect is signed for the owner (money out is negative), so the amount is
 // shown as the bank would show it, with no negation.
@@ -117,5 +124,6 @@ export function reviewRowView(item: CashflowReviewItem): ReviewRowView {
     description: item.description,
     amountText: formatBrl(item.cents),
     reasonLabel: REVIEW_REASON_LABEL[item.reason],
+    tags: reviewTags(item),
   };
 }
