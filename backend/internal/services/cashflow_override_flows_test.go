@@ -324,7 +324,7 @@ func TestFlowOverridesSurviveSyncSequence(t *testing.T) {
 	}
 	flowTwoPatch(flowTwoA, fmt.Sprintf(`{"category":%q}`, spend))
 	flowTwoPatch(flowTwoB, `{"month_offset":1}`)
-	flowTwoPatch(flowTwoC, fmt.Sprintf(`{"kind":%q,"move_type":%q}`, kindMove, config.MoveInvestment))
+	flowTwoPatch(flowTwoC, fmt.Sprintf(`{"kind":%q,"move_type":%q}`, kindMove, string(config.MoveInvestment)))
 	flowTwoPatch(flowTwoD, fmt.Sprintf(`{"kind":%q,"category":%q}`, kindSpending, spend))
 	flowTwoPatch(flowTwoE, `{"reviewed":true}`)
 	flowTwoPatch(flowTwoF, fmt.Sprintf(`{"kind":%q,"category":%q,"month_offset":-1,"reviewed":true}`, kindSpending, spend))

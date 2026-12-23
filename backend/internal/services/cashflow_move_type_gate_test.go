@@ -27,12 +27,12 @@ func moveGateCtx(row moveGateRow) cashflowOverrideContext {
 	return ctx
 }
 
-func moveGateTyped(move config.RuleMoveType) cashflowPatch[string] {
-	return cashflowPatch[string]{Set: true, Value: string(move)}
+func moveGateTyped(move config.RuleMoveType) cashflowPatch[config.RuleMoveType] {
+	return cashflowPatch[config.RuleMoveType]{Set: true, Value: move}
 }
 
-func moveGateNullType() cashflowPatch[string] {
-	return cashflowPatch[string]{Set: true, Null: true}
+func moveGateNullType() cashflowPatch[config.RuleMoveType] {
+	return cashflowPatch[config.RuleMoveType]{Set: true, Null: true}
 }
 
 // The valid types per row shape, and that a card purchase is the only row that takes an untyped move.
@@ -54,7 +54,7 @@ func TestCashflowMoveTypesPerRow(t *testing.T) {
 				t.Fatalf("types %v, want %v", got, tc.want)
 			}
 			for i := range got {
-				if got[i] != tc.want[i] {
+				if string(got[i]) != tc.want[i] {
 					t.Fatalf("types %v, want %v", got, tc.want)
 				}
 			}
@@ -73,7 +73,7 @@ func TestCashflowMoveTypeAcceptedPerRow(t *testing.T) {
 		ctx := moveGateCtx(row)
 		valid := map[string]bool{}
 		for _, v := range ctx.MoveTypes {
-			valid[v] = true
+			valid[string(v)] = true
 		}
 		for _, move := range all {
 			t.Run(row.name+"/"+string(move), func(t *testing.T) {
@@ -82,7 +82,7 @@ func TestCashflowMoveTypeAcceptedPerRow(t *testing.T) {
 				if valid[string(move)] && err != nil {
 					t.Fatalf("typed %s rejected on %s: %v", move, row.name, err)
 				}
-				if !valid[string(move)] && err != errOverrideMoveType {
+				if !valid[string(move)] && err != errOverrideBody {
 					t.Fatalf("typed %s on %s: err %v, want invalid override", move, row.name, err)
 				}
 			})
@@ -104,9 +104,9 @@ func TestCashflowMoveKindNeedsType(t *testing.T) {
 		{"card purchase untyped move allowed", moveGateCardPurchase, cashflowOverrideState{}, cashflowOverridePatch{Kind: ovrSet(kindMove)}, false},
 		{"card purchase typed move refused", moveGateCardPurchase, cashflowOverrideState{}, cashflowOverridePatch{Kind: ovrSet(kindMove), MoveType: moveGateTyped(config.MoveInvestment)}, true},
 		{"bank typed move allowed", moveGateBankCredit, cashflowOverrideState{}, cashflowOverridePatch{Kind: ovrSet(kindMove), MoveType: moveGateTyped(config.MoveOwnTransfer)}, false},
-		{"kind move again keeps a valid stored type", moveGateBankDebit, cashflowOverrideState{Kind: ovrPtr(kindMove), MoveType: string(config.MoveInvestment)}, cashflowOverridePatch{Kind: ovrSet(kindMove)}, false},
+		{"kind move again keeps a valid stored type", moveGateBankDebit, cashflowOverrideState{Kind: ovrPtr(kindMove), MoveType: config.MoveInvestment}, cashflowOverridePatch{Kind: ovrSet(kindMove)}, false},
 		{"kind move again on a legacy untyped move refused", moveGateBankDebit, cashflowOverrideState{Kind: ovrPtr(kindMove)}, cashflowOverridePatch{Kind: ovrSet(kindMove)}, true},
-		{"clearing the type of a bank move refused", moveGateBankDebit, cashflowOverrideState{Kind: ovrPtr(kindMove), MoveType: string(config.MoveInvestment)}, cashflowOverridePatch{MoveType: moveGateNullType()}, true},
+		{"clearing the type of a bank move refused", moveGateBankDebit, cashflowOverrideState{Kind: ovrPtr(kindMove), MoveType: config.MoveInvestment}, cashflowOverridePatch{MoveType: moveGateNullType()}, true},
 		{"clearing the type of a card purchase move allowed", moveGateCardPurchase, cashflowOverrideState{Kind: ovrPtr(kindMove)}, cashflowOverridePatch{MoveType: moveGateNullType()}, false},
 		{"move_type with spending kind refused", moveGateBankDebit, cashflowOverrideState{}, cashflowOverridePatch{Kind: ovrSet(kindSpending), MoveType: moveGateTyped(config.MoveInvestment)}, true},
 		{"move_type alone on a spending row refused", moveGateBankDebit, cashflowOverrideState{Kind: ovrPtr(kindSpending)}, cashflowOverridePatch{MoveType: moveGateTyped(config.MoveInvestment)}, true},
@@ -118,7 +118,7 @@ func TestCashflowMoveKindNeedsType(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			_, _, err := cashflowResolveOverride(tc.cur, tc.patch, moveGateCtx(tc.row))
-			if tc.wantErr && err != errOverrideMoveType {
+			if tc.wantErr && err != errOverrideBody {
 				t.Fatalf("err %v, want invalid override", err)
 			}
 			if !tc.wantErr && err != nil {
@@ -180,5 +180,34 @@ func TestCashflowMoveTypeWriteAndResponse(t *testing.T) {
 	}
 	if want := []string{"card_payment", "own_transfer", "investment"}; len(item.MoveTypes) != len(want) || item.CardPurchase {
 		t.Fatalf("move types %v card purchase %v, want %v and false", item.MoveTypes, item.CardPurchase, want)
+	}
+}
+
+// A typed patch marks the row reviewed like other writes; an explicit reviewed:false still wins, and
+// clearing a type is not a write that marks.
+func TestCashflowMoveTypeWriteMarksReviewed(t *testing.T) {
+	move := cashflowOverrideState{Kind: ovrPtr(kindMove)}
+	tests := []struct {
+		name         string
+		row          moveGateRow
+		cur          cashflowOverrideState
+		patch        cashflowOverridePatch
+		wantReviewed bool
+	}{
+		{"typed patch alone marks reviewed", moveGateBankDebit, move, cashflowOverridePatch{MoveType: moveGateTyped(config.MoveInvestment)}, true},
+		{"typed patch with reviewed false stays unreviewed", moveGateBankDebit, move, cashflowOverridePatch{MoveType: moveGateTyped(config.MoveInvestment), Reviewed: cashflowPatch[bool]{Set: true, Value: false}}, false},
+		{"clearing a card purchase type does not mark", moveGateCardPurchase, move, cashflowOverridePatch{MoveType: moveGateNullType()}, false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, _, err := cashflowResolveOverride(tc.cur, tc.patch, moveGateCtx(tc.row))
+			if err != nil {
+				t.Fatalf("err %v, want nil", err)
+			}
+			marked := got.Reviewed != nil && *got.Reviewed
+			if marked != tc.wantReviewed {
+				t.Fatalf("reviewed = %v, want %v", marked, tc.wantReviewed)
+			}
+		})
 	}
 }

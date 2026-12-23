@@ -117,7 +117,7 @@ func cashflowTransactionView(r cashflowClassified, acc cashflowAccount) models.C
 		EffectiveMonth: res.EffectiveMonth,
 		EffectiveDate:  res.EffectiveDate,
 		Status:         in.Row.Status,
-		MoveTypes:      cashflowMoveTypesFor(in.AccountType, in.Row.Type),
+		MoveTypes:      cashflowMoveTypeNames(in.AccountType, in.Row.Type),
 		CardPurchase:   cashflowCardPurchase(in.AccountType, in.Row.Type),
 	}
 	if res.RuleID != "" {

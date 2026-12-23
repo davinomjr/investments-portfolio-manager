@@ -42,11 +42,11 @@ func formCategoryPatch(category string) cashflowPatch[string] {
 }
 
 // formTypePatch sends the type a Move choice needs; the bank row takes investment.
-func formTypePatch(kind string) cashflowPatch[string] {
+func formTypePatch(kind string) cashflowPatch[config.RuleMoveType] {
 	if kind != kindMove {
-		return cashflowPatch[string]{}
+		return cashflowPatch[config.RuleMoveType]{}
 	}
-	return cashflowPatch[string]{Set: true, Value: string(config.MoveInvestment)}
+	return cashflowPatch[config.RuleMoveType]{Set: true, Value: config.MoveInvestment}
 }
 
 func formStoredKind(k string) *string {

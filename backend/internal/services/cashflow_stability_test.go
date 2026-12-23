@@ -280,7 +280,7 @@ func TestStabilityAcrossSyncSequence(t *testing.T) {
 	}
 	patch(stabB, `{"month_offset":1}`)
 	patch(stabD, fmt.Sprintf(`{"kind":%q,"category":%q}`, kindSpending, spend))
-	patch(stabE, fmt.Sprintf(`{"kind":%q,"move_type":%q,"reviewed":true}`, kindMove, config.MoveOwnTransfer))
+	patch(stabE, fmt.Sprintf(`{"kind":%q,"move_type":%q,"reviewed":true}`, kindMove, string(config.MoveOwnTransfer)))
 
 	baseline := surviveOverrideSnapshot(t, svc)
 	if n := strings.Count(baseline, "\n") + 1; n != stabOverrideRows {

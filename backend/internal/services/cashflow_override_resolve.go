@@ -1,5 +1,7 @@
 package services
 
+import "investments-portfolio-manager/backend/internal/config"
+
 // cashflowOverrideState is the stored override of one row. Nil pointers and an
 // empty category mean unset.
 type cashflowOverrideState struct {
@@ -8,7 +10,7 @@ type cashflowOverrideState struct {
 	Kind        *string
 	Reviewed    *bool
 	// Kept only while Kind is move; empty is an untyped move.
-	MoveType string
+	MoveType config.RuleMoveType
 }
 
 const errOverrideReviewedNeedsKind cashflowOverrideError = "reviewed needs a kind"
@@ -26,7 +28,7 @@ func cashflowResolveOverride(cur cashflowOverrideState, p cashflowOverridePatch,
 			resultKind = &k
 		}
 	}
-	resultType := ""
+	var resultType config.RuleMoveType
 	if cur.Kind != nil && *cur.Kind == kindMove && resultKind != nil && *resultKind == kindMove {
 		resultType = cur.MoveType
 	}
@@ -122,7 +124,8 @@ func cashflowStoredCategoryUnfit(fields cashflowOverrideFields, ctx cashflowOver
 func writeSetsField(p cashflowOverridePatch) bool {
 	return (p.Category.Set && !p.Category.Null && p.Category.Value != "") ||
 		(p.MonthOffset.Set && !p.MonthOffset.Null && p.MonthOffset.Value != 0) ||
-		(p.Kind.Set && !p.Kind.Null)
+		(p.Kind.Set && !p.Kind.Null) ||
+		(p.MoveType.Set && !p.MoveType.Null)
 }
 
 func reviewedMark() *bool {

@@ -105,6 +105,8 @@ func TestCashflowLoaderReadsMoveTypeOnlyForMove(t *testing.T) {
 }
 
 // A stored type under a stored kind other than move is stale and never carried into a move.
+// A stored type under a stored kind other than move is stale. A move written over it without a type
+// is refused, so the stale type is never carried into a move, and the row stays as it was stored.
 func TestCashflowOverrideMoveTypeStaleKindNotCarried(t *testing.T) {
 	svc, _ := cashflowWriteSetup(t)
 	ctx := context.Background()
@@ -114,25 +116,25 @@ func TestCashflowOverrideMoveTypeStaleKindNotCarried(t *testing.T) {
 	if _, err := svc.DB.ExecContext(ctx, `INSERT INTO transaction_overrides(transaction_id, category, updated_at, kind, move_type) VALUES(?, '', ?, 'spending', 'investment')`, cashflowWriteSpendID, cashflowWriteStamp); err != nil {
 		t.Fatalf("seed stale row: %v", err)
 	}
-	if _, err := svc.PatchCashflowOverride(ctx, cashflowWriteSpendID, cashflowWriteParse(t, `{"kind":"move","move_type":"own_transfer"}`)); err != nil {
-		t.Fatalf("patch: %v", err)
+	if _, err := svc.PatchCashflowOverride(ctx, cashflowWriteSpendID, cashflowWriteParse(t, `{"kind":"move"}`)); err == nil {
+		t.Fatalf("untyped move over a stale type accepted")
 	}
 	kind, moveType := cashflowMoveTypeStored(t, svc)
-	if kind != kindMove || !moveType.Valid || moveType.String != string(config.MoveOwnTransfer) {
-		t.Fatalf("kind %q move_type %v, want move and own_transfer", kind, moveType)
+	if kind != kindSpending || !moveType.Valid || moveType.String != string(config.MoveInvestment) {
+		t.Fatalf("kind %q move_type %v after refused write, want spending and investment unchanged", kind, moveType)
 	}
 }
 
 func TestCashflowResolveOverrideMoveType(t *testing.T) {
 	ctx := ovrTestContext(kindSpending, testCatFood)
 	ctx.MoveTypes = cashflowMoveTypesFor(accountTypeBank, txTypeDebit)
-	typedMove := cashflowOverrideState{Kind: ovrPtr(kindMove), MoveType: string(config.MoveInvestment)}
+	typedMove := cashflowOverrideState{Kind: ovrPtr(kindMove), MoveType: config.MoveInvestment}
 	tests := []struct {
 		name         string
 		cur          cashflowOverrideState
 		patch        cashflowOverridePatch
 		wantKind     string // "" means no kind
-		wantMoveType string
+		wantMoveType config.RuleMoveType
 		wantMonth    *int
 	}{
 		{
@@ -148,17 +150,17 @@ func TestCashflowResolveOverrideMoveType(t *testing.T) {
 		},
 		{
 			name:         "stale spending with a type becomes move with the patched type",
-			cur:          cashflowOverrideState{Kind: ovrPtr(kindSpending), MoveType: string(config.MoveInvestment)},
-			patch:        cashflowOverridePatch{Kind: ovrSet(kindMove), MoveType: ovrSet(string(config.MoveOwnTransfer))},
+			cur:          cashflowOverrideState{Kind: ovrPtr(kindSpending), MoveType: config.MoveInvestment},
+			patch:        cashflowOverridePatch{Kind: ovrSet(kindMove), MoveType: ovrSet(config.MoveOwnTransfer)},
 			wantKind:     kindMove,
-			wantMoveType: string(config.MoveOwnTransfer),
+			wantMoveType: config.MoveOwnTransfer,
 		},
 		{
 			name:         "move with a month change keeps the type",
 			cur:          typedMove,
 			patch:        cashflowOverridePatch{MonthOffset: ovrSet(1)},
 			wantKind:     kindMove,
-			wantMoveType: string(config.MoveInvestment),
+			wantMoveType: config.MoveInvestment,
 			wantMonth:    ovrPtr(1),
 		},
 	}

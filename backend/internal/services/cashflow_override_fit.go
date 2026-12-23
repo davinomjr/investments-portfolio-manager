@@ -1,5 +1,7 @@
 package services
 
+import "investments-portfolio-manager/backend/internal/config"
+
 // cashflowPatch is one optional field of a request: Set means the field was
 // present, Null means it was present as null (clear it).
 type cashflowPatch[T any] struct {
@@ -13,7 +15,7 @@ type cashflowOverridePatch struct {
 	MonthOffset cashflowPatch[int]
 	Kind        cashflowPatch[string]
 	Reviewed    cashflowPatch[bool]
-	MoveType    cashflowPatch[string]
+	MoveType    cashflowPatch[config.RuleMoveType]
 }
 
 // cashflowOverrideContext describes the row the override applies to.
@@ -32,7 +34,7 @@ type cashflowOverrideContext struct {
 	SpendingCategories map[string]bool
 	IncomeCategories   map[string]bool
 	// MoveTypes are the move types the row takes; CardPurchase allows an untyped move.
-	MoveTypes    []string
+	MoveTypes    []config.RuleMoveType
 	CardPurchase bool
 }
 
