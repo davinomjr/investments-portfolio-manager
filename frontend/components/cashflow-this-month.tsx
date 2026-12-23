@@ -1,16 +1,33 @@
+"use client";
+
+import { useState } from "react";
+import { CashflowDrilldown } from "@/components/cashflow-drilldown";
 import { Money } from "@/components/money";
 import { sectionTitleId } from "@/components/cashflow-section";
+import type { DrilldownTarget } from "@/lib/cashflow-drilldown";
 import { MUTED_TEXT_CLASS } from "@/lib/cashflow-style";
 import { categoryRowsOf, cardsOf, monthsUsedNote, thisMonthHeading, usualHeader } from "@/lib/cashflow-this-month";
-import type { ThisMonth } from "@/lib/cashflow-types";
+import type { CategoriesReport, ThisMonth } from "@/lib/cashflow-types";
 
 const NO_SPENDING_TEXT = "No spending yet this month.";
 const SECTION_NUMBER = 1;
 
-export function CashflowThisMonth({ thisMonth }: { thisMonth: ThisMonth }) {
+export function CashflowThisMonth({ thisMonth, categoriesReport }: { thisMonth: ThisMonth; categoriesReport: CategoriesReport }) {
+  const [target, setTarget] = useState<DrilldownTarget | null>(null);
   const cards = cardsOf(thisMonth);
   const categories = categoryRowsOf(thisMonth);
   const note = monthsUsedNote(thisMonth.months_used, thisMonth.day);
+
+  function openCategory(index: number) {
+    const row = thisMonth.categories[index];
+    const average = categoriesReport.categories.find((item) => item.category === row.category);
+    setTarget({
+      category: row.category,
+      month: thisMonth.month,
+      monthTotalCents: row.current_cents,
+      averageCents: average?.average_cents ?? null,
+    });
+  }
 
   return (
     <div className="flex min-w-0 flex-col gap-5">
@@ -48,9 +65,17 @@ export function CashflowThisMonth({ thisMonth }: { thisMonth: ThisMonth }) {
               </tr>
             </thead>
             <tbody>
-              {categories.map((row) => (
+              {categories.map((row, index) => (
                 <tr key={row.category} className="border-t border-white/10">
-                  <td className="break-words px-2 py-2 md:px-4 md:py-3">{row.category}</td>
+                  <td className="break-words px-2 py-2 md:px-4 md:py-3">
+                    <button
+                      type="button"
+                      onClick={() => openCategory(index)}
+                      className="break-words text-left underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
+                    >
+                      {row.category}
+                    </button>
+                  </td>
                   <td className="whitespace-nowrap px-2 py-2 text-right text-sm tabular-nums md:px-4 md:py-3">
                     {row.currentMoney ? <Money>{row.current}</Money> : row.current}
                   </td>
@@ -66,6 +91,10 @@ export function CashflowThisMonth({ thisMonth }: { thisMonth: ThisMonth }) {
           </table>
         </div>
       )}
+
+      {target !== null ? (
+        <CashflowDrilldown key={`${target.month}|${target.category}`} target={target} onClose={() => setTarget(null)} />
+      ) : null}
     </div>
   );
 }

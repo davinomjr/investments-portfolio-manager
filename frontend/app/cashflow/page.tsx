@@ -48,7 +48,7 @@ export default async function CashflowPage() {
       <CashflowBanner status={summary.status} />
       <CashflowWarnings warnings={summary.warnings} investedUnreliable={summary.invested_unreliable} />
       <CashflowSection number={1} title="This Month So Far">
-        <CashflowThisMonth thisMonth={summary.this_month} />
+        <CashflowThisMonth thisMonth={summary.this_month} categoriesReport={summary.categories} />
       </CashflowSection>
       <CashflowSection number={2} title="Month Review">
         <CashflowMonthReview
