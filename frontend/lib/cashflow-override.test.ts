@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { CashflowTransaction, NaturalKind, OverrideCategories } from "./cashflow-types";
+import type { CashflowTransaction, CashflowTransactionOverride, NaturalKind, OverrideCategories } from "./cashflow-types";
 import { OVERRIDE_KIND } from "./cashflow-types";
 import {
   NATURAL_KIND,
@@ -22,6 +22,8 @@ const CATEGORIES: OverrideCategories = {
   spending: ["fake-spend-a", "fake-spend-b"],
   income: ["fake-income-a"],
 };
+
+const reviewActionOf = (r: CashflowTransaction) => reviewActionFor(r, CATEGORIES);
 
 function row(overrides: Partial<CashflowTransaction> = {}): CashflowTransaction {
   return {
@@ -104,11 +106,46 @@ describe("monthOffsetOptions", () => {
 
 describe("reviewActionFor", () => {
   it("offers Mark Reviewed on an unreviewed row and Mark Unreviewed on a reviewed one", () => {
-    expect(reviewActionFor(row())).toBe(REVIEW_ACTION.MARK_REVIEWED);
-    expect(reviewActionFor(row({ override: { category: "", month_offset: null, kind: null, reviewed: false } }))).toBe(
+    expect(reviewActionOf(row())).toBe(REVIEW_ACTION.MARK_REVIEWED);
+    expect(reviewActionOf(row({ override: { category: "", month_offset: null, kind: null, reviewed: false } }))).toBe(
       REVIEW_ACTION.MARK_REVIEWED,
     );
-    expect(reviewActionFor(row({ override: { category: "", month_offset: null, kind: null, reviewed: true } }))).toBe(
+    expect(reviewActionOf(row({ override: { category: "", month_offset: null, kind: null, reviewed: true } }))).toBe(
+      REVIEW_ACTION.MARK_UNREVIEWED,
+    );
+  });
+});
+
+describe("reviewActionFor on a reviewed row whose stored category is unfit", () => {
+  const reviewed = (override: Partial<CashflowTransactionOverride>, extra: Partial<CashflowTransaction> = {}) =>
+    row({ override: { category: "", month_offset: null, kind: null, reviewed: true, ...override }, ...extra });
+
+  it("offers Mark Reviewed for a known category the natural kind does not take", () => {
+    expect(reviewActionOf(reviewed({ category: "fake-income-a" }))).toBe(REVIEW_ACTION.MARK_REVIEWED);
+  });
+
+  it("offers Mark Reviewed for a known category the owner's kind does not take", () => {
+    expect(reviewActionOf(reviewed({ category: "fake-spend-a", kind: OVERRIDE_KIND.INCOME }))).toBe(
+      REVIEW_ACTION.MARK_REVIEWED,
+    );
+  });
+
+  it("offers Mark Reviewed for a move kind, which takes no category", () => {
+    expect(reviewActionOf(reviewed({ category: "fake-spend-a", kind: OVERRIDE_KIND.MOVE }))).toBe(
+      REVIEW_ACTION.MARK_REVIEWED,
+    );
+  });
+
+  it("keeps Mark Unreviewed for a category that fits the effective kind", () => {
+    expect(reviewActionOf(reviewed({ category: "fake-spend-a" }))).toBe(REVIEW_ACTION.MARK_UNREVIEWED);
+  });
+
+  it("keeps Mark Unreviewed for a category removed from the seed", () => {
+    expect(reviewActionOf(reviewed({ category: "fake-removed" }))).toBe(REVIEW_ACTION.MARK_UNREVIEWED);
+  });
+
+  it("keeps Mark Unreviewed for a reviewed row a rule turned into exchange, with no effective kind", () => {
+    expect(reviewActionOf(reviewed({ category: "fake-income-a" }, { natural_kind: "" }))).toBe(
       REVIEW_ACTION.MARK_UNREVIEWED,
     );
   });
@@ -120,7 +157,7 @@ describe("reviewActionFor on a reviewed row with a stored category", () => {
       category: "fake-spend-a",
       override: { category: "fake-income-a", month_offset: null, kind: null, reviewed: true },
     });
-    expect(reviewActionFor(stale)).toBe(REVIEW_ACTION.MARK_REVIEWED);
+    expect(reviewActionOf(stale)).toBe(REVIEW_ACTION.MARK_REVIEWED);
   });
 
   it("offers Mark Unreviewed when the stored category is the one the row shows", () => {
@@ -128,7 +165,7 @@ describe("reviewActionFor on a reviewed row with a stored category", () => {
       category: "fake-spend-a",
       override: { category: "fake-spend-a", month_offset: null, kind: null, reviewed: true },
     });
-    expect(reviewActionFor(shown)).toBe(REVIEW_ACTION.MARK_UNREVIEWED);
+    expect(reviewActionOf(shown)).toBe(REVIEW_ACTION.MARK_UNREVIEWED);
   });
 
   it("sends only reviewed:true for the Mark Reviewed action on a row with a stale category", () => {
@@ -136,7 +173,7 @@ describe("reviewActionFor on a reviewed row with a stored category", () => {
       category: "fake-spend-a",
       override: { category: "fake-income-a", month_offset: null, kind: null, reviewed: true },
     });
-    const action = reviewActionFor(stale);
+    const action = reviewActionOf(stale);
     expect(buildOverridePatch(stale, formFromRow(stale), action, CATEGORIES)).toEqual({ reviewed: true });
   });
 });

@@ -33,8 +33,9 @@ const (
 	rqFutureDate   = "2027-06-01"
 	rqFuturePlain  = "2027-06-02"
 
-	rqOverrideCountSQL = `SELECT COUNT(*) FROM transaction_overrides WHERE transaction_id = ?`
-	rqOverrideKindSQL  = `INSERT INTO transaction_overrides(transaction_id, category, updated_at, kind) VALUES(?, ?, '2026-12-01T00:00:00Z', ?)`
+	rqOverrideCountSQL    = `SELECT COUNT(*) FROM transaction_overrides WHERE transaction_id = ?`
+	rqOverrideCategorySQL = `SELECT category FROM transaction_overrides WHERE transaction_id = ?`
+	rqOverrideKindSQL     = `INSERT INTO transaction_overrides(transaction_id, category, updated_at, kind) VALUES(?, ?, '2026-12-01T00:00:00Z', ?)`
 )
 
 func rqRules() []config.CashflowRule {
@@ -384,10 +385,57 @@ func TestCashflowReviewSeedRemovalReturnsReviewedFlaggedRowToQueue(t *testing.T)
 	}
 }
 
-// A flagged row no rule touches stays queued whether or not it is reviewed with a seed category.
-func TestCashflowFlaggedUntouchedStaysQueued(t *testing.T) {
-	svc := rqSeed(t, true, nil)
+// Marking a row reviewed drops an unfit stored category; if the row's kind is then spending or
+// income with no category, the patch is rejected and nothing is written.
+func TestCashflowReviewedDropLeavingKindWithoutCategoryIsRejected(t *testing.T) {
+	svc := rqSeed(t, false, nil)
+	if _, err := svc.DB.Exec(rqOverrideKindSQL, rqRowFlag, casesCatSalary, kindSpending); err != nil {
+		t.Fatalf("seed kind override: %v", err)
+	}
+	if err := rqPatchBody(t, svc, rqRowFlag, `{"reviewed":true}`); err != errOverrideNeedsCategory {
+		t.Fatalf("PATCH reviewed:true error = %v, want %v", err, errOverrideNeedsCategory)
+	}
+	var category string
+	if err := svc.DB.QueryRow(rqOverrideCategorySQL, rqRowFlag).Scan(&category); err != nil {
+		t.Fatalf("read stored category: %v", err)
+	}
+	if category != casesCatSalary {
+		t.Errorf("stored category = %q after rejected PATCH, want %q", category, casesCatSalary)
+	}
+}
+
+// A reviewed:true patch keeps a stored category that fits the row's kind.
+func TestCashflowReviewedPatchKeepsFittingCategory(t *testing.T) {
+	svc := rqSeed(t, false, nil)
+	if _, err := svc.DB.Exec(cashflowReviewOverride, rqRowFlag, rqCatGroc, nil); err != nil {
+		t.Fatalf("seed override: %v", err)
+	}
+	if err := rqPatchBody(t, svc, rqRowFlag, `{"reviewed":true}`); err != nil {
+		t.Fatalf("PATCH reviewed:true: %v", err)
+	}
+	var category string
+	if err := svc.DB.QueryRow(rqOverrideCategorySQL, rqRowFlag).Scan(&category); err != nil {
+		t.Fatalf("read stored category: %v", err)
+	}
+	if category != rqCatGroc {
+		t.Errorf("stored category = %q, want %q", category, rqCatGroc)
+	}
+}
+
+// A month-only patch leaves an unfit stored category in place, and the row stays queued.
+func TestCashflowMonthPatchKeepsUnfitCategory(t *testing.T) {
+	svc := rqSeed(t, false, map[string]string{rqRowFlag: casesCatSalary})
+	if err := rqPatchBody(t, svc, rqRowFlag, `{"month_offset":1}`); err != nil {
+		t.Fatalf("PATCH month_offset: %v", err)
+	}
+	var category string
+	if err := svc.DB.QueryRow(rqOverrideCategorySQL, rqRowFlag).Scan(&category); err != nil {
+		t.Fatalf("read stored category: %v", err)
+	}
+	if category != casesCatSalary {
+		t.Errorf("stored category = %q after month-only PATCH, want %q", category, casesCatSalary)
+	}
 	if _, in := rqQueueIDs(t, svc)[rqRowFlag]; !in {
-		t.Fatalf("flagged, not-reviewed row no rule touches is not queued")
+		t.Errorf("row with an unfit category is not queued after a month-only PATCH")
 	}
 }

@@ -29,8 +29,8 @@ func cashflowReviewReason(c cashflowClassified) string {
 }
 
 // cashflowCategoryUnfit reports a seed category that the classifier's result kind does not
-// take. The classifier drops such a category on rule-decided rows, so the row needs the owner
-// to choose again. An orphan category (in no seed kind) is left to the reviewed-membership rule.
+// take. The classifier ignores such a category when no kind override is set, so the row needs
+// the owner to choose again. An orphan category (in no seed kind) is handled by the reviewed rule.
 func cashflowCategoryUnfit(c cashflowClassified) bool {
 	o := c.Input.Override
 	if o == nil || o.Category == "" {

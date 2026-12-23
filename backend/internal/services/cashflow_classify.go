@@ -110,7 +110,7 @@ type cashflowInput struct {
 	Today       string // BRT YYYY-MM-DD
 	// Seed categories of kind income. An override category in this set replaces a source income category.
 	IncomeCategories map[string]bool
-	// Seed categories of kind spending. A rule-decided row keeps an override only when it is in this set or IncomeCategories.
+	// Seed categories of kind spending. Without a kind override, a spending row keeps its stored category only when it is in this set.
 	SpendingCategories map[string]bool
 	// Resolved description rules, first match wins. Empty means no rules.
 	Rules []db.ResolvedCashflowRule

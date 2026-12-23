@@ -27,6 +27,11 @@ func cashflowResolveOverride(cur cashflowOverrideState, p cashflowOverridePatch,
 	// row can leave the queue. The kind and the month offset stay.
 	if p.Reviewed.Set && !p.Reviewed.Null && p.Reviewed.Value && cashflowStoredCategoryUnfit(fields, ctx) {
 		fields.Category = ""
+		if fields.Kind != nil {
+			if err := cashflowKindNeedsCategory(*fields.Kind, ctx); err != nil {
+				return cashflowOverrideState{}, false, err
+			}
+		}
 	}
 
 	notCounted := ctx.NaturalKind == ""

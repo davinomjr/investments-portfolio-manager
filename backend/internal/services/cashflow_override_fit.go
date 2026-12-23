@@ -122,20 +122,28 @@ func cashflowApplyOverrideFields(cur cashflowOverrideFields, p cashflowOverrideP
 		}
 	}
 
-	// An explicit spending or income kind with no category takes the rule-aware mapped category:
-	// it must fit the kind and be the category the classifier shows under that kind.
 	if out.Kind != nil && out.Category == "" {
-		switch *out.Kind {
-		case kindSpending:
-			if ctx.MappedCategory == "" || !ctx.SpendingCategories[ctx.MappedCategory] || ctx.KindCategory != ctx.MappedCategory {
-				return cashflowOverrideFields{}, errOverrideNeedsCategory
-			}
-		case kindIncome:
-			if ctx.MappedCategory == "" || !ctx.IncomeCategories[ctx.MappedCategory] || ctx.KindCategory != ctx.MappedCategory {
-				return cashflowOverrideFields{}, errOverrideNeedsCategory
-			}
+		if err := cashflowKindNeedsCategory(*out.Kind, ctx); err != nil {
+			return cashflowOverrideFields{}, err
 		}
 	}
 
 	return out, nil
+}
+
+// cashflowKindNeedsCategory checks an explicit spending or income kind with no category. That kind
+// takes the rule-aware mapped category: it must fit the kind and be the category the classifier
+// shows under that kind. Other kinds need no category.
+func cashflowKindNeedsCategory(kind string, ctx cashflowOverrideContext) error {
+	switch kind {
+	case kindSpending:
+		if ctx.MappedCategory == "" || !ctx.SpendingCategories[ctx.MappedCategory] || ctx.KindCategory != ctx.MappedCategory {
+			return errOverrideNeedsCategory
+		}
+	case kindIncome:
+		if ctx.MappedCategory == "" || !ctx.IncomeCategories[ctx.MappedCategory] || ctx.KindCategory != ctx.MappedCategory {
+			return errOverrideNeedsCategory
+		}
+	}
+	return nil
 }
