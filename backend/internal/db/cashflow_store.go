@@ -26,15 +26,23 @@ type CashflowRule struct {
 	CreatedAt   string
 }
 
-const listCashflowRulesSQL = `SELECT id, position, "match", account_type, direction, class, category, move_type, revision, created_at
-	FROM cashflow_rules ORDER BY position DESC, id`
+const (
+	cashflowListRulesSQL = `SELECT id, position, "match", account_type, direction, class, category, move_type, revision, created_at
+		FROM cashflow_rules ORDER BY position DESC, id`
+	cashflowInsertOwnerCategorySQL = `INSERT INTO cashflow_owner_categories(name, created_at) VALUES(?, ?)`
+	cashflowListOwnerCategoriesSQL = `SELECT name FROM cashflow_owner_categories ORDER BY name`
+
+	cashflowListRulesErr           = "list cashflow rules"
+	cashflowInsertOwnerCategoryErr = "insert cashflow owner category"
+	cashflowListOwnerCategoriesErr = "list cashflow owner categories"
+)
 
 // ListCashflowRules returns every stored rule, highest position first. Ties
 // fall back to id so the order is the same on every call.
 func ListCashflowRules(q cashflowQuerier) ([]CashflowRule, error) {
-	rows, err := q.Query(listCashflowRulesSQL)
+	rows, err := q.Query(cashflowListRulesSQL)
 	if err != nil {
-		return nil, fmt.Errorf("list cashflow rules: %w", err)
+		return nil, fmt.Errorf("%s: %w", cashflowListRulesErr, err)
 	}
 	defer func() { _ = rows.Close() }()
 	var out []CashflowRule
@@ -42,41 +50,41 @@ func ListCashflowRules(q cashflowQuerier) ([]CashflowRule, error) {
 		var r CashflowRule
 		if err := rows.Scan(&r.ID, &r.Position, &r.Match, &r.AccountType, &r.Direction,
 			&r.Class, &r.Category, &r.MoveType, &r.Revision, &r.CreatedAt); err != nil {
-			return nil, fmt.Errorf("list cashflow rules: %w", err)
+			return nil, fmt.Errorf("%s: %w", cashflowListRulesErr, err)
 		}
 		out = append(out, r)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("list cashflow rules: %w", err)
+		return nil, fmt.Errorf("%s: %w", cashflowListRulesErr, err)
 	}
 	return out, nil
 }
 
 // InsertCashflowOwnerCategory stores a category the owner created. createdAt is UTC RFC3339.
 func InsertCashflowOwnerCategory(q cashflowQuerier, name, createdAt string) error {
-	if _, err := q.Exec(`INSERT INTO cashflow_owner_categories(name, created_at) VALUES(?, ?)`, name, createdAt); err != nil {
-		return fmt.Errorf("insert cashflow owner category: %w", err)
+	if _, err := q.Exec(cashflowInsertOwnerCategorySQL, name, createdAt); err != nil {
+		return fmt.Errorf("%s: %w", cashflowInsertOwnerCategoryErr, err)
 	}
 	return nil
 }
 
 // ListCashflowOwnerCategories returns the owner category names in name order.
 func ListCashflowOwnerCategories(q cashflowQuerier) ([]string, error) {
-	rows, err := q.Query(`SELECT name FROM cashflow_owner_categories ORDER BY name`)
+	rows, err := q.Query(cashflowListOwnerCategoriesSQL)
 	if err != nil {
-		return nil, fmt.Errorf("list cashflow owner categories: %w", err)
+		return nil, fmt.Errorf("%s: %w", cashflowListOwnerCategoriesErr, err)
 	}
 	defer func() { _ = rows.Close() }()
 	var out []string
 	for rows.Next() {
 		var name string
 		if err := rows.Scan(&name); err != nil {
-			return nil, fmt.Errorf("list cashflow owner categories: %w", err)
+			return nil, fmt.Errorf("%s: %w", cashflowListOwnerCategoriesErr, err)
 		}
 		out = append(out, name)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("list cashflow owner categories: %w", err)
+		return nil, fmt.Errorf("%s: %w", cashflowListOwnerCategoriesErr, err)
 	}
 	return out, nil
 }
