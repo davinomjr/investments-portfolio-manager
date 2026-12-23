@@ -1,10 +1,13 @@
-import { deltaTone, formatBrl, formatDeltaText, formatMonthName, formatUsually } from "./cashflow-format";
+import { deltaTone, formatBrl, formatDeltaText, formatMonthName } from "./cashflow-format";
 import type { Card, ThisMonth } from "./cashflow-types";
 
-const FULL_COMPARISON_MONTHS = 3;
 const NO_EARLIER_COMPARISON = "no earlier months to compare";
 const NO_EARLIER_FULL_MONTHS = "No earlier full months to compare yet";
-const USUAL_NOTE_PREFIX = "Usual values use the last";
+const USUAL_HEADER_PREFIX = "Avg By Day";
+const USUAL_CARD_PREFIX = "Avg";
+const USUAL_NOTE_AVERAGE = "is the average of the last";
+const USUAL_NOTE_ONE_MONTH = "is based on the last full month";
+const USUAL_NOTE_CUT = "each cut at the same day";
 
 const CARD_TITLE = {
   INCOME: "Income",
@@ -37,15 +40,19 @@ export function thisMonthHeading(month: string, day: number): string {
   return `${formatMonthName(month)}, through day ${day}`;
 }
 
-export function usuallyLine(card: Card, day: number): string {
-  if (card.usual_cents === null) return NO_EARLIER_COMPARISON;
-  return `${formatUsually(card.usual_cents)} by day ${day}`;
+export function usualHeader(day: number): string {
+  return `${USUAL_HEADER_PREFIX} ${day}`;
 }
 
-export function monthsUsedNote(monthsUsed: number): string | null {
-  if (monthsUsed >= FULL_COMPARISON_MONTHS) return null;
+export function usuallyLine(card: Card, day: number): string {
+  if (card.usual_cents === null) return NO_EARLIER_COMPARISON;
+  return `${USUAL_CARD_PREFIX} ${formatBrl(card.usual_cents)} by day ${day}`;
+}
+
+export function monthsUsedNote(monthsUsed: number, day: number): string {
   if (monthsUsed === 0) return NO_EARLIER_FULL_MONTHS;
-  return `${USUAL_NOTE_PREFIX} ${monthsUsed} full ${monthsUsed === 1 ? "month" : "months"}`;
+  if (monthsUsed === 1) return `${usualHeader(day)} ${USUAL_NOTE_ONE_MONTH}, ${USUAL_NOTE_CUT}`;
+  return `${usualHeader(day)} ${USUAL_NOTE_AVERAGE} ${monthsUsed} full months, ${USUAL_NOTE_CUT}`;
 }
 
 function cardOf(title: string, card: Card, day: number): ThisMonthCard {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { categoryRowsOf, cardsOf, monthsUsedNote, thisMonthHeading, usuallyLine } from "./cashflow-this-month";
+import { categoryRowsOf, cardsOf, monthsUsedNote, thisMonthHeading, usualHeader, usuallyLine } from "./cashflow-this-month";
 import { NO_VALUE } from "./cashflow-format";
 import { DELTA_FLAG, type Card, type Delta, type ThisMonth } from "./cashflow-types";
 
@@ -42,9 +42,19 @@ describe("thisMonthHeading", () => {
   });
 });
 
+describe("usualHeader", () => {
+  it.each([
+    [1, "Avg By Day 1"],
+    [20, "Avg By Day 20"],
+    [31, "Avg By Day 31"],
+  ])("day %i", (day, want) => {
+    expect(usualHeader(day)).toBe(want);
+  });
+});
+
 describe("usuallyLine", () => {
-  it("names the usual value and the day it is compared to", () => {
-    expect(usuallyLine(card(300000, 420000, delta(DELTA_FLAG.NONE, 0)), 20)).toBe("usually R$ 4.200 by day 20");
+  it("names the average usual value and the day it is compared to", () => {
+    expect(usuallyLine(card(300000, 420000, delta(DELTA_FLAG.NONE, 0)), 20)).toBe("Avg R$ 4.200 by day 20");
   });
 
   it("says there is nothing to compare when usual is null", () => {
@@ -55,11 +65,11 @@ describe("usuallyLine", () => {
 describe("monthsUsedNote", () => {
   it.each([
     ["no full months", 0, NO_EARLIER_FULL],
-    ["one full month", 1, "Usual values use the last 1 full month"],
-    ["two full months", 2, "Usual values use the last 2 full months"],
-    ["three full months", 3, null],
+    ["one full month", 1, "Avg By Day 20 is based on the last full month, each cut at the same day"],
+    ["two full months", 2, "Avg By Day 20 is the average of the last 2 full months, each cut at the same day"],
+    ["three full months", 3, "Avg By Day 20 is the average of the last 3 full months, each cut at the same day"],
   ])("%s", (_name, monthsUsed, want) => {
-    expect(monthsUsedNote(monthsUsed)).toBe(want);
+    expect(monthsUsedNote(monthsUsed, 20)).toBe(want);
   });
 });
 
@@ -79,7 +89,7 @@ describe("cardsOf", () => {
       title: "Income",
       value: "R$ 5.000",
       valueMoney: true,
-      usually: "usually R$ 4.200 by day 20",
+      usually: "Avg R$ 4.200 by day 20",
       usuallyMoney: true,
       delta: "+19%",
       tone: GOOD_TONE,
