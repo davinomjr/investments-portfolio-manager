@@ -6,6 +6,7 @@ import { useEffect, useId, useRef, type ReactNode } from "react";
 const ESCAPE_KEY = "Escape";
 const TAB_KEY = "Tab";
 const CLOSE_LABEL = "Close";
+const BODY_LABEL = "Panel content";
 const FOCUSABLE_SELECTOR =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
@@ -48,9 +49,19 @@ export function CashflowSidePanel({ title, onClose, children }: { title: string;
       }
     }
 
+    // Focus can leave through a pointer or a script; pull it back to the first control.
+    function onFocusIn(event: FocusEvent) {
+      const panel = panelRef.current;
+      if (panel === null || !(event.target instanceof Node) || panel.contains(event.target)) return;
+      const first = panel.querySelector<HTMLElement>(FOCUSABLE_SELECTOR);
+      (first ?? panel).focus();
+    }
+
     document.addEventListener("keydown", onKeyDown);
+    document.addEventListener("focusin", onFocusIn);
     return () => {
       document.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("focusin", onFocusIn);
       document.body.style.overflow = previousOverflow;
       returnFocus?.focus();
     };
@@ -79,7 +90,9 @@ export function CashflowSidePanel({ title, onClose, children }: { title: string;
             <X aria-hidden="true" className="h-4 w-4" />
           </button>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto p-4 md:p-5">{children}</div>
+        <div tabIndex={0} role="region" aria-label={BODY_LABEL} className="min-h-0 flex-1 overflow-y-auto p-4 md:p-5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white">
+          {children}
+        </div>
       </div>
     </div>
   );

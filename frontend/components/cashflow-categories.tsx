@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { biggestIncreases, categoryColumns, categoryRows, monthsUsedNote } from "@/lib/cashflow-categories";
-import { CARD_SOLID_BG_CLASS, CELL_BORDER_CLASS, HEADER_CELL_CLASS, MUTED_TEXT_CLASS, STICKY_EDGE_CLASS } from "@/lib/cashflow-style";
+import { CARD_SOLID_BG_CLASS, CELL_BORDER_CLASS, HEADER_CELL_CLASS, MUTED_TEXT_CLASS, STICKY_EDGE_CLASS, TEXT_BUTTON_CLASS } from "@/lib/cashflow-style";
 import type { CategoriesReport } from "@/lib/cashflow-types";
 import type { DrilldownTarget } from "@/lib/cashflow-drilldown";
 import { sectionTitleId } from "@/components/cashflow-section";
@@ -10,7 +10,6 @@ import { CashflowDrilldown } from "@/components/cashflow-drilldown";
 import { Money } from "@/components/money";
 
 const SECTION_NUMBER = 5;
-const BUTTON_CLASS = "text-left underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-white";
 const EMPTY_TEXT = "No spending in the last full months.";
 const INCREASES_TITLE = "Biggest Increases";
 const CATEGORY_HEADER = "Category";
@@ -37,7 +36,13 @@ export function CashflowCategories({ categories }: { categories: CategoriesRepor
     const source = categories.categories[categoryIndex];
     const cell = source.months.find((item) => item.month === month);
     if (cell === undefined) return;
-    setTarget({ category: source.category, month, monthTotalCents: cell.cents, averageCents: source.average_cents });
+    setTarget({
+      category: source.category,
+      month,
+      monthTotalCents: cell.cents,
+      averageCents: source.average_cents,
+      monthsUsed: categories.months_used,
+    });
   }
 
   return (
@@ -88,7 +93,7 @@ export function CashflowCategories({ categories }: { categories: CategoriesRepor
                   <button
                     type="button"
                     onClick={() => openCell(categoryIndex, lastMonth)}
-                    className={BUTTON_CLASS}
+                    className={TEXT_BUTTON_CLASS}
                   >
                     {row.name}
                   </button>
@@ -98,7 +103,7 @@ export function CashflowCategories({ categories }: { categories: CategoriesRepor
                     <button
                       type="button"
                       onClick={() => openCell(categoryIndex, cell.month)}
-                      className={`${BUTTON_CLASS} tabular-nums`}
+                      className={`${TEXT_BUTTON_CLASS} tabular-nums`}
                     >
                       {cell.money ? <Money>{cell.text}</Money> : cell.text}
                     </button>

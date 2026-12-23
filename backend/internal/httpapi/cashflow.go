@@ -7,9 +7,16 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"investments-portfolio-manager/backend/internal/services"
+)
+
+// A through_day is a day of the month, so it runs from the first day to the last possible one.
+const (
+	cashflowTxMinThroughDay = 1
+	cashflowTxMaxThroughDay = 31
 )
 
 // The override body is a few short fields, so 4 KiB is generous and keeps a flood out of memory.
@@ -59,16 +66,18 @@ func (s *Server) handleCashflowOverride(w http.ResponseWriter, r *http.Request) 
 
 // Query parameter names and their fixed 400 details. A detail never echoes the value.
 const (
-	cashflowTxParamMonth     = "month"
-	cashflowTxParamCategory  = "category"
-	cashflowTxParamBucket    = "bucket"
-	cashflowTxParamPage      = "page"
-	cashflowTxParamPageSize  = "page_size"
-	cashflowTxDetailMonth    = "invalid month"
-	cashflowTxDetailCategory = "invalid category"
-	cashflowTxDetailBucket   = "invalid bucket"
-	cashflowTxDetailPage     = "invalid page"
-	cashflowTxDetailPageSize = "invalid page_size"
+	cashflowTxParamMonth       = "month"
+	cashflowTxParamCategory    = "category"
+	cashflowTxParamBucket      = "bucket"
+	cashflowTxParamThroughDay  = "through_day"
+	cashflowTxParamPage        = "page"
+	cashflowTxParamPageSize    = "page_size"
+	cashflowTxDetailMonth      = "invalid month"
+	cashflowTxDetailCategory   = "invalid category"
+	cashflowTxDetailBucket     = "invalid bucket"
+	cashflowTxDetailThroughDay = "invalid through_day"
+	cashflowTxDetailPage       = "invalid page"
+	cashflowTxDetailPageSize   = "invalid page_size"
 
 	cashflowReviewParamReason  = "reason"
 	cashflowReviewDetailReason = "invalid reason"
@@ -132,6 +141,13 @@ func parseCashflowTransactionFilter(q url.Values) (services.CashflowTransactionF
 			return f, cashflowTxDetailBucket
 		}
 		f.Bucket = q.Get(cashflowTxParamBucket)
+	}
+	if q.Has(cashflowTxParamThroughDay) {
+		day, err := strconv.Atoi(q.Get(cashflowTxParamThroughDay))
+		if err != nil || day < cashflowTxMinThroughDay || day > cashflowTxMaxThroughDay {
+			return f, cashflowTxDetailThroughDay
+		}
+		f.ThroughDay = day
 	}
 	page, size, bad := parseCashflowPaging(q)
 	if bad != "" {

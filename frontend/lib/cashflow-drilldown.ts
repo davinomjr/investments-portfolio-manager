@@ -6,9 +6,10 @@ export const DRILLDOWN_BUCKET: CashflowBucket = BUCKET.SPENDING;
 
 export const DRILLDOWN_LABEL = {
   MONTH_TOTAL: "Month total",
-  SIX_MONTH_AVERAGE: "6-month average",
-  OVERRIDDEN: "overridden",
+  NO_AVERAGE: "No earlier full months to average",
+  ONE_MONTH_AVERAGE: "Average of the last full month",
   REFUND: "refund",
+  OVERRIDDEN: "overridden",
   EMPTY: "No spending in this category for this month.",
   LOADING: "Loading transactions…",
   LOAD_FAILED: "Could not load transactions.",
@@ -16,13 +17,18 @@ export const DRILLDOWN_LABEL = {
 
 const MORE_PREFIX = "+ ";
 const MORE_SUFFIX = " more";
+const AVERAGE_PREFIX = "Average of the last ";
+const AVERAGE_SUFFIX = " full months";
 
-// The category and month that one drill-down opens on.
+// The category and month that one drill-down opens on. throughDay is set only for the
+// current month, where the header total stops at today.
 export type DrilldownTarget = {
   category: string;
   month: string;
   monthTotalCents: number;
   averageCents: number | null;
+  monthsUsed: number;
+  throughDay?: number;
 };
 
 export type DrilldownHeader = {
@@ -45,22 +51,34 @@ export type DrilldownRow = {
   onSelect?: () => void;
 };
 
+// Spending is stored as the owner's cash effect, so a purchase is negative. The list shows
+// the spending amount, which is the negation.
+export function rowSpendingCents(item: CashflowTransaction): number {
+  return -item.cents;
+}
+
+export function averageLabel(monthsUsed: number): string {
+  if (monthsUsed <= 0) return DRILLDOWN_LABEL.NO_AVERAGE;
+  if (monthsUsed === 1) return DRILLDOWN_LABEL.ONE_MONTH_AVERAGE;
+  return `${AVERAGE_PREFIX}${monthsUsed}${AVERAGE_SUFFIX}`;
+}
+
 export function drilldownHeader(target: DrilldownTarget): DrilldownHeader {
   return {
     category: target.category,
     monthLabel: formatMonthLong(target.month),
     monthTotalLabel: DRILLDOWN_LABEL.MONTH_TOTAL,
     monthTotalText: formatBrl(target.monthTotalCents),
-    averageLabel: DRILLDOWN_LABEL.SIX_MONTH_AVERAGE,
+    averageLabel: averageLabel(target.monthsUsed),
     averageText: formatBrl(target.averageCents),
   };
 }
 
-// A row with an override is tagged, and a credit (negative spending) is a refund.
+// A row with an override is tagged, and a credit (a positive cash effect) is a refund.
 export function rowTags(item: CashflowTransaction): string[] {
   const tags: string[] = [];
   if (item.override !== null) tags.push(DRILLDOWN_LABEL.OVERRIDDEN);
-  if (item.cents < 0) tags.push(DRILLDOWN_LABEL.REFUND);
+  if (item.cents > 0) tags.push(DRILLDOWN_LABEL.REFUND);
   return tags;
 }
 
@@ -70,7 +88,7 @@ export function drilldownRow(item: CashflowTransaction): DrilldownRow {
     date: item.effective_date || item.date,
     account: item.account,
     description: item.description,
-    amountText: formatBrl(item.cents),
+    amountText: formatBrl(rowSpendingCents(item)),
     tags: rowTags(item),
   };
 }

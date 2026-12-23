@@ -5,7 +5,7 @@ import { CashflowDrilldown } from "@/components/cashflow-drilldown";
 import { Money } from "@/components/money";
 import { sectionTitleId } from "@/components/cashflow-section";
 import type { DrilldownTarget } from "@/lib/cashflow-drilldown";
-import { MUTED_TEXT_CLASS } from "@/lib/cashflow-style";
+import { MUTED_TEXT_CLASS, TEXT_BUTTON_CLASS } from "@/lib/cashflow-style";
 import { categoryRowsOf, cardsOf, monthsUsedNote, thisMonthHeading, usualHeader } from "@/lib/cashflow-this-month";
 import type { CategoriesReport, ThisMonth } from "@/lib/cashflow-types";
 
@@ -18,6 +18,7 @@ export function CashflowThisMonth({ thisMonth, categoriesReport }: { thisMonth: 
   const categories = categoryRowsOf(thisMonth);
   const note = monthsUsedNote(thisMonth.months_used, thisMonth.day);
 
+  // The header total stops at today, so the list is cut to the same day.
   function openCategory(index: number) {
     const row = thisMonth.categories[index];
     const average = categoriesReport.categories.find((item) => item.category === row.category);
@@ -26,6 +27,8 @@ export function CashflowThisMonth({ thisMonth, categoriesReport }: { thisMonth: 
       month: thisMonth.month,
       monthTotalCents: row.current_cents,
       averageCents: average?.average_cents ?? null,
+      monthsUsed: categoriesReport.months_used,
+      throughDay: thisMonth.day,
     });
   }
 
@@ -71,7 +74,7 @@ export function CashflowThisMonth({ thisMonth, categoriesReport }: { thisMonth: 
                     <button
                       type="button"
                       onClick={() => openCategory(index)}
-                      className="break-words text-left underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
+                      className={`break-words ${TEXT_BUTTON_CLASS}`}
                     >
                       {row.category}
                     </button>

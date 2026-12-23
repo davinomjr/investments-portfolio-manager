@@ -17,7 +17,9 @@ const (
 // CashflowTransactionFilter narrows the drill-down. An empty string means no filter on that field.
 type CashflowTransactionFilter struct {
 	Month, Category, Bucket string
-	Page, PageSize          int
+	// ThroughDay keeps rows whose effective day is on or before it. Zero means no cutoff.
+	ThroughDay     int
+	Page, PageSize int
 }
 
 // CashflowTransactions returns one page of classified rows, newest date first.
@@ -50,6 +52,9 @@ func cashflowTransactionRows(d cashflowData, rows []cashflowClassified, f Cashfl
 			continue
 		}
 		if f.Bucket != "" && string(r.Result.Bucket) != f.Bucket {
+			continue
+		}
+		if f.ThroughDay > 0 && !cashflowEffectiveThrough(r, f.ThroughDay) {
 			continue
 		}
 		matched = append(matched, r)

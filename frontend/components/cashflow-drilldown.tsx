@@ -14,7 +14,7 @@ import {
   type DrilldownRow,
   type DrilldownTarget,
 } from "@/lib/cashflow-drilldown";
-import { MUTED_TEXT_CLASS } from "@/lib/cashflow-style";
+import { MUTED_TEXT_CLASS, TEXT_BUTTON_CLASS } from "@/lib/cashflow-style";
 import type { CashflowTransaction } from "@/lib/cashflow-types";
 
 type LoadState = {
@@ -45,11 +45,11 @@ export function CashflowDrilldown({
   onSelect?: (item: CashflowTransaction) => void;
 }) {
   const [state, setState] = useState<LoadState>(INITIAL_STATE);
-  const { category, month } = target;
+  const { category, month, throughDay } = target;
 
   useEffect(() => {
     let cancelled = false;
-    fetchCashflowTransactions({ month, category, bucket: DRILLDOWN_BUCKET, page: 1, pageSize: DRILLDOWN_PAGE_SIZE })
+    fetchCashflowTransactions({ month, category, bucket: DRILLDOWN_BUCKET, throughDay, page: 1, pageSize: DRILLDOWN_PAGE_SIZE })
       .then((page) => {
         if (!cancelled) setState({ items: page.items, total: page.total, page: page.page, status: "ready", loadingMore: false, error: null });
       })
@@ -59,12 +59,13 @@ export function CashflowDrilldown({
     return () => {
       cancelled = true;
     };
-  }, [month, category]);
+  }, [month, category, throughDay]);
 
   function loadMore() {
+    if (state.loadingMore) return;
     const nextPage = state.page + 1;
     setState((previous) => ({ ...previous, loadingMore: true, error: null }));
-    fetchCashflowTransactions({ month, category, bucket: DRILLDOWN_BUCKET, page: nextPage, pageSize: DRILLDOWN_PAGE_SIZE })
+    fetchCashflowTransactions({ month, category, bucket: DRILLDOWN_BUCKET, throughDay, page: nextPage, pageSize: DRILLDOWN_PAGE_SIZE })
       .then((page) => {
         setState((previous) => ({
           ...previous,
@@ -139,7 +140,7 @@ export function CashflowDrilldown({
                     <td className={`break-words ${CELL_CLASS}`}>{row.account}</td>
                     <td className={`break-words ${CELL_CLASS}`}>
                       {row.onSelect ? (
-                        <button type="button" onClick={row.onSelect} className="text-left underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-white">
+                        <button type="button" onClick={row.onSelect} className={TEXT_BUTTON_CLASS}>
                           {row.description}
                         </button>
                       ) : (
@@ -171,8 +172,8 @@ export function CashflowDrilldown({
           <button
             type="button"
             onClick={loadMore}
-            disabled={state.loadingMore}
-            className="mt-3 w-full rounded-2xl border border-white/20 px-4 py-2 text-sm font-medium disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
+            aria-disabled={state.loadingMore}
+            className={`mt-3 w-full rounded-2xl border border-white/20 px-4 py-2 text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-white ${state.loadingMore ? "opacity-60" : ""}`}
           >
             {state.loadingMore ? DRILLDOWN_LABEL.LOADING : more}
           </button>
