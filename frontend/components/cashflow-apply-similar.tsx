@@ -14,6 +14,7 @@ const CARD_CLASS = "flex min-w-0 flex-col gap-3 rounded-2xl border border-white/
 export function CashflowApplySimilar({
   checked,
   reason,
+  notice,
   match,
   ready,
   failedMessage,
@@ -25,6 +26,7 @@ export function CashflowApplySimilar({
 }: {
   checked: boolean;
   reason: string | null;
+  notice: string | null;
   match: string;
   ready: CashflowRulePreview | null;
   failedMessage: string | null;
@@ -61,6 +63,7 @@ export function CashflowApplySimilar({
           {reason}
         </p>
       ) : null}
+      {notice !== null ? <p className={`break-words text-sm ${MUTED_TEXT_CLASS}`}>{notice}</p> : null}
 
       {checked ? (
         <>

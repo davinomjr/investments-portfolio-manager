@@ -9,6 +9,7 @@ import { Money } from "@/components/money";
 import { useCashflowOverrides } from "@/components/cashflow-override-context";
 import { CASHFLOW_SAVE_FAILED_MESSAGE } from "@/lib/cashflow-messages";
 import { fetchCashflowRules, patchTransactionOverride } from "@/lib/cashflow-client";
+import { applySubmitPlan, committedNotice } from "@/lib/cashflow-apply-similar";
 import { ruleDraftHint } from "@/lib/cashflow-rule-form";
 import { useApplySimilar } from "@/lib/use-apply-similar";
 import { formatBrl } from "@/lib/cashflow-format";
@@ -144,8 +145,11 @@ export function CashflowOverridePanel({
   const overrideCanSave = (draft !== null ? newCategoryReady(draft) : canSaveOverride(row, form, categories)) && !saving;
   const canSave = apply.checked ? apply.canSave : overrideCanSave;
   // While a new name is typed, its length hint sits under the name field, so the footer shows none.
+  // A reason under the box, or a new name's hint in its field, already says it: the footer then shows nothing.
   const hint = apply.checked
-    ? (apply.reason ?? ruleDraftHint(apply.draft, categories))
+    ? apply.reason !== null || draft !== null
+      ? null
+      : ruleDraftHint(apply.draft, categories)
     : draft !== null
       ? null
       : categoryHint(row, form, categories);
@@ -192,10 +196,18 @@ export function CashflowOverridePanel({
   }
 
   async function submit(action: (typeof REVIEW_ACTION)[keyof typeof REVIEW_ACTION]) {
-    if (!canSave) return;
-    if (apply.checked) {
-      // The rule save applies to this row and replaces the override save: the row's own edits are cleared on the server.
-      await apply.save(() => {
+    // Checked, Save is the one rule create the preview was run for; the override write is not sent at all.
+    const plan = applySubmitPlan({
+      checked: apply.checked,
+      overrideCanSave,
+      ruleCanSave: apply.canSave,
+      body: apply.body,
+      previewedKey: apply.previewedKey,
+      key: apply.key,
+    });
+    if (plan.kind === "none") return;
+    if (plan.kind === "rule") {
+      await apply.save(plan.body, () => {
         saved();
         done();
       });
@@ -239,7 +251,8 @@ export function CashflowOverridePanel({
   const typeNoteId = `${idBase}-type-note`;
   const hintId = `${idBase}-hint`;
 
-  const shownError = apply.error ?? error;
+  // Only the error of the save the box is set for shows: a rule error never stays after the box is cleared.
+  const shownError = apply.checked ? apply.error : error;
   const footer: ReactNode = (
     <div className="flex flex-col gap-3">
       {shownError !== null ? (
@@ -458,6 +471,7 @@ export function CashflowOverridePanel({
           <CashflowApplySimilar
             checked={apply.checked}
             reason={apply.reason}
+            notice={committedNotice(row)}
             match={apply.match}
             ready={apply.readyPreview}
             failedMessage={apply.failedMessage}

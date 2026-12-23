@@ -1,13 +1,17 @@
 import { describe, expect, it } from "vitest";
 import {
   CARD_PURCHASE_REASON,
+  NOT_MATCH_TEXT,
   NOT_OFFERED_REASON,
   NO_RESULT_REASON,
+  applySubmitPlan,
+  committedNotice,
   similarAccount,
   similarCanSave,
   similarChoice,
   similarDirection,
   similarDraft,
+  similarPreviewRefusal,
   similarProbeBody,
   similarReason,
 } from "./cashflow-apply-similar";
@@ -15,10 +19,10 @@ import { NATURAL_KIND, UNTYPED_MOVE, type OverrideForm } from "./cashflow-overri
 import { newCategoryDraft } from "./cashflow-new-category";
 import { RULE_ACCOUNT, RULE_DIRECTION, RULE_RESULT, ruleBody, type RuleDraft } from "./cashflow-rule-form";
 import { initialCreateForm, previewKeyFor, reduceRuleForm, type RuleFormState } from "./cashflow-rule-state";
-import type { CashflowRulePreview, CashflowTransaction, OverrideCategories } from "./cashflow-types";
+import type { CashflowRulePreview, CashflowTransaction, CashflowTransactionOverride, OverrideCategories } from "./cashflow-types";
 import { BUCKET, MOVE_TYPE, OVERRIDE_KIND } from "./cashflow-types";
 
-const CATS: OverrideCategories = { spending: ["fake-spend-a"], income: ["fake-income-a"] };
+const CATS: OverrideCategories = { spending: ["fake-spend-a", "fake-spend-b"], income: ["fake-income-a", "fake-income-b"] };
 const INCOME_SOURCE_REASON = "Rules never change income sources or provider transfers.";
 const OWN_ACCOUNT_REASON = "Rules never change own-account transfers.";
 const SHORT_REASON = "The description is too short to match.";
@@ -103,12 +107,79 @@ describe("similarChoice", () => {
     { name: "move investment", form: formOf({ kind: OVERRIDE_KIND.MOVE, moveType: MOVE_TYPE.INVESTMENT }), newCategory: null, result: RULE_RESULT.INVESTMENT, category: "" },
     { name: "untyped move", form: formOf({ kind: OVERRIDE_KIND.MOVE, moveType: UNTYPED_MOVE }), newCategory: null, result: "", category: "" },
     { name: "investment income", form: formOf({ kind: OVERRIDE_KIND.INVESTMENT_INCOME }), newCategory: null, result: RULE_RESULT.INVESTMENT_INCOME, category: "" },
-    { name: "natural kind", form: formOf({ kind: NATURAL_KIND }), newCategory: null, result: "", category: "" },
   ])("$name", ({ form, newCategory, result, category }) => {
-    const choice = similarChoice(form, CATS, newCategory);
+    const choice = similarChoice(row(), form, CATS, newCategory);
     expect(choice.result).toBe(result);
     expect(choice.category).toBe(category);
     expect(choice.newCategory).toBe(newCategory !== null && result === RULE_RESULT.SPENDING && category === "" ? newCategory : null);
+  });
+});
+
+describe("similarChoice under Natural", () => {
+  const newName = { ...newCategoryDraft(), name: "Fake New" };
+  const natural = (changes: Partial<OverrideForm> = {}) => formOf({ kind: NATURAL_KIND, ...changes });
+  const storedOverride = (category: string): CashflowTransactionOverride => ({ category, month_offset: null, kind: null, reviewed: null });
+  it.each([
+    { name: "picked category that differs from the opening one", r: row(), form: natural({ category: "fake-spend-b" }), newCategory: null, result: RULE_RESULT.SPENDING, category: "fake-spend-b" },
+    { name: "new spending name on a spending row", r: row(), form: natural({ category: "" }), newCategory: newName, result: RULE_RESULT.SPENDING, category: "" },
+    { name: "stored category-only edit, form shows it", r: row({ category: "fake-spend-b", override: storedOverride("fake-spend-b") }), form: natural({ category: "fake-spend-b" }), newCategory: null, result: RULE_RESULT.SPENDING, category: "fake-spend-b" },
+    { name: "picked income category on an income row", r: row({ natural_kind: OVERRIDE_KIND.INCOME, bucket: BUCKET.INCOME, category: "fake-income-a" }), form: natural({ category: "fake-income-b" }), newCategory: null, result: RULE_RESULT.INCOME, category: "fake-income-b" },
+    { name: "new name on an income row gives none", r: row({ natural_kind: OVERRIDE_KIND.INCOME, bucket: BUCKET.INCOME, category: "fake-income-a" }), form: natural({ category: "" }), newCategory: newName, result: "", category: "" },
+    { name: "untouched form gives none", r: row(), form: natural(), newCategory: null, result: "", category: "" },
+    { name: "month-only change gives none", r: row(), form: natural({ monthOffset: 1 }), newCategory: null, result: "", category: "" },
+    { name: "picked category not in the list gives none", r: row(), form: natural({ category: "fake-unknown" }), newCategory: null, result: "", category: "" },
+    { name: "picked category on a move row gives none", r: row({ natural_kind: OVERRIDE_KIND.MOVE, bucket: BUCKET.MOVE }), form: natural({ category: "fake-spend-b" }), newCategory: null, result: "", category: "" },
+  ])("$name", ({ r, form, newCategory, result, category }) => {
+    const choice = similarChoice(r, form, CATS, newCategory);
+    expect(choice.result).toBe(result);
+    expect(choice.category).toBe(category);
+    expect(choice.newCategory !== null).toBe(newCategory !== null && result === RULE_RESULT.SPENDING);
+  });
+});
+
+describe("similarPreviewRefusal and committedNotice", () => {
+  it.each([
+    { name: "refused without a reason", p: preview({ transaction_decided: false, transaction_reason: null }), text: NOT_MATCH_TEXT },
+    { name: "refused with a reason", p: preview({ transaction_decided: false, transaction_reason: SHORT_REASON }), text: null },
+    { name: "decided", p: preview({ transaction_decided: true, transaction_reason: null }), text: null },
+    { name: "not asked about a row", p: preview({ transaction_decided: null }), text: null },
+    { name: "no preview yet", p: null, text: null },
+  ])("$name", ({ p, text }) => {
+    expect(similarPreviewRefusal(p)).toBe(text);
+  });
+
+  it("names the committed row's date and only committed rows", () => {
+    expect(committedNotice(row({ bucket: BUCKET.COMMITTED, date: "2027-02-10" }))).toBe("This transaction is committed. The rule applies to it from 2027-02-10.");
+    expect(committedNotice(row())).toBeNull();
+  });
+});
+
+describe("applySubmitPlan", () => {
+  const draft = similarDraft(row(), formOf(), CATS, null, TEXT);
+  const body = ruleBody(draft, CATS);
+  const state = readyState(draft);
+  const key = previewKeyFor(state, CATS);
+  const base = { overrideCanSave: true, ruleCanSave: true, body, previewedKey: key, key };
+
+  it("checked sends exactly the previewed rule and no override write", () => {
+    const plan = applySubmitPlan({ ...base, checked: true });
+    expect(plan).toEqual({ kind: "rule", body });
+    expect(plan.kind).not.toBe("override");
+  });
+
+  it.each([
+    { name: "the preview is for an earlier draft", changes: { previewedKey: "stale" } },
+    { name: "the rule cannot be saved", changes: { ruleCanSave: false } },
+    { name: "there is no body", changes: { body: null } },
+  ])("checked sends nothing when $name", ({ changes }) => {
+    expect(applySubmitPlan({ ...base, checked: true, ...changes })).toEqual({ kind: "none" });
+  });
+
+  it.each([
+    { name: "the override can be saved", overrideCanSave: true, kind: "override" },
+    { name: "the override cannot be saved", overrideCanSave: false, kind: "none" },
+  ])("unchecked, $name, never makes a rule", ({ overrideCanSave, kind }) => {
+    expect(applySubmitPlan({ ...base, checked: false, overrideCanSave })).toEqual({ kind });
   });
 });
 

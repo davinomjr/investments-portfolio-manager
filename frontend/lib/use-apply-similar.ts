@@ -3,9 +3,9 @@ import { createCashflowRule, previewCashflowRule } from "./cashflow-client";
 import { CashflowFetchError, RULE_SAVE_FAILED_MESSAGE } from "./cashflow-messages";
 import { isCategoryTaken, type NewCategoryDraft } from "./cashflow-new-category";
 import type { OverrideForm } from "./cashflow-override";
-import { RULE_PREVIEW_DEBOUNCE_MS, previewBody, previewErrorText, previewMatchesDraft, ruleBody } from "./cashflow-rule-form";
+import { RULE_PREVIEW_DEBOUNCE_MS, previewBody, previewErrorText, previewMatchesDraft, ruleBody, type RuleBody } from "./cashflow-rule-form";
 import { initialCreateForm, previewKeyFor, reduceRuleForm, type RuleFormAction, type RuleFormState } from "./cashflow-rule-state";
-import { similarCanSave, similarDraft, similarProbeBody, similarReason } from "./cashflow-apply-similar";
+import { similarCanSave, similarDraft, similarPreviewRefusal, similarProbeBody, similarReason } from "./cashflow-apply-similar";
 import type { CashflowRulePreview, CashflowTransaction, OverrideCategories } from "./cashflow-types";
 
 export type ApplySimilarOptions = {
@@ -46,7 +46,7 @@ export function useApplySimilar({ row, form, newCategory, categories, enabled, r
   const readyPreview: CashflowRulePreview | null = previewMatchesDraft(preview, key) ? preview.preview : null;
   const failedMessage = preview !== null && preview.status === "failed" && preview.key === key ? preview.message : null;
   const probeReason = probe !== null && probe.rowId === row.id ? probe.reason : null;
-  const reason = similarReason(row, draft, readyPreview?.transaction_reason ?? probeReason);
+  const reason = similarReason(row, draft, readyPreview?.transaction_reason ?? probeReason) ?? similarPreviewRefusal(readyPreview);
 
   // The row's own reason and suggested text, read once per row. A failed probe leaves the box usable.
   useEffect(() => {
@@ -106,12 +106,12 @@ export function useApplySimilar({ row, form, newCategory, categories, enabled, r
 
   const canSave = similarCanSave(view, categories, reason);
 
-  // Save creates the rule and applies it to the row; a 409 for the typed category marks it, and any failure keeps the values.
-  async function save(onSaved: () => void) {
-    if (body === null || !canSave) return;
+  // Save creates the rule the caller's plan names and applies it to the row; a 409 for the typed category marks it, and any failure keeps the values.
+  async function save(sent: RuleBody, onSaved: () => void) {
+    if (!canSave) return;
     dispatch({ type: "saveStart" });
     try {
-      await createCashflowRule(body);
+      await createCashflowRule(sent);
       onSaved();
     } catch (failure) {
       if (draft.newCategory !== null && isCategoryTaken(failure)) {
@@ -137,6 +137,9 @@ export function useApplySimilar({ row, form, newCategory, categories, enabled, r
     saving: state.saving,
     error: state.error,
     canSave,
+    body,
+    key,
+    previewedKey: preview?.key ?? null,
     retry: () => dispatch({ type: "retry" }),
     save,
   };
