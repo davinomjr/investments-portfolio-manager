@@ -63,6 +63,43 @@ func (s *Server) handleCashflowOverride(w http.ResponseWriter, r *http.Request) 
 	writeErr(w, cashflowOverrideDetailSave, http.StatusInternalServerError)
 }
 
+// cashflowRuleMaxBodyBytes caps a rule save body; a rule is a few short fields.
+const (
+	cashflowRuleMaxBodyBytes = 4 << 10
+	cashflowRuleDetailSave   = "could not save rule"
+)
+
+// handleCashflowRuleCreate stores a rule and answers 201 with the rule and its counts. A malformed body,
+// a rule the validator refuses and a row the rule does not take answer 400 with a fixed detail; a
+// duplicate category answers 409. The match text is never logged or echoed.
+func (s *Server) handleCashflowRuleCreate(w http.ResponseWriter, r *http.Request) {
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, cashflowRuleMaxBodyBytes))
+	if err != nil {
+		writeErr(w, "invalid rule", http.StatusBadRequest)
+		return
+	}
+	draft, err := services.ParseCashflowRuleBody(body)
+	if err != nil {
+		writeErr(w, "invalid rule", http.StatusBadRequest)
+		return
+	}
+	created, err := s.Service.CreateCashflowRule(r.Context(), draft)
+	if err == nil {
+		writeJSON(w, created, nil, http.StatusCreated)
+		return
+	}
+	if errors.Is(err, services.ErrCashflowTransactionNotFound) {
+		writeErr(w, cashflowOverrideDetailMiss, http.StatusNotFound)
+		return
+	}
+	if detail, status, ok := services.CashflowRuleRejection(err); ok {
+		writeErr(w, detail, status)
+		return
+	}
+	log.Printf("cashflow: rule save failed")
+	writeErr(w, cashflowRuleDetailSave, http.StatusInternalServerError)
+}
+
 // Query parameter names and their fixed 400 details. A detail never echoes the value.
 const (
 	cashflowTxParamMonth         = "month"

@@ -1,7 +1,6 @@
 package db
 
 import (
-	"database/sql"
 	"errors"
 	"fmt"
 	"strings"
@@ -92,14 +91,14 @@ func ValidateNewCashflowCategoryName(q cashflowQuerier, name string) (string, er
 	return trimmed, nil
 }
 
-// InsertNewCashflowOwnerCategory validates the name and stores it in tx, so a failed save rolls back with
+// InsertNewCashflowOwnerCategory validates the name and stores it in q, so a failed save rolls back with
 // the rest of it. It returns the stored name. createdAt is UTC RFC3339.
-func InsertNewCashflowOwnerCategory(tx *sql.Tx, name, createdAt string) (string, error) {
-	stored, err := ValidateNewCashflowCategoryName(tx, name)
+func InsertNewCashflowOwnerCategory(q cashflowQuerier, name, createdAt string) (string, error) {
+	stored, err := ValidateNewCashflowCategoryName(q, name)
 	if err != nil {
 		return "", err
 	}
-	if err := InsertCashflowOwnerCategory(tx, stored, createdAt); err != nil {
+	if err := InsertCashflowOwnerCategory(q, stored, createdAt); err != nil {
 		return "", err
 	}
 	return stored, nil

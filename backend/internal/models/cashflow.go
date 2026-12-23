@@ -215,6 +215,12 @@ type CashflowRulesList struct {
 	RulesImport     CashflowRulesImport     `json:"rules_import"`
 }
 
+// CashflowRuleCreated is POST /cashflow/rules: the stored rule and its counts after the save.
+type CashflowRuleCreated struct {
+	Rule   CashflowRuleView   `json:"rule"`
+	Counts CashflowRuleCounts `json:"counts"`
+}
+
 // CashflowRuleView is one stored rule. Count and LastMatchDate are over every month and come from the classifier;
 // LastMatchDate is null when no row matches. InvalidReason is null unless the validator refused the rule.
 type CashflowRuleView struct {
