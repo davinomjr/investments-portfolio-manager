@@ -294,8 +294,6 @@ func (s *Service) createCashflowRule(ctx context.Context, d CashflowRuleDraft, b
 
 // writeCashflowRuleTx takes the write lock first and stores a new rule.
 func (s *Service) writeCashflowRuleTx(ctx context.Context, d CashflowRuleDraft) (models.CashflowRuleCreated, error) {
-	// A client cancel mid-transaction would leave the lock held, so everything under it ignores cancellation.
-	ctx = context.WithoutCancel(ctx)
 	return runCashflowLockedWrite(s, ctx, func(lockCtx context.Context, conn *sql.Conn) (models.CashflowRuleCreated, error) {
 		return s.applyCashflowRuleLocked(lockCtx, conn, d)
 	})
@@ -305,8 +303,15 @@ func (s *Service) writeCashflowRuleTx(ctx context.Context, d CashflowRuleDraft) 
 // revision goes up by one, and nothing is written unless the revision matches and the new shape is one the
 // form offers. A missing rule answers ErrCashflowRuleNotFound.
 func (s *Service) UpdateCashflowRule(ctx context.Context, id string, e CashflowRuleEdit) (models.CashflowRuleCreated, error) {
-	// A client cancel mid-transaction would leave the lock held, so everything under it ignores cancellation.
-	ctx = context.WithoutCancel(ctx)
+	return s.updateCashflowRule(ctx, id, e, nil)
+}
+
+// updateCashflowRule runs beforeLock, when set, between the request and the write lock; tests use it to
+// delete a category there.
+func (s *Service) updateCashflowRule(ctx context.Context, id string, e CashflowRuleEdit, beforeLock func()) (models.CashflowRuleCreated, error) {
+	if beforeLock != nil {
+		beforeLock()
+	}
 	return runCashflowLockedWrite(s, ctx, func(lockCtx context.Context, conn *sql.Conn) (models.CashflowRuleCreated, error) {
 		return s.applyCashflowRuleUpdateLocked(lockCtx, conn, id, e)
 	})
@@ -315,8 +320,6 @@ func (s *Service) UpdateCashflowRule(ctx context.Context, id string, e CashflowR
 // DeleteCashflowRule removes a stored rule at the revision the client read, whatever its state. Rows it
 // decided go back to their classification without it; manual edits are left as they are.
 func (s *Service) DeleteCashflowRule(ctx context.Context, id string, revision int) error {
-	// A client cancel mid-transaction would leave the lock held, so everything under it ignores cancellation.
-	ctx = context.WithoutCancel(ctx)
 	_, err := runCashflowLockedWrite(s, ctx, func(lockCtx context.Context, conn *sql.Conn) (struct{}, error) {
 		locked := db.CashflowLockedConn{Ctx: lockCtx, Conn: conn}
 		stored, err := cashflowStoredRuleAt(locked, id, revision)

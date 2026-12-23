@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"strings"
 	"testing"
@@ -169,7 +170,7 @@ func TestPatchNewCategoryRefusedWritesNothing(t *testing.T) {
 		{"reserved name", func(string) string { return `{"new_category":"Uncategorized"}` }, errRuleCategoryName},
 		{"kind that does not fit", func(string) string {
 			return `{"new_category":"` + cashflowCatFakeNew + `","kind":"income"}`
-		}, nil},
+		}, errOverrideCategoryFit},
 		{"category naming another name", func(string) string {
 			return `{"new_category":"` + cashflowCatFakeNew + `","category":"` + cashflowCatFakeOwned + `"}`
 		}, errOverrideBody},
@@ -333,3 +334,127 @@ func TestDeleteCategoryCancelDuringLockedDeleteLeavesLockFree(t *testing.T) {
 }
 
 const cashflowCatFollowTimeout = 5 * time.Second
+
+// A panic inside the locked section must not leave the only pool connection in an open transaction: a
+// following write has to be committed, and a fresh connection has to see it.
+func TestPanicInLockedWriteRollsBackForLaterWrites(t *testing.T) {
+	svc, _ := cashflowWriteSetup(t)
+	ctx := context.Background()
+	svc.DB.SetMaxOpenConns(1)
+	svc.cashflowRuleFault = func(step string) error {
+		if step == cashflowRuleStepOverride {
+			panic("fake panic inside the locked write")
+		}
+		return nil
+	}
+	func() {
+		defer func() { _ = recover() }()
+		_, _ = svc.PatchCashflowOverride(ctx, cashflowWriteSpendID, cashflowWriteParse(t, `{"month_offset":1}`))
+	}()
+	svc.cashflowRuleFault = nil
+	if _, err := svc.PatchCashflowOverride(ctx, cashflowWriteSpendID, cashflowWriteParse(t, `{"month_offset":-1}`)); err != nil {
+		t.Fatalf("write after a panic: %v", err)
+	}
+	svc.DB.SetMaxOpenConns(2)
+	first, err := svc.DB.Conn(ctx)
+	if err != nil {
+		t.Fatalf("first connection: %v", err)
+	}
+	defer func() { _ = first.Close() }()
+	second, err := svc.DB.Conn(ctx)
+	if err != nil {
+		t.Fatalf("second connection: %v", err)
+	}
+	defer func() { _ = second.Close() }()
+	var month sql.NullInt64
+	if err := second.QueryRowContext(ctx, cashflowWriteStoredSQL, cashflowWriteSpendID).Scan(new(string), &month, new(sql.NullString), new(sql.NullInt64), new(string)); err != nil {
+		t.Fatalf("read from a second connection: %v", err)
+	}
+	if !month.Valid || month.Int64 != -1 {
+		t.Fatalf("month offset from a second connection = %+v, want -1", month)
+	}
+}
+
+// A seed release can add a name the owner already has. The seed provides it, so the list leaves it out.
+func TestRulesListLeavesOutNamesTheSeedProvides(t *testing.T) {
+	svc, spend := cashflowWriteSetup(t)
+	ctx := context.Background()
+	if err := db.InsertCashflowOwnerCategory(svc.DB, cashflowCatFakeOwned, cashflowCatStamp); err != nil {
+		t.Fatalf("insert owner category: %v", err)
+	}
+	if _, err := svc.DB.ExecContext(ctx, cashflowCatSeedOwnSQL, spend, cashflowCatStamp); err != nil {
+		t.Fatalf("store owner row with a seed name: %v", err)
+	}
+	list, err := svc.CashflowRulesList(ctx)
+	if err != nil {
+		t.Fatalf("rules list: %v", err)
+	}
+	seen := map[string]bool{}
+	for _, c := range list.OwnerCategories {
+		seen[c.Name] = true
+	}
+	if seen[spend] {
+		t.Fatalf("the list shows a seed name as an owner category")
+	}
+	if !seen[cashflowCatFakeOwned] {
+		t.Fatalf("the list lost an owner category it should show")
+	}
+}
+
+// A category deleted between the request and the lock is refused by a rule create, with nothing written.
+func TestCreateRuleCategoryDeletedBeforeLockIsRefused(t *testing.T) {
+	svc, _ := cashflowCatOwnedSetup(t)
+	ctx := context.Background()
+	var before string
+	d, err := ParseCashflowRuleBody(cashflowRuleBody(t, map[string]any{
+		"match": testfixture.Description("spend"), "account_type": "BANK", "result": map[string]any{"category": cashflowCatFakeOwned},
+	}))
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	beforeLock := func() {
+		if err := svc.DeleteCashflowOwnerCategory(ctx, cashflowCatFakeOwned); err != nil {
+			t.Errorf("concurrent delete: %v", err)
+		}
+		before = cashflowRuleState(t, svc)
+	}
+	if _, err := svc.createCashflowRule(ctx, d, beforeLock); err == nil {
+		t.Fatalf("rule naming a deleted category accepted")
+	}
+	if after := cashflowRuleState(t, svc); after != before {
+		t.Fatalf("db changed after a refused rule create\nbefore:\n%s\nafter:\n%s", before, after)
+	}
+}
+
+// A category deleted between the request and the lock is refused by a rule edit, with nothing written.
+func TestUpdateRuleCategoryDeletedBeforeLockIsRefused(t *testing.T) {
+	svc, spend := cashflowCatOwnedSetup(t)
+	ctx := context.Background()
+	id := cashflowRuleEditCreate(t, svc, map[string]any{
+		"match": testfixture.Description("spend"), "account_type": "BANK", "result": map[string]any{"category": spend},
+	})
+	var before string
+	edit := cashflowRuleEditBody(t, map[string]any{
+		"match": testfixture.Description("spend"), "account_type": "BANK", "result": map[string]any{"category": cashflowCatFakeOwned},
+		"revision": 1,
+	})
+	beforeLock := func() {
+		if err := svc.DeleteCashflowOwnerCategory(ctx, cashflowCatFakeOwned); err != nil {
+			t.Errorf("concurrent delete: %v", err)
+		}
+		before = cashflowRuleState(t, svc)
+	}
+	if _, err := svc.updateCashflowRule(ctx, id, edit, beforeLock); err == nil {
+		t.Fatalf("edit naming a deleted category accepted")
+	}
+	if after := cashflowRuleState(t, svc); after != before {
+		t.Fatalf("db changed after a refused rule edit\nbefore:\n%s\nafter:\n%s", before, after)
+	}
+}
+
+// cashflowCatOwnedSetup is cashflowCatOwned for a test that also needs a seed spending name.
+func cashflowCatOwnedSetup(t *testing.T) (*Service, string) {
+	t.Helper()
+	svc := cashflowCatOwned(t, cashflowCatFakeOwned)
+	return svc, cashflowWriteSpendingName(t, svc)
+}

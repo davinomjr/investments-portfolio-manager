@@ -65,6 +65,15 @@ func (s *Service) CashflowRulesList(ctx context.Context) (models.CashflowRulesLi
 
 	categories := make([]models.CashflowOwnerCategory, 0, len(names))
 	for _, name := range names {
+		// A later seed release can add a name the owner already has. The seed provides that name, so it
+		// is not listed as an owner category: the delete would only refuse it.
+		seeded, err := db.CashflowSeedCategoryStored(ctx, s.DB, name)
+		if err != nil {
+			return models.CashflowRulesList{}, err
+		}
+		if seeded {
+			continue
+		}
 		categories = append(categories, models.CashflowOwnerCategory{
 			Name:  name,
 			InUse: inUse[name],

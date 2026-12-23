@@ -147,7 +147,8 @@ const (
 )
 
 // CashflowCategoriesInUse returns the category names that an override of an existing transaction or any
-// stored rule names. The owner-category list and the delete both use it, so they agree.
+// stored rule names, matched exactly. The owner-category list and the delete both use it. A name the seed
+// also provides is never listed as an owner category, so this set is not consulted for it.
 func CashflowCategoriesInUse(ctx context.Context, q cashflowContextQuerier) (map[string]bool, error) {
 	rows, err := q.QueryContext(ctx, cashflowCategoriesInUseSQL)
 	if err != nil {

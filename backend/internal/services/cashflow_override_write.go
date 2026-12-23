@@ -174,24 +174,31 @@ func runCashflowLockedWrite[T any](s *Service, ctx context.Context, apply func(l
 	var zero T
 	conn, err := s.DB.Conn(ctx)
 	if err != nil {
-		return zero, fmt.Errorf("open override connection: %w", err)
+		return zero, fmt.Errorf("open write connection: %w", err)
 	}
 	defer func() { _ = conn.Close() }()
 
 	lockCtx := context.WithoutCancel(ctx)
 	// BEGIN IMMEDIATE takes the write lock before the first read, so a concurrent writer waits out busy_timeout.
 	if _, err := conn.ExecContext(lockCtx, cashflowBeginImmediateSQL); err != nil {
-		return zero, fmt.Errorf("begin override write: %w", err)
+		return zero, fmt.Errorf("begin write: %w", err)
 	}
+	// Unless the commit succeeded, the transaction is rolled back, also on a panic. A connection returned
+	// to the pool inside an open transaction would take later writes into it, and they would be lost.
+	committed := false
+	defer func() {
+		if !committed {
+			rollbackCashflowOverride(conn)
+		}
+	}()
 	out, err := apply(lockCtx, conn)
 	if err != nil {
-		rollbackCashflowOverride(conn)
 		return zero, err
 	}
 	if _, err := conn.ExecContext(lockCtx, cashflowCommitSQL); err != nil {
-		rollbackCashflowOverride(conn)
-		return zero, fmt.Errorf("commit override write: %w", err)
+		return zero, fmt.Errorf("commit write: %w", err)
 	}
+	committed = true
 	return out, nil
 }
 
