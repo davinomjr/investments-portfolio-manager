@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { sectionTitleId } from "@/components/cashflow-section";
 import { CashflowOverridePanel } from "@/components/cashflow-override-panel";
-import { useDetailOpenReport } from "@/components/cashflow-preview-gate";
 import { useCashflowOverrides } from "@/components/cashflow-override-context";
 import { Money } from "@/components/money";
 import { moreText } from "@/lib/cashflow-drilldown";
@@ -64,7 +63,6 @@ function errorText(error: unknown): string {
 export function CashflowReview({ review }: { review: Review }) {
   const [tab, setTab] = useState<ReviewTab>(REVIEW_TAB_ALL);
   const [selected, setSelected] = useState<CashflowReviewItem | null>(null);
-  useDetailOpenReport("review-override-panel", selected !== null);
   const groupRef = useRef<HTMLDivElement>(null);
   const { refreshVersion } = useCashflowOverrides();
   const tabs = reviewTabs(review);

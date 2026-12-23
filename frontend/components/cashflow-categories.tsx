@@ -29,8 +29,7 @@ export function CashflowCategories({ categories }: { categories: CategoriesRepor
   const sourceId = useId();
   const previewId = `${sourceId}-preview`;
   // Only hover and focus previews run here: a click opens the drill-down, never a pin.
-  const { preview, previewOpen, previewClear } = usePinnedDetail({ previewBlocked: usePreviewBlocked(sourceId) });
-  useDetailOpenReport(sourceId, target !== null);
+  const { preview, previewOpenPointer, previewOpenFocus, previewClear } = usePinnedDetail({ previewBlocked: usePreviewBlocked(sourceId) });
 
   if (categories.categories.length === 0) {
     return <p className={MUTED_NOTE_CLASS}>{EMPTY_TEXT}</p>;
@@ -50,9 +49,14 @@ export function CashflowCategories({ categories }: { categories: CategoriesRepor
     setTarget({ category: source.category, month });
   }
 
-  function openPreview(categoryIndex: number, month: string, element: HTMLElement) {
+  function openPointerPreview(categoryIndex: number, month: string, element: HTMLElement, pointerType: string) {
     setPreviewAnchor(element);
-    previewOpen(previewKey(categoryIndex, month));
+    previewOpenPointer(previewKey(categoryIndex, month), element, pointerType);
+  }
+
+  function openFocusPreview(categoryIndex: number, month: string, element: HTMLElement) {
+    setPreviewAnchor(element);
+    previewOpenFocus(previewKey(categoryIndex, month), element);
   }
 
   function clearPreview(categoryIndex: number, month: string) {
@@ -128,9 +132,9 @@ export function CashflowCategories({ categories }: { categories: CategoriesRepor
                     <button
                       type="button"
                       onClick={() => openCell(categoryIndex, cell.month)}
-                      onPointerEnter={(event) => openPreview(categoryIndex, cell.month, event.currentTarget)}
+                      onPointerEnter={(event) => openPointerPreview(categoryIndex, cell.month, event.currentTarget, event.pointerType)}
                       onPointerLeave={() => clearPreview(categoryIndex, cell.month)}
-                      onFocus={(event) => openPreview(categoryIndex, cell.month, event.currentTarget)}
+                      onFocus={(event) => openFocusPreview(categoryIndex, cell.month, event.currentTarget)}
                       onBlur={() => clearPreview(categoryIndex, cell.month)}
                       aria-describedby={preview === previewKey(categoryIndex, cell.month) ? previewId : undefined}
                       className={`${TEXT_BUTTON_CLASS} tabular-nums`}
@@ -152,7 +156,7 @@ export function CashflowCategories({ categories }: { categories: CategoriesRepor
       ) : null}
 
       {previewInfo !== null ? (
-        <PreviewBox id={previewId} label={previewInfo.label} anchor={previewAnchor}>
+        <PreviewBox id={previewId} anchor={previewAnchor}>
           <h3 className="min-w-0 break-words text-base font-semibold">{previewInfo.category}</h3>
           <p className={`mt-1 text-sm ${MUTED_TEXT_CLASS}`}>{previewInfo.month}</p>
           <ul className="mt-2 flex min-w-0 flex-col text-sm">
@@ -173,7 +177,6 @@ function previewKey(categoryIndex: number, month: string): string {
 }
 
 type PreviewInfo = {
-  label: string;
   category: string;
   month: string;
   amount: string;
@@ -181,27 +184,21 @@ type PreviewInfo = {
   difference: string;
 };
 
-// The label is read out without amounts, so hidden values never leak into a name.
 // Amounts render through Money in the box, where the values-hidden rule masks them.
+// formatBrl signs a negative difference; a positive one has no sign, as elsewhere on the page.
 function previewDetail(report: CategoriesReport, key: string): PreviewInfo | null {
   const [indexText, month] = key.split(PREVIEW_KEY_SEPARATOR);
   const source = report.categories[Number(indexText)];
   const cell = source?.months.find((item) => item.month === month);
   if (source === undefined || cell === undefined) return null;
-  const monthName = formatMonthLong(month);
-  const difference = source.average_cents === null || cell.cents === null ? NO_VALUE : signedBrl(cell.cents - source.average_cents);
+  const difference = source.average_cents === null ? NO_VALUE : formatBrl(cell.cents - source.average_cents);
   return {
-    label: `${source.category}, ${monthName}`,
     category: source.category,
-    month: monthName,
+    month: formatMonthLong(month),
     amount: formatBrl(cell.cents),
     average: formatBrl(source.average_cents),
     difference,
   };
-}
-
-function signedBrl(cents: number): string {
-  return cents > 0 ? `+${formatBrl(cents)}` : formatBrl(cents);
 }
 
 function PreviewLine({ label, text }: { label: string; text: string }) {

@@ -1,11 +1,13 @@
 "use client";
 
 import { useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
-import { placeTooltip, viewportRect } from "@/lib/cashflow-chart";
+import { placeTooltip, TOOLTIP_MARGIN_PX, viewportRect } from "@/lib/cashflow-chart";
 import { CARD_SOLID_BG_CLASS } from "@/lib/cashflow-style";
 
-const TOOLTIP_MARGIN_PX = 8;
+// Scroll is captured so a scrolled ancestor moves the anchor and the box follows it.
 const PLACEMENT_EVENTS = ["resize", "orientationchange"] as const;
+const SCROLL_EVENT = "scroll";
+const SCROLL_OPTIONS: AddEventListenerOptions = { capture: true, passive: true };
 
 // Positions a fixed box beside its anchor, inside the visual viewport. Position and
 // caps are written to the element, not held in React state: React would not rewrite
@@ -52,25 +54,18 @@ export function useFloatingPlacement(boxRef: RefObject<HTMLDivElement | null>, a
 
     place();
     for (const event of PLACEMENT_EVENTS) window.addEventListener(event, place);
+    document.addEventListener(SCROLL_EVENT, place, SCROLL_OPTIONS);
     return () => {
       for (const event of PLACEMENT_EVENTS) window.removeEventListener(event, place);
+      document.removeEventListener(SCROLL_EVENT, place, SCROLL_OPTIONS);
     };
   }, [anchor, boxRef]);
 }
 
 // A hover or focus preview: read-only, never takes pointer events, so it cannot
-// hold the hover it was opened by.
-export function PreviewBox({
-  id,
-  label,
-  anchor,
-  children,
-}: {
-  id: string;
-  label: string;
-  anchor: HTMLElement | null;
-  children: ReactNode;
-}) {
+// hold the hover it was opened by. It has no aria-label: the heading inside names
+// it, and aria-describedby on the anchor reads the content.
+export function PreviewBox({ id, anchor, children }: { id: string; anchor: HTMLElement | null; children: ReactNode }) {
   const boxRef = useRef<HTMLDivElement>(null);
   useFloatingPlacement(boxRef, anchor);
   return (
@@ -78,7 +73,6 @@ export function PreviewBox({
       ref={boxRef}
       id={id}
       role="tooltip"
-      aria-label={label}
       style={{ position: "fixed", left: 0, top: 0, visibility: "hidden", overflowY: "auto", pointerEvents: "none" }}
       className={`z-30 w-64 rounded-2xl border border-white/15 ${CARD_SOLID_BG_CLASS} p-4 shadow-xl`}
     >

@@ -51,7 +51,7 @@ export function CashflowTwelveMonthsChart({ months, onPin, dismissSignal }: Mont
 
   // This instance keeps the default: a page scroll closes the floating tooltip,
   // which is fixed to the viewport and would otherwise drift from its month.
-  const { pinned, preview, tap, dismiss, previewOpen, previewClear, containerRef } = usePinnedDetail({
+  const { pinned, preview, tap, dismiss, previewOpenPointer, previewOpenFocus, previewClear, containerRef } = usePinnedDetail({
     onEscape: () => restoreFocus(lastTappedRef.current),
     previewBlocked: usePreviewBlocked(id),
   });
@@ -141,9 +141,9 @@ export function CashflowTwelveMonthsChart({ months, onPin, dismissSignal }: Mont
                     aria-controls={expanded ? tooltipId : undefined}
                     aria-describedby={preview === month.month ? previewId : undefined}
                     onClick={() => handleTap(month.month)}
-                    onPointerEnter={() => previewOpen(month.month)}
+                    onPointerEnter={(event) => previewOpenPointer(month.month, event.currentTarget, event.pointerType)}
                     onPointerLeave={() => previewClear(month.month)}
-                    onFocus={() => previewOpen(month.month)}
+                    onFocus={(event) => previewOpenFocus(month.month, event.currentTarget)}
                     onBlur={() => previewClear(month.month)}
                     className={`relative h-full flex-1 ${HIT_TARGET_MIN_WIDTH_CLASS} rounded-xl transition-colors ${HIT_TARGET_FOCUS_CLASS} ${
                       expanded ? "bg-white/15" : HOVER_TINT_CLASS
@@ -172,7 +172,7 @@ export function CashflowTwelveMonthsChart({ months, onPin, dismissSignal }: Mont
         />
       ) : null}
       {previewMonth !== null ? (
-        <PreviewBox id={previewId} label={formatMonthLong(previewMonth.month)} anchor={previewAnchor}>
+        <PreviewBox id={previewId} anchor={previewAnchor}>
           <MonthDetail month={previewMonth} />
         </PreviewBox>
       ) : null}

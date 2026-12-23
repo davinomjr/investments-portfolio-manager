@@ -40,7 +40,7 @@ export function CashflowTwelveMonths({ months }: CashflowTwelveMonthsProps) {
 
   // The panel has its own Close button, an outside tap and Escape, so page
   // scroll must not close it: the panel sits below a table the reader scrolls.
-  const { pinned, preview, tap, dismiss, previewOpen, previewClear, containerRef } = usePinnedDetail({
+  const { pinned, preview, tap, dismiss, previewOpenPointer, previewOpenFocus, previewClear, containerRef } = usePinnedDetail({
     dismissOnScroll: false,
     onEscape: () => restoreFocus(lastTappedRef.current),
     previewBlocked: usePreviewBlocked(panelId),
@@ -58,9 +58,14 @@ export function CashflowTwelveMonths({ months }: CashflowTwelveMonthsProps) {
     restoreFocus(key);
   };
 
-  const openPreview = (key: string, element: HTMLElement) => {
+  const openPointerPreview = (key: string, element: HTMLElement, pointerType: string) => {
     setPreviewAnchor(element);
-    previewOpen(key);
+    previewOpenPointer(key, element, pointerType);
+  };
+
+  const openFocusPreview = (key: string, element: HTMLElement) => {
+    setPreviewAnchor(element);
+    previewOpenFocus(key, element);
   };
 
   if (months.length === 0) {
@@ -78,7 +83,7 @@ export function CashflowTwelveMonths({ months }: CashflowTwelveMonthsProps) {
 
   const cellHandlers = (month: string): CellHandlers => ({
     onClick: () => handleTap(month),
-    onPointerEnter: (event) => openPreview(month, event.currentTarget),
+    onPointerEnter: (event) => openPointerPreview(month, event.currentTarget, event.pointerType),
     onPointerLeave: () => previewClear(month),
   });
 
@@ -103,7 +108,8 @@ export function CashflowTwelveMonths({ months }: CashflowTwelveMonthsProps) {
                     describedBy={preview === column.month ? previewId : undefined}
                     panelId={panelId}
                     onTap={handleTap}
-                    onOpenPreview={openPreview}
+                    onOpenPointerPreview={openPointerPreview}
+                    onOpenFocusPreview={openFocusPreview}
                     onClearPreview={previewClear}
                     registerButton={registerButton}
                   />
@@ -129,7 +135,7 @@ export function CashflowTwelveMonths({ months }: CashflowTwelveMonthsProps) {
       </section>
 
       {previewMonth !== null ? (
-        <PreviewBox id={previewId} label={formatMonthLong(previewMonth.month)} anchor={previewAnchor}>
+        <PreviewBox id={previewId} anchor={previewAnchor}>
           <h3 className="min-w-0 break-words text-base font-semibold">{formatMonthLong(previewMonth.month)}</h3>
           <ul className="mt-2 flex min-w-0 flex-col">
             {detailRows(previewMonth).map((line) => (
@@ -148,7 +154,8 @@ function MonthHeader({
   describedBy,
   panelId,
   onTap,
-  onOpenPreview,
+  onOpenPointerPreview,
+  onOpenFocusPreview,
   onClearPreview,
   registerButton,
 }: {
@@ -157,7 +164,8 @@ function MonthHeader({
   describedBy: string | undefined;
   panelId: string;
   onTap: (key: string) => void;
-  onOpenPreview: (key: string, element: HTMLElement) => void;
+  onOpenPointerPreview: (key: string, element: HTMLElement, pointerType: string) => void;
+  onOpenFocusPreview: (key: string, element: HTMLElement) => void;
   onClearPreview: (key: string) => void;
   registerButton: (key: string, element: HTMLButtonElement | null) => void;
 }) {
@@ -170,9 +178,9 @@ function MonthHeader({
         aria-controls={panelId}
         aria-describedby={describedBy}
         onClick={() => onTap(column.month)}
-        onPointerEnter={(event: PointerEvent<HTMLButtonElement>) => onOpenPreview(column.month, event.currentTarget)}
+        onPointerEnter={(event: PointerEvent<HTMLButtonElement>) => onOpenPointerPreview(column.month, event.currentTarget, event.pointerType)}
         onPointerLeave={() => onClearPreview(column.month)}
-        onFocus={(event: FocusEvent<HTMLButtonElement>) => onOpenPreview(column.month, event.currentTarget)}
+        onFocus={(event: FocusEvent<HTMLButtonElement>) => onOpenFocusPreview(column.month, event.currentTarget)}
         onBlur={() => onClearPreview(column.month)}
         className={`flex min-h-11 w-full flex-col items-center justify-center gap-0.5 rounded-xl border px-2 py-1 transition-colors ${
           expanded ? "border-white/40 bg-white/15 text-white" : `border-transparent text-white/75 ${HOVER_BUTTON_CLASS}`
