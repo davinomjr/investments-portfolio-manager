@@ -82,16 +82,12 @@ func TestOwnerCategoryRuleResolvesAgainstOwnerCategory(t *testing.T) {
 	svc, owner := cashflowOwnerSetup(t)
 	ctx := context.Background()
 
-	resolved, err := db.ResolveCashflowRules(svc.DB, []config.CashflowRule{{
-		ID:          "rule-owner",
+	cashflowTestStoreRules(t, svc, []config.CashflowRule{{
+		ID:          "rule_owner",
 		Match:       cashflowOwnerSpend,
 		AccountType: config.RuleAccountBank,
 		Category:    owner,
 	}})
-	if err != nil {
-		t.Fatalf("ResolveCashflowRules with owner category: %v", err)
-	}
-	svc.CashflowRules = resolved
 
 	page, err := svc.CashflowTransactions(ctx, CashflowTransactionFilter{})
 	if err != nil {

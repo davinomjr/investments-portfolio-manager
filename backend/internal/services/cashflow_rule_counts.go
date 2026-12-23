@@ -3,6 +3,7 @@ package services
 import (
 	"fmt"
 
+	"investments-portfolio-manager/backend/internal/db"
 	"investments-portfolio-manager/backend/internal/models"
 )
 
@@ -37,6 +38,19 @@ func (d cashflowData) cashflowRuleCounts(rows []cashflowClassified) []models.Cas
 // cashflowSameOutcome compares what the owner sees: bucket, sub, category and review reason.
 func cashflowSameOutcome(a, b cashflowResult) bool {
 	return a.Bucket == b.Bucket && a.Sub == b.Sub && a.Category == b.Category && a.ReviewReason == b.ReviewReason
+}
+
+// cashflowSkippedRuleWarnings warns on each stored rule the validator refused, with its match text,
+// so the owner can find and fix or delete it. The rule does not apply; older rules still do.
+func cashflowSkippedRuleWarnings(skipped []db.SkippedCashflowRule) []models.CashflowWarning {
+	out := []models.CashflowWarning{}
+	for _, s := range skipped {
+		out = append(out, models.CashflowWarning{
+			Code:    models.CashflowWarningRuleSkipped,
+			Message: fmt.Sprintf("Rule %q is not applied: %s.", s.Match, s.Problem),
+		})
+	}
+	return out
 }
 
 // cashflowRuleWarnings warns on a rule that decided no row or changed none. Messages carry the id only.

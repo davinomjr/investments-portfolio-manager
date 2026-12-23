@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"investments-portfolio-manager/backend/internal/config"
-	"investments-portfolio-manager/backend/internal/db"
 	"investments-portfolio-manager/backend/internal/testfixture"
 )
 
@@ -22,11 +21,7 @@ func cashflowManualSetup(t *testing.T) (*Service, string) {
 		ID: "manual_exchange", Match: testfixture.Description("exchange"), AccountType: config.RuleAccountBank,
 		Direction: config.RuleDirectionDebit, Class: classSpending,
 	}}
-	resolved, err := db.ResolveCashflowRules(svc.DB, rules)
-	if err != nil {
-		t.Fatalf("ResolveCashflowRules: %v", err)
-	}
-	svc.CashflowRules = resolved
+	cashflowTestStoreRules(t, svc, rules)
 	return svc, cat
 }
 
@@ -174,11 +169,7 @@ func TestPatchCashflowOverrideReviewedDropsTypedCategoryOnlyWithoutRule(t *testi
 			const cat = "Salary"
 			cashflowManualDropRow(t, svc, cat, tt.class, tt.desc, tt.date, tt.status)
 			if tt.rule != nil {
-				resolved, err := db.ResolveCashflowRules(svc.DB, []config.CashflowRule{*tt.rule})
-				if err != nil {
-					t.Fatalf("ResolveCashflowRules: %v", err)
-				}
-				svc.CashflowRules = resolved
+				cashflowTestStoreRules(t, svc, []config.CashflowRule{*tt.rule})
 			}
 			before := cashflowWriteDump(t, svc)
 			_, err := svc.PatchCashflowOverride(ctx, cashflowManualDropID, cashflowWriteParse(t, `{"reviewed":true}`))
@@ -229,14 +220,10 @@ func TestCashflowNaturalKindWithoutRulesGatesCategoryEdit(t *testing.T) {
 		Description: testfixture.Description("natural bill"), Amount: -40, Type: txTypeDebit, Status: txStatusPosted,
 		PluggyCategoryID: cashflowWriteClassID(t, svc, classCardPayment),
 	}, "")
-	resolved, err := db.ResolveCashflowRules(svc.DB, []config.CashflowRule{{
+	cashflowTestStoreRules(t, svc, []config.CashflowRule{{
 		ID: "natural_spend", Match: testfixture.Description("natural bill"), AccountType: config.RuleAccountBank,
 		Direction: config.RuleDirectionDebit, Class: classSpending,
 	}})
-	if err != nil {
-		t.Fatalf("ResolveCashflowRules: %v", err)
-	}
-	svc.CashflowRules = resolved
 
 	tx, err := svc.cashflowTransactionByID(ctx, cashflowManualDropID)
 	if err != nil {

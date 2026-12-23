@@ -36,13 +36,11 @@ func rulesScenarioSummary(t *testing.T) (models.CashflowSummary, config.Cashflow
 	if err != nil {
 		t.Fatalf("load cashflow env: %v", err)
 	}
-	resolved, err := db.ResolveCashflowRules(database, cashflow.Rules)
-	if err != nil {
-		t.Fatalf("resolve rules against the seed: %v", err)
+	if n, err := db.ImportCashflowRules(database, rulesJSON); err != nil || n != len(cashflow.Rules) {
+		t.Fatalf("import rules = %d, %v; want %d, nil", n, err, len(cashflow.Rules))
 	}
 	cfg := config.Config{DefaultUserID: 1, PluggyItemIDs: buildConfig().PluggyItemIDs, Cashflow: cashflow}
 	svc := services.New(database, cfg)
-	svc.CashflowRules = resolved
 	summary, err := svc.CashflowSummary(context.Background())
 	if err != nil {
 		t.Fatalf("cashflow summary: %v", err)

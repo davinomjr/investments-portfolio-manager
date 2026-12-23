@@ -364,14 +364,10 @@ func TestCashflowRulesRetroactiveSummary(t *testing.T) {
 	}, "")
 	before := cfSumMonth(t, cfSumMust(t, svc), "2026-09")
 
-	rules, err := db.ResolveCashflowRules(svc.DB, []config.CashflowRule{{
+	cashflowTestStoreRules(t, svc, []config.CashflowRule{{
 		ID: "issuer_c_bill", Match: "bill payment text", AccountType: config.RuleAccountBank,
 		Direction: config.RuleDirectionDebit, Class: classCardPayment,
 	}})
-	if err != nil {
-		t.Fatalf("ResolveCashflowRules: %v", err)
-	}
-	svc.CashflowRules = rules
 	after := cfSumMonth(t, cfSumMust(t, svc), "2026-09")
 
 	if got := before.SpendingCents - after.SpendingCents; got != 7000 {

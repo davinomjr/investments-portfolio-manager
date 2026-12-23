@@ -18,6 +18,38 @@ type ResolvedCashflowRule struct {
 	MoveType string
 }
 
+// SkippedCashflowRule is a stored rule the validator refused. Match is its text, shown in the summary warning.
+type SkippedCashflowRule struct {
+	ID, Match, Problem string
+}
+
+// LoadCashflowRules reads the stored rules, highest position first, and checks each with the shared validator.
+// A refused rule is returned in skipped and does not stop the rules after it.
+func LoadCashflowRules(q cashflowQuerier) ([]ResolvedCashflowRule, []SkippedCashflowRule, error) {
+	stored, err := ListCashflowRules(q)
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(stored) == 0 {
+		return nil, nil, nil
+	}
+	kinds, err := cashflowCategoryKinds(q)
+	if err != nil {
+		return nil, nil, err
+	}
+	var rules []ResolvedCashflowRule
+	var skipped []SkippedCashflowRule
+	for _, r := range stored {
+		resolved, problem := ValidateStoredCashflowRule(r, kinds)
+		if problem != "" {
+			skipped = append(skipped, SkippedCashflowRule{ID: r.ID, Match: r.Match, Problem: problem})
+			continue
+		}
+		rules = append(rules, resolved)
+	}
+	return rules, skipped, nil
+}
+
 // ResolveCashflowRules checks the rules against the migrated seed and returns them with their class resolved.
 // Errors are a *CashflowImportError: a rule index for a rule that fails, a database error otherwise.
 func ResolveCashflowRules(database *sql.DB, rules []config.CashflowRule) ([]ResolvedCashflowRule, error) {

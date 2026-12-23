@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"investments-portfolio-manager/backend/internal/config"
-	"investments-portfolio-manager/backend/internal/db"
 )
 
 // Fake data only. Match texts are fake needles; expected values are hand-written.
@@ -71,11 +70,7 @@ func rqSeed(t *testing.T, rules bool, reviewed map[string]string) *Service {
 	t.Helper()
 	svc := cashflowOracleSeed(t, rqRows())
 	if rules {
-		resolved, err := db.ResolveCashflowRules(svc.DB, append(rqRules(), casesRules()...))
-		if err != nil {
-			t.Fatalf("ResolveCashflowRules: %v", err)
-		}
-		svc.CashflowRules = resolved
+		cashflowTestStoreRules(t, svc, append(rqRules(), casesRules()...))
 	}
 	for id, cat := range reviewed {
 		if _, err := svc.DB.Exec(cashflowReviewOverride, id, cat, cashflowReviewedStored); err != nil {

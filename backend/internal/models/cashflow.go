@@ -187,6 +187,7 @@ const (
 	CashflowWarningUnparsedDates            CashflowWarningCode = "unparsed_dates"
 	CashflowWarningRuleUnmatched            CashflowWarningCode = "rule_unmatched"
 	CashflowWarningRuleUnchanged            CashflowWarningCode = "rule_unchanged"
+	CashflowWarningRuleSkipped              CashflowWarningCode = "rule_skipped"
 )
 
 // CashflowRuleCounts reports one description rule over all months. It carries the rule id only.
@@ -218,7 +219,7 @@ type CashflowObservabilityAccount struct {
 	HasTransactions        bool   `json:"has_transactions"`
 }
 
-// CashflowWarning is a fixed-text notice. Message never carries configured values; Count is
+// CashflowWarning is a notice. Message carries no configured values, except a skipped rule's match text; Count is
 // set only where a number of items is meaningful.
 type CashflowWarning struct {
 	Code    CashflowWarningCode `json:"code"`
