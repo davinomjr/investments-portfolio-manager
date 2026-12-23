@@ -118,26 +118,21 @@ func TestCreateCashflowRuleNewCategoryIsStoredWithRule(t *testing.T) {
 
 // Each step is forced to fail in turn. The save must return the error and leave every table as it was.
 func TestCreateCashflowRuleFaultAtEachStepLeavesDBIdentical(t *testing.T) {
-	steps := []struct {
-		name, step string
-		fields     map[string]any
-	}{
-		{"category insert", cashflowRuleStepCategory, map[string]any{"new_category": cashflowRuleCreateNewCat, "result": map[string]any{}}},
-		{"rule insert", cashflowRuleStepRule, nil},
-		{"override clear", cashflowRuleStepClear, nil},
-		{"month change", cashflowRuleStepMonth, nil},
+	// Every case creates a category, so a failure after the category insert has one to leave behind.
+	steps := []struct{ name, step string }{
+		{"category insert", cashflowRuleStepCategory},
+		{"rule insert", cashflowRuleStepRule},
+		{"override clear", cashflowRuleStepClear},
+		{"month change", cashflowRuleStepMonth},
 	}
 	for _, tt := range steps {
 		t.Run(tt.name, func(t *testing.T) {
-			svc, spendName := cashflowRuleSetup(t)
+			svc, _ := cashflowRuleSetup(t)
 			before := cashflowRuleState(t, svc)
 			fields := map[string]any{
 				"match": testfixture.Description("spend"), "account_type": "BANK",
-				"result": map[string]any{"category": spendName}, "transaction_id": cashflowWriteSpendID, "month_offset": 1,
-			}
-			if tt.fields != nil {
-				fields["new_category"] = tt.fields["new_category"]
-				fields["result"] = map[string]any{}
+				"result": map[string]any{}, "new_category": cashflowRuleCreateNewCat,
+				"transaction_id": cashflowWriteSpendID, "month_offset": 1,
 			}
 			svc.cashflowRuleFault = func(step string) error {
 				if step == tt.step {
