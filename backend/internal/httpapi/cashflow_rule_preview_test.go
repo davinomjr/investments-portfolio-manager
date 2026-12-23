@@ -27,24 +27,40 @@ func postCashflowRulePreview(t *testing.T, h http.Handler, body string, authed b
 	return rec
 }
 
-// cashflowRulePreviewState counts what a preview must leave alone.
+// cashflowRulePreviewState is the contents of every table a save can touch, row by row, so a changed value
+// anywhere shows up in the comparison.
 func cashflowRulePreviewState(t *testing.T, database *sql.DB) string {
 	t.Helper()
-	var rules, overrides, owners int
-	queries := []struct {
-		sql string
-		dst *int
-	}{
-		{`SELECT COUNT(*) FROM cashflow_rules`, &rules},
-		{`SELECT COUNT(*) FROM transaction_overrides`, &overrides},
-		{`SELECT COUNT(*) FROM cashflow_owner_categories`, &owners},
-	}
-	for _, q := range queries {
-		if err := database.QueryRow(q.sql).Scan(q.dst); err != nil {
-			t.Fatalf("count: %v", err)
+	var b strings.Builder
+	for _, table := range []string{"cashflow_rules", "transaction_overrides", "cashflow_owner_categories", "cashflow_meta"} {
+		rows, err := database.Query("SELECT * FROM " + table + " ORDER BY 1, 2")
+		if err != nil {
+			t.Fatalf("dump %s: %v", table, err)
+		}
+		cols, err := rows.Columns()
+		if err != nil {
+			t.Fatalf("columns %s: %v", table, err)
+		}
+		for rows.Next() {
+			vals := make([]sql.NullString, len(cols))
+			ptrs := make([]any, len(cols))
+			for i := range vals {
+				ptrs[i] = &vals[i]
+			}
+			if err := rows.Scan(ptrs...); err != nil {
+				t.Fatalf("scan %s: %v", table, err)
+			}
+			b.WriteString(table)
+			for _, v := range vals {
+				fmt.Fprintf(&b, "|%q", v.String)
+			}
+			b.WriteString("\n")
+		}
+		if err := rows.Close(); err != nil {
+			t.Fatalf("close %s: %v", table, err)
 		}
 	}
-	return fmt.Sprintf("%d/%d/%d", rules, overrides, owners)
+	return b.String()
 }
 
 func TestCashflowRulePreviewRequiresAuth401(t *testing.T) {

@@ -9,20 +9,14 @@ import (
 	"investments-portfolio-manager/backend/internal/models"
 )
 
-// Paging of the matching rows in a preview. A zero size takes the default; a larger one is clamped.
-const (
-	cashflowPreviewDefaultPageSize = 100
-	cashflowPreviewMaxPageSize     = 500
-)
-
-// CashflowRulePreviewFilter pages the matching rows of a preview.
+// CashflowRulePreviewFilter pages the matching rows of a preview. A zero page size takes the row default.
 type CashflowRulePreviewFilter struct {
 	Page, PageSize int
 }
 
-// PreviewCashflowRule classifies every row twice, as stored and with the draft applied, and reports the
-// difference. It reads only: no write lock is taken and nothing is stored. A category the draft names is
-// checked as on create, but not stored; the draft's row, when named, loses its manual edit in the second pass.
+// PreviewCashflowRule classifies every row as stored and again with the draft saved, and reports the
+// difference. It reads only: no write lock is taken and nothing is stored. The checks run in the order
+// create runs them, so a refusal names the same error. A draft whose row the save would refuse reports no change.
 func (s *Service) PreviewCashflowRule(ctx context.Context, d CashflowRuleDraft, f CashflowRulePreviewFilter) (models.CashflowRulePreview, error) {
 	if err := checkCashflowRuleDraft(d); err != nil {
 		return models.CashflowRulePreview{}, err
@@ -30,15 +24,6 @@ func (s *Service) PreviewCashflowRule(ctx context.Context, d CashflowRuleDraft, 
 	data, err := s.loadCashflow(ctx)
 	if err != nil {
 		return models.CashflowRulePreview{}, err
-	}
-	var in cashflowInput
-	rowIndex := -1
-	if d.TransactionIDSet {
-		rowIndex = cashflowInputIndex(data, d.TransactionID)
-		if rowIndex < 0 {
-			return models.CashflowRulePreview{}, ErrCashflowTransactionNotFound
-		}
-		in = data.Inputs[rowIndex]
 	}
 	kinds := cashflowRuleKinds(data)
 	newCategory := ""
@@ -53,6 +38,12 @@ func (s *Service) PreviewCashflowRule(ctx context.Context, d CashflowRuleDraft, 
 		newCategory = stored
 		kinds[stored] = kindSpending
 	}
+	rowIndex := -1
+	if d.TransactionIDSet {
+		if rowIndex = cashflowInputIndex(data, d.TransactionID); rowIndex < 0 {
+			return models.CashflowRulePreview{}, ErrCashflowTransactionNotFound
+		}
+	}
 	id, err := db.NewCashflowRuleID()
 	if err != nil {
 		return models.CashflowRulePreview{}, err
@@ -62,52 +53,66 @@ func (s *Service) PreviewCashflowRule(ctx context.Context, d CashflowRuleDraft, 
 		return models.CashflowRulePreview{}, err
 	}
 
-	after := data.withDraftRule(resolved, newCategory, d, rowIndex)
+	draft := data.withDraftState(cashflowPreviewRules(data, resolved, kinds), newCategory, d, rowIndex)
 	before := data.classifyAll()
-	withDraft := after.classifyAll()
-	beforeMonths := cashflowMonthSummaries(before)
-	afterMonths := cashflowMonthSummaries(withDraft)
-
 	out := models.CashflowRulePreview{AccountType: string(d.AccountType)}
-	if d.TransactionIDSet {
-		decided := checkRuleDecidesRow(in, resolved, after) == nil
+	decided := true
+	if rowIndex >= 0 {
+		decided = checkRuleDecidesRow(data.Inputs[rowIndex], resolved, draft) == nil
 		out.TransactionDecided = &decided
 	}
+	// A refused save leaves the stored state as it is, so the comparison and the keep count read that state.
+	after, inputs := before, data.Inputs
+	if decided {
+		after, inputs = draft.classifyAll(), draft.Inputs
+	}
+
 	changedMonths := map[string]bool{}
 	var matched []int
 	for i, row := range data.Inputs {
 		if row.AccountType == string(d.AccountType) {
 			out.Total++
 		}
-		isMatch := cashflowPreviewMatches(row, resolved)
-		if isMatch {
+		if cashflowPreviewMatches(row, resolved) {
 			matched = append(matched, i)
 			out.Matches++
-			if i != rowIndex && cashflowPreviewManual(row) {
+			if cashflowPreviewManual(inputs[i]) {
 				out.KeepManualEdit++
 			}
 		}
-		if cashflowPreviewSame(before[i].Result, withDraft[i].Result) {
+		if cashflowPreviewSame(before[i].Result, after[i].Result) {
 			continue
 		}
 		out.Changed++
-		for _, m := range []string{before[i].Result.EffectiveMonth, withDraft[i].Result.EffectiveMonth} {
+		for _, m := range []string{before[i].Result.EffectiveMonth, after[i].Result.EffectiveMonth} {
 			if m != "" {
 				changedMonths[m] = true
 			}
 		}
 	}
-	out.Months = cashflowPreviewMonths(changedMonths, beforeMonths, afterMonths)
+	out.Months = cashflowPreviewMonths(changedMonths, cashflowMonthSummaries(before), cashflowMonthSummaries(after))
 	out.ChangedMonths = len(out.Months)
-	out.Rows = cashflowPreviewPage(data, matched, before, withDraft, rowIndex, f)
+	out.Rows = cashflowPreviewRows(matched, inputs, before, after, f)
 	return out, nil
 }
 
-// withDraftRule is the state with the draft as the newest rule, its category known and, for the named row,
-// the manual edit cleared and the month offset replaced, as a save would leave it.
-func (d cashflowData) withDraftRule(rule db.ResolvedCashflowRule, newCategory string, draft CashflowRuleDraft, rowIndex int) cashflowData {
+// cashflowPreviewRules is the rule list after the save: the draft first, then every stored rule the kinds now
+// accept, in stored order. A stored rule skipped for an unknown category comes back when the save creates it.
+func cashflowPreviewRules(data cashflowData, draft db.ResolvedCashflowRule, kinds map[string]string) []db.ResolvedCashflowRule {
+	out := []db.ResolvedCashflowRule{draft}
+	for _, st := range data.StoredRules {
+		if r, problem := db.ValidateStoredCashflowRule(st.Stored, kinds); problem == "" {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// withDraftState is the state after the save: the rule list, the new category known, and the named row with
+// its manual edit cleared and its month offset replaced, as a save leaves it.
+func (d cashflowData) withDraftState(rules []db.ResolvedCashflowRule, newCategory string, draft CashflowRuleDraft, rowIndex int) cashflowData {
 	out := d
-	out.Rules = append([]db.ResolvedCashflowRule{rule}, d.Rules...)
+	out.Rules = rules
 	out.SpendingCategories = maps.Clone(d.SpendingCategories)
 	out.SeedCategories = maps.Clone(d.SeedCategories)
 	if newCategory != "" {
@@ -116,7 +121,7 @@ func (d cashflowData) withDraftRule(rule db.ResolvedCashflowRule, newCategory st
 	}
 	out.Inputs = slices.Clone(d.Inputs)
 	for i := range out.Inputs {
-		out.Inputs[i].Rules = out.Rules
+		out.Inputs[i].Rules = rules
 		out.Inputs[i].SpendingCategories = out.SpendingCategories
 		if i == rowIndex {
 			out.Inputs[i].Override = cashflowDraftOverride(d.Inputs[i], draft)
@@ -189,27 +194,22 @@ func cashflowPreviewMonths(changed map[string]bool, before, after map[string]cas
 	return out
 }
 
-// cashflowPreviewPage returns one page of the matching rows, newest first, the order of the transactions list.
-func cashflowPreviewPage(data cashflowData, matched []int, before, after []cashflowClassified, rowIndex int, f CashflowRulePreviewFilter) models.CashflowRulePreviewRows {
-	size := f.PageSize
-	if size <= 0 {
-		size = cashflowPreviewDefaultPageSize
-	}
-	size = min(size, cashflowPreviewMaxPageSize)
-	page := max(f.Page, 1)
+// cashflowPreviewRows returns one page of the matching rows, newest first, the order of the transactions list.
+// matched holds indexes into the loaded rows; inputs, before and after are indexed the same way.
+func cashflowPreviewRows(matched []int, inputs []cashflowInput, before, after []cashflowClassified, f CashflowRulePreviewFilter) models.CashflowRulePreviewRows {
+	page, size := cashflowPageBounds(f.Page, f.PageSize)
 	out := models.CashflowRulePreviewRows{Page: page, PageSize: size, Total: len(matched), Items: []models.CashflowRulePreviewRow{}}
 	// The loader sorts rows by date then id ascending, so walking it backwards gives the list order.
 	newestFirst := slices.Clone(matched)
 	slices.Reverse(newestFirst)
-	start := (page - 1) * size
-	for i := start; i < len(newestFirst) && i < start+size; i++ {
-		idx := newestFirst[i]
-		in := data.Inputs[idx]
+	start, end := cashflowPageSpan(len(newestFirst), page, size)
+	for _, idx := range newestFirst[start:end] {
+		in := inputs[idx]
 		out.Items = append(out.Items, models.CashflowRulePreviewRow{
 			ID:          in.Row.ID,
 			Date:        in.Row.Date,
 			Description: in.Row.Description,
-			ManualEdit:  idx != rowIndex && cashflowPreviewManual(in),
+			ManualEdit:  cashflowPreviewManual(in),
 			Changed:     !cashflowPreviewSame(before[idx].Result, after[idx].Result),
 			Before:      cashflowPreviewOutcome(before[idx].Result),
 			After:       cashflowPreviewOutcome(after[idx].Result),
