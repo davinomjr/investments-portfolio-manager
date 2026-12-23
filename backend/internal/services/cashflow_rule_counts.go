@@ -1,0 +1,57 @@
+package services
+
+import (
+	"fmt"
+
+	"investments-portfolio-manager/backend/internal/models"
+)
+
+// cashflowRuleCounts counts, per configured rule, the rows it decided and the rows whose
+// outcome it changed against the same row without rules. Output follows the configured order.
+func (d cashflowData) cashflowRuleCounts(rows []cashflowClassified) []models.CashflowRuleCounts {
+	out := make([]models.CashflowRuleCounts, 0, len(d.Rules))
+	index := make(map[string]int, len(d.Rules))
+	for _, r := range d.Rules {
+		index[r.Rule.ID] = len(out)
+		out = append(out, models.CashflowRuleCounts{ID: r.Rule.ID})
+	}
+	for _, row := range rows {
+		id := row.Result.RuleID
+		if id == "" {
+			continue
+		}
+		i := index[id]
+		out[i].Applied++
+		in := d.effectiveInput(row.Input)
+		in.Rules = nil
+		if !cashflowSameOutcome(classifyCashflowWithoutRules(in), row.Result) {
+			out[i].Changed++
+		}
+	}
+	return out
+}
+
+// cashflowSameOutcome compares what the owner sees: bucket, sub, category and review reason.
+func cashflowSameOutcome(a, b cashflowResult) bool {
+	return a.Bucket == b.Bucket && a.Sub == b.Sub && a.Category == b.Category && a.ReviewReason == b.ReviewReason
+}
+
+// cashflowRuleWarnings warns on a rule that decided no row or changed none. Messages carry the id only.
+func cashflowRuleWarnings(counts []models.CashflowRuleCounts) []models.CashflowWarning {
+	out := []models.CashflowWarning{}
+	for _, c := range counts {
+		if c.Applied == 0 {
+			out = append(out, models.CashflowWarning{
+				Code:    models.CashflowWarningRuleUnmatched,
+				Message: fmt.Sprintf("Rule %s matches no rows.", c.ID),
+			})
+		}
+		if c.Changed == 0 {
+			out = append(out, models.CashflowWarning{
+				Code:    models.CashflowWarningRuleUnchanged,
+				Message: fmt.Sprintf("Rule %s changes no rows.", c.ID),
+			})
+		}
+	}
+	return out
+}

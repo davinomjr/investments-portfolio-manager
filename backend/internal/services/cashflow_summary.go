@@ -60,6 +60,8 @@ func (s *Service) CashflowSummary(ctx context.Context) (models.CashflowSummary, 
 	summary.Warnings, summary.InvestedUnreliable = cashflowConfigWarnings(cfg, missingTickers)
 	summary.Outputs.InvestedUnreliable = summary.InvestedUnreliable
 	summary.Warnings = append(summary.Warnings, cashflowRowWarnings(d, rows, cfg.SourceComplete())...)
+	summary.Rules = d.cashflowRuleCounts(rows)
+	summary.Warnings = append(summary.Warnings, cashflowRuleWarnings(summary.Rules)...)
 	if summary.Observability, err = s.cashflowObservability(ctx, d, rows); err != nil {
 		return models.CashflowSummary{}, err
 	}

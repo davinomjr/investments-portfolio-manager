@@ -152,6 +152,38 @@ func privScanNeedles() []privScanNeedle {
 	return needles
 }
 
+// privScanRuleAlpha and privScanRuleBeta are rule match strings. They appear in
+// no fixture description, so any hit in a response, log, error or dump is a leak.
+const (
+	privScanRuleAlpha = "fake rule alpha text"
+	privScanRuleBeta  = "fake rule beta text"
+	privScanRuleProbe = "rule text leak probe"
+)
+
+// privScanRules: one bank rule and one card rule, both with match strings that
+// no description contains. Their ids are safe to appear in responses.
+func privScanRules() []config.CashflowRule {
+	return []config.CashflowRule{
+		{ID: "privscan_alpha", Match: privScanRuleAlpha, AccountType: config.RuleAccountBank,
+			Direction: config.RuleDirectionDebit, Class: e2eSpendingClass},
+		{ID: "privscan_beta", Match: privScanRuleBeta, AccountType: config.RuleAccountCredit,
+			Direction: config.RuleDirectionDebit, Category: e2eGroceriesName},
+	}
+}
+
+// privScanRuleNeedles are the rule match strings and a neutral probe, checked
+// by substring over every sample.
+func privScanRuleNeedles() []privScanNeedle {
+	var out []privScanNeedle
+	for _, s := range []string{privScanRuleAlpha, privScanRuleBeta, privScanRuleProbe} {
+		text := s
+		out = append(out, privScanNeedle{label: "needle " + text, match: func(in string) bool {
+			return strings.Contains(in, text)
+		}})
+	}
+	return out
+}
+
 // privScanHits returns the labels of every needle that matches text. The
 // text itself is never returned, so a failure cannot echo a secret.
 func privScanHits(text string, needles []privScanNeedle) []string {
@@ -229,12 +261,19 @@ func privScanSetup(t *testing.T) *e2eFixture {
 			ConnectedISPBs:     []string{privScanConnectedISPB},
 		},
 	}
+	cfg.Cashflow.Rules = privScanRules()
 	database := newTestDB(t)
 	// Startup runs this before serving, and it is what writes cashflow_meta.
 	if _, err := db.ResetHistoryOnSourceChange(database, cfg.Cashflow.SourceComplete(), cfg.Cashflow.SourceFingerprint()); err != nil {
 		t.Fatalf("source fingerprint: %v", err)
 	}
-	e := &e2eFixture{t: t, db: database, fake: fake, h: New(services.New(database, cfg), cfg), cur: cur}
+	resolved, err := db.ResolveCashflowRules(database, cfg.Cashflow.Rules)
+	if err != nil {
+		t.Fatalf("resolve rules: %v", err)
+	}
+	svc := services.New(database, cfg)
+	svc.CashflowRules = resolved
+	e := &e2eFixture{t: t, db: database, fake: fake, h: New(svc, cfg), cur: cur}
 	for _, m := range []struct{ cat, class, owner string }{
 		{e2eSalaryCat, e2eSalaryClass, ""},
 		{e2eGroceriesCat, e2eSpendingClass, e2eGroceriesName},
@@ -565,8 +604,21 @@ func TestCashflowPrivacyScanWholeFeatureThroughHTTP(t *testing.T) {
 		t.Errorf("cashflow_meta keys = %v, want only %q", metaKeys, privScanMetaKey)
 	}
 
+	// The rule ids must reach the summary, or the rule path was never exercised.
+	summaryBody := ""
+	for _, s := range samples {
+		if s.where == "summary" {
+			summaryBody = s.text
+		}
+	}
+	for _, id := range []string{"privscan_alpha", "privscan_beta"} {
+		if !strings.Contains(summaryBody, id) {
+			t.Errorf("summary has no rules entry for %s", id)
+		}
+	}
+
 	// Scan everything. A hit names where and which needle, never the value.
-	needles := privScanNeedles()
+	needles := append(privScanNeedles(), privScanRuleNeedles()...)
 	scanned := 0
 	for _, s := range samples {
 		if s.text != "" {
