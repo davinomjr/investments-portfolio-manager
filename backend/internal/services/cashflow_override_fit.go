@@ -122,9 +122,8 @@ func cashflowApplyOverrideFields(cur cashflowOverrideFields, p cashflowOverrideP
 		}
 	}
 
-	// An explicit spending or income kind with no category must fall back to the
-	// seed mapping, and that mapping must fit the kind.
-	// The rule-aware mapped category must fit, and must be the one the classifier shows under this kind.
+	// An explicit spending or income kind with no category takes the rule-aware mapped category:
+	// it must fit the kind and be the category the classifier shows under that kind.
 	if out.Kind != nil && out.Category == "" {
 		switch *out.Kind {
 		case kindSpending:

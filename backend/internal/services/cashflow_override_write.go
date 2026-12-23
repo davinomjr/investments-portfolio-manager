@@ -299,7 +299,9 @@ func cashflowNaturalKind(in cashflowInput) string {
 // cashflowMappedCategory is the owner category the classifier gives the row without its kind:
 // the rule's when a rule decides it, else the seed's. Only spending and income classes map.
 func cashflowMappedCategory(in cashflowInput) string {
+	// Probed as posted, like the natural kind, so a future pending row maps as its posted twin would.
 	probe := in
+	probe.Row.Status = txStatusPosted
 	if in.Override != nil && in.Override.Kind != nil {
 		o := *in.Override
 		o.Kind = nil

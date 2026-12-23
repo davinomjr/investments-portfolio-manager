@@ -114,6 +114,33 @@ describe("reviewActionFor", () => {
   });
 });
 
+describe("reviewActionFor on a reviewed row with a stored category", () => {
+  it("offers Mark Reviewed when the stored category is not the one the row shows", () => {
+    const stale = row({
+      category: "fake-spend-a",
+      override: { category: "fake-income-a", month_offset: null, kind: null, reviewed: true },
+    });
+    expect(reviewActionFor(stale)).toBe(REVIEW_ACTION.MARK_REVIEWED);
+  });
+
+  it("offers Mark Unreviewed when the stored category is the one the row shows", () => {
+    const shown = row({
+      category: "fake-spend-a",
+      override: { category: "fake-spend-a", month_offset: null, kind: null, reviewed: true },
+    });
+    expect(reviewActionFor(shown)).toBe(REVIEW_ACTION.MARK_UNREVIEWED);
+  });
+
+  it("sends only reviewed:true for the Mark Reviewed action on a row with a stale category", () => {
+    const stale = row({
+      category: "fake-spend-a",
+      override: { category: "fake-income-a", month_offset: null, kind: null, reviewed: true },
+    });
+    const action = reviewActionFor(stale);
+    expect(buildOverridePatch(stale, formFromRow(stale), action, CATEGORIES)).toEqual({ reviewed: true });
+  });
+});
+
 describe("buildOverridePatch", () => {
   const patch = (r: CashflowTransaction, form: OverrideForm, action: ReviewAction = REVIEW_ACTION.SAVE) =>
     buildOverridePatch(r, form, action, CATEGORIES);

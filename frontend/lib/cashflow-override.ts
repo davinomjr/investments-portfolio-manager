@@ -72,9 +72,14 @@ export function monthOffsetOptions(date: string): MonthOffsetOption[] {
   });
 }
 
-// Mark Unreviewed is offered only on a row already marked reviewed.
+// Mark Unreviewed is offered only on a row already marked reviewed and showing its stored category.
+// A stored category the row no longer shows is one its kind does not take: Mark Reviewed drops it,
+// so the row can leave the queue.
 export function reviewActionFor(row: CashflowTransaction): ReviewAction {
-  return row.override?.reviewed === true ? REVIEW_ACTION.MARK_UNREVIEWED : REVIEW_ACTION.MARK_REVIEWED;
+  if (row.override?.reviewed !== true) return REVIEW_ACTION.MARK_REVIEWED;
+  const stored = row.override?.category ?? "";
+  if (stored !== "" && stored !== row.category) return REVIEW_ACTION.MARK_REVIEWED;
+  return REVIEW_ACTION.MARK_UNREVIEWED;
 }
 
 // An explicit spending or income kind needs a category from the list. Natural does not: the seed

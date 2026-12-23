@@ -162,7 +162,7 @@ func TestCashflowReviewClassifiedRowsEnterQueue(t *testing.T) {
 	}
 }
 
-func TestCashflowReviewSeedRemovalReturnsRowsToQueue(t *testing.T) {
+func TestCashflowReviewNotCountedStaysQueuedAcrossSeedRemoval(t *testing.T) {
 	svc := newTestServiceWithConfig(t, config.Config{
 		DefaultUserID: 1,
 		PluggyItemIDs: []string{cashflowReviewItem},
@@ -188,7 +188,7 @@ func TestCashflowReviewSeedRemovalReturnsRowsToQueue(t *testing.T) {
 		d := cashflowLoadMust(t, svc)
 		return cashflowReviewCounts(d.classifyAll(), d.SeedCategories).Total
 	}
-	// Not counted yet with no kind: the reviewed mark does not take it out of the queue (R9a).
+	// Not counted yet with no kind: the reviewed mark does not take it out of the queue.
 	if got := inQueue(); got != 1 {
 		t.Fatalf("not counted yet, reviewed, no kind: total = %d, want 1", got)
 	}
