@@ -1,10 +1,21 @@
-import type { CashflowTransaction, NaturalKind, OverrideCategories, OverrideKind } from "./cashflow-types";
-import { OVERRIDE_KIND } from "./cashflow-types";
+import type { CashflowTransaction, MoveType, NaturalKind, OverrideCategories, OverrideKind } from "./cashflow-types";
+import { ACCOUNT_TYPE, MOVE_TYPE, OVERRIDE_KIND } from "./cashflow-types";
 import type { OverridePatch } from "./cashflow-client";
 
 // The form's "no override" choice. The row keeps its bucket until the owner picks a kind.
 export const NATURAL_KIND = "natural" as const;
 export type KindChoice = OverrideKind | typeof NATURAL_KIND;
+
+// The form's untyped move. On a card purchase it is a real choice ("Other moves (manual)"); on
+// other rows it means no type is chosen yet, and Save waits for one.
+export const UNTYPED_MOVE = "" as const;
+export type MoveTypeChoice = MoveType | typeof UNTYPED_MOVE;
+export const UNTYPED_MOVE_LABEL = "Other moves (manual)";
+const MOVE_TYPE_LABEL: Record<MoveType, string> = {
+  [MOVE_TYPE.CARD_PAYMENT]: "Card payment",
+  [MOVE_TYPE.OWN_TRANSFER]: "Own transfer",
+  [MOVE_TYPE.INVESTMENT]: "Investment",
+};
 
 export const REVIEW_ACTION = {
   SAVE: "save",
@@ -18,6 +29,12 @@ export type OverrideForm = {
   // "" means no category chosen: the seed mapping applies.
   category: string;
   monthOffset: number;
+  moveType: MoveTypeChoice;
+};
+
+export type MoveTypeOption = {
+  value: MoveTypeChoice;
+  label: string;
 };
 
 export type MonthOffsetOption = {
@@ -50,7 +67,28 @@ export function formFromRow(row: CashflowTransaction): OverrideForm {
     kind: row.override?.kind ?? NATURAL_KIND,
     category: row.category,
     monthOffset: row.override?.month_offset ?? NO_OFFSET,
+    moveType: row.override?.move_type ?? UNTYPED_MOVE,
   };
+}
+
+// The move types the form offers for a row, from the server's list. A card purchase offers only
+// the untyped move.
+export function moveTypeOptions(row: CashflowTransaction): MoveTypeOption[] {
+  if (row.card_purchase) return [{ value: UNTYPED_MOVE, label: UNTYPED_MOVE_LABEL }];
+  return row.move_types.map((value) => ({ value, label: MOVE_TYPE_LABEL[value] }));
+}
+
+// A Move needs a type on every row except a card purchase.
+export function moveTypeRequired(row: CashflowTransaction, kind: KindChoice): boolean {
+  return kind === OVERRIDE_KIND.MOVE && !row.card_purchase;
+}
+
+// True when the chosen type puts the row on no Moves line: a card credit typed Card payment, or
+// money in typed Own transfer.
+export function countedOnOtherSide(row: CashflowTransaction, moveType: MoveTypeChoice): boolean {
+  if (moveType === MOVE_TYPE.CARD_PAYMENT) return row.account_type === ACCOUNT_TYPE.CREDIT;
+  if (moveType === MOVE_TYPE.OWN_TRANSFER) return row.cents > 0;
+  return false;
 }
 
 // The categories an owner can pick for a kind. Move and investment income take none, and the
@@ -101,16 +139,25 @@ export function categoryRequired(kind: KindChoice): boolean {
 // Any other kind keeps the category only when it fits; Natural clears it, so Save sends null.
 export function formWithKind(row: CashflowTransaction, form: OverrideForm, kind: KindChoice, categories: OverrideCategories): OverrideForm {
   const initial = formFromRow(row);
-  if (kind === initial.kind) return { ...form, kind, category: initial.category };
-  if (kind === NATURAL_KIND) return { ...form, kind, category: "" };
+  if (kind === initial.kind) return { ...form, kind, category: initial.category, moveType: initial.moveType };
+  if (kind === NATURAL_KIND) return { ...form, kind, category: "", moveType: UNTYPED_MOVE };
+  const moveType = kind === OVERRIDE_KIND.MOVE ? form.moveType : UNTYPED_MOVE;
   const fits = categoryOptions(kind, row.natural_kind, categories).includes(form.category);
-  return { ...form, kind, category: fits ? form.category : "" };
+  return { ...form, kind, category: fits ? form.category : "", moveType };
+}
+
+// A move that needs a type, sent without one, is refused by the server; a patch that touches
+// neither kind nor type is not held to it, so an untyped move still takes a review or a month.
+function moveTypeMissing(row: CashflowTransaction, form: OverrideForm, patch: OverridePatch): boolean {
+  if (!moveTypeRequired(row, form.kind) || form.moveType !== UNTYPED_MOVE) return false;
+  return patch.kind !== undefined || patch.move_type !== undefined;
 }
 
 // Save is blocked only when the patch would set a kind or category that Save cannot send
 // validly. A month-only change, a review action or Natural never needs a category.
 export function canSaveOverride(row: CashflowTransaction, form: OverrideForm, categories: OverrideCategories): boolean {
   const patch = buildOverridePatch(row, form, REVIEW_ACTION.SAVE, categories);
+  if (moveTypeMissing(row, form, patch)) return false;
   if (patch.kind === undefined && patch.category === undefined) return true;
   if (!categoryRequired(form.kind)) return true;
   return categoryOptions(form.kind, row.natural_kind, categories).includes(form.category);
@@ -119,6 +166,7 @@ export function canSaveOverride(row: CashflowTransaction, form: OverrideForm, ca
 // Hint text under the form when Save is blocked, or null when it is not.
 export function categoryHint(row: CashflowTransaction, form: OverrideForm, categories: OverrideCategories): string | null {
   if (canSaveOverride(row, form, categories)) return null;
+  if (moveTypeMissing(row, form, buildOverridePatch(row, form, REVIEW_ACTION.SAVE, categories))) return "Choose a type for this move to save.";
   return "Choose a category for this kind to save.";
 }
 
@@ -142,6 +190,10 @@ export function buildOverridePatch(
     patch.category = fits ? form.category : null;
   } else if (form.category !== initial.category) {
     patch.category = form.category === "" ? null : form.category;
+  }
+  // A move's type is sent whenever it is set or changed; leaving Move clears it on the server.
+  if (form.kind === OVERRIDE_KIND.MOVE && (form.kind !== initial.kind || form.moveType !== initial.moveType)) {
+    patch.move_type = form.moveType === UNTYPED_MOVE ? null : form.moveType;
   }
   if (form.monthOffset !== initial.monthOffset) {
     patch.month_offset = form.monthOffset === NO_OFFSET ? null : form.monthOffset;

@@ -236,6 +236,14 @@ export type OverrideKind = (typeof OVERRIDE_KIND)[keyof typeof OVERRIDE_KIND];
 // A row's kind without the owner's override: "" when the row is not counted yet.
 export type NaturalKind = OverrideKind | "";
 
+// The move types an owner can give a move. Untyped is allowed only on a card purchase.
+export const MOVE_TYPE = {
+  CARD_PAYMENT: "card_payment",
+  OWN_TRANSFER: "own_transfer",
+  INVESTMENT: "investment",
+} as const;
+export type MoveType = (typeof MOVE_TYPE)[keyof typeof MOVE_TYPE];
+
 export const BUCKET = {
   SPENDING: "spending",
   INCOME: "income",
@@ -283,6 +291,8 @@ export type CashflowTransactionOverride = {
   month_offset: number | null;
   kind: OverrideKind | null;
   reviewed: boolean | null;
+  // Stored only under kind move; null or absent when the move is untyped.
+  move_type?: MoveType | null;
 };
 
 // review_reason is "" for a row outside the queue.
@@ -306,6 +316,10 @@ export type CashflowTransaction = {
   status: TransactionStatus;
   override: CashflowTransactionOverride | null;
   rule_id: string | null;
+  // The move types this row can take, from the server; empty when it takes none.
+  move_types: MoveType[];
+  // A card debit: the one move row that may stay untyped ("Other moves (manual)").
+  card_purchase: boolean;
 };
 
 export type CashflowTransactionsPage = {

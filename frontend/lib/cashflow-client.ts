@@ -9,6 +9,7 @@ import type {
   CashflowSummary,
   CashflowTransaction,
   CashflowTransactionsPage,
+  MoveType,
   OverrideKind,
   ReviewReason,
 } from "./cashflow-types";
@@ -24,6 +25,7 @@ export type OverridePatch = {
   kind?: OverrideKind | null;
   month_offset?: number | null;
   reviewed?: boolean;
+  move_type?: MoveType | null;
 };
 
 export type TransactionFilter = {
