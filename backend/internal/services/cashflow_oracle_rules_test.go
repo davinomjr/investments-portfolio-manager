@@ -9,15 +9,8 @@ import (
 	"investments-portfolio-manager/backend/internal/models"
 )
 
-// The oracle dataset plus two rule rows, one of each kind, all in November:
-//   R01  bank a debit -12345, Pluggy class generic_transfer, matched by rule "issuer c bill" -> class card_payment (a move).
-//   R02  card c debit +4321 (a purchase), Pluggy category Bank Fees, matched by rule "merchant m" -> category Subscriptions.
-// Hand-computed deltas against the oracle, in centavos:
-//   R01 leaves spending (it was an uncategorized, bank_transfers spending row, but with the rule it is not counted in any
-//       spending category) and adds 12345 to the Moves card-payments line (bank side, -cents).
-//   R02 adds 4321 to spending in Subscriptions (spending is -cash). Its category is not flagged.
-// Neither row is in To Review or in the uncategorized count after the rules apply, so review and observability are unchanged.
-// Every other value is the oracle's value, written out again here; no expectation is read from the code.
+// Oracle dataset plus two November rows, one rule each: R01 (bank debit) is a card-payment move,
+// R02 (card debit) is Subscriptions spending. Spending is -cash, so R02 adds +4321 to spending.
 
 const (
 	rulesOracleRowBankID  = "R01"
