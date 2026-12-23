@@ -149,8 +149,8 @@ func cashflowStatusByID(data cashflowData, id string) (db.CashflowRuleStatus, bo
 	return db.CashflowRuleStatus{}, false
 }
 
-// cashflowPreviewStoredRules is the stored rules the kinds accept, in stored order. The rule with id
-// replaced is swapped for edited, in its place; with edited nil it is left out.
+// cashflowPreviewStoredRules is the stored rules the kinds accept, in stored order. The rule with id is replaced
+// by edited in the same place, or left out when edited is nil. An empty id keeps every rule.
 func cashflowPreviewStoredRules(data cashflowData, kinds map[string]string, id string, edited *db.ResolvedCashflowRule) []db.ResolvedCashflowRule {
 	var out []db.ResolvedCashflowRule
 	for _, st := range data.StoredRules {
@@ -310,21 +310,26 @@ func cashflowPreviewOverlap(rules []db.ResolvedCashflowRule, draftID string, mat
 	}
 	older := rules[k+1:]
 	var ov models.CashflowRulePreviewOverlap
-	winners := map[string]bool{}
+	winners, olderWinners := map[string]bool{}, map[string]bool{}
 	for _, idx := range matched {
 		switch id := after[idx].Result.RuleID; {
 		case id == draftID:
+			hit := false
 			for _, r := range older {
 				if cashflowPreviewMatches(inputs[idx], r) {
-					ov.AlsoMatchedOlderRows++
-					break
+					olderWinners[r.Rule.ID] = true
+					hit = true
 				}
+			}
+			if hit {
+				ov.AlsoMatchedOlderRows++
 			}
 		case newer[id]:
 			ov.NewerRows++
 			winners[id] = true
 		}
 	}
+	ov.AlsoMatchedOlderRules = len(olderWinners)
 	ov.NewerRules = len(winners)
 	return ov
 }

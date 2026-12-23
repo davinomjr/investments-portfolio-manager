@@ -387,12 +387,14 @@ type CashflowRulePreview struct {
 	Delete  *CashflowRulePreviewDelete  `json:"delete,omitempty"`
 }
 
-// CashflowRulePreviewOverlap counts, over the rows a saved rule reaches: AlsoMatchedOlderRows are rows it decides
-// that an older rule also matches. NewerRules and NewerRows count the newer rules that decide some of them, and those rows.
+// CashflowRulePreviewOverlap counts, over the rows a saved rule decides: AlsoMatchedOlderRows are rows an older
+// rule also matches, and AlsoMatchedOlderRules is the number of distinct older rules that do. NewerRules and
+// NewerRows count the newer rules that decide some rows the saved rule reaches, and those rows.
 type CashflowRulePreviewOverlap struct {
-	AlsoMatchedOlderRows int `json:"also_matched_older_rows"`
-	NewerRules           int `json:"newer_rules_win"`
-	NewerRows            int `json:"newer_rules_win_rows"`
+	AlsoMatchedOlderRows  int `json:"also_matched_older_rows"`
+	AlsoMatchedOlderRules int `json:"also_matched_older_rules"`
+	NewerRules            int `json:"newer_rules_win"`
+	NewerRows             int `json:"newer_rules_win_rows"`
 }
 
 // CashflowRulePreviewDelete splits the rows a deleted rule decides: back to their classification without any

@@ -83,12 +83,12 @@ func TestPreviewCashflowRuleOverlapCounts(t *testing.T) {
 		want    models.CashflowRulePreviewOverlap
 		changed int
 	}{
-		// The draft is newest, so it wins every row it reaches, and every stored rule is older. Changed counts
-		// the rows whose category moves to the second name. "gamma" repeats the newest rule's text, so both its rows overlap.
-		{name: "create alpha", match: "alpha", want: models.CashflowRulePreviewOverlap{AlsoMatchedOlderRows: 2}, changed: 2},
-		{name: "create gamma", match: "gamma", want: models.CashflowRulePreviewOverlap{AlsoMatchedOlderRows: 2}, changed: 2},
+		// A create draft is the newest rule, so every stored rule is older. Changed counts the rows whose category
+		// moves to the second name. Under "gamma" the stored newest rule has the same text, so it is an older match too.
+		{name: "create alpha", match: "alpha", want: models.CashflowRulePreviewOverlap{AlsoMatchedOlderRows: 2, AlsoMatchedOlderRules: 2}, changed: 2},
+		{name: "create gamma", match: "gamma", want: models.CashflowRulePreviewOverlap{AlsoMatchedOlderRows: 2, AlsoMatchedOlderRules: 2}, changed: 2},
 		// The edited rule keeps its place. Under "alpha", the newest rule wins "alpha gamma" and the edited rule wins "alpha only".
-		{name: "edit to alpha", edit: true, match: "alpha", want: models.CashflowRulePreviewOverlap{AlsoMatchedOlderRows: 1, NewerRules: 1, NewerRows: 1}, changed: 2},
+		{name: "edit to alpha", edit: true, match: "alpha", want: models.CashflowRulePreviewOverlap{AlsoMatchedOlderRows: 1, AlsoMatchedOlderRules: 1, NewerRules: 1, NewerRows: 1}, changed: 2},
 		// Under "gamma", the newest rule wins both rows the edited rule reaches, so neither changes.
 		{name: "edit to gamma", edit: true, match: "gamma", want: models.CashflowRulePreviewOverlap{NewerRules: 1, NewerRows: 2}, changed: 1},
 		{name: "edit same text", edit: true, match: "delta", want: models.CashflowRulePreviewOverlap{}, changed: 0},
@@ -282,6 +282,110 @@ func TestParseCashflowRulePreviewBody(t *testing.T) {
 			if req.Delete != tc.wantDelete || req.RuleID != tc.wantID {
 				t.Fatalf("req = %+v", req)
 			}
+		})
+	}
+}
+
+// cashflowWideSetup stores rules oldest first: a skipped "alpha", "alpha" (first category), "beta" (second),
+// "delta" (first, the middle rule), "gamma" (second), "only" (first), and a skipped newest "beta".
+// The rows are "alpha beta", "alpha only", "beta only", "gamma beta" and "delta only".
+func cashflowWideSetup(t *testing.T) (svc *Service, second, middle string) {
+	t.Helper()
+	svc = cashflowLoadService(t, []string{cashflowWriteItem}, []string{cashflowWriteMarker})
+	svc.now = func() time.Time { return cashflowWriteToday }
+	cashflowLoadAccount(t, svc, cashflowWriteBankID, cashflowWriteItem, accountTypeBank, "", nil, nil)
+	spendCat := cashflowWriteClassID(t, svc, classSpending)
+	rows, err := svc.DB.QueryContext(context.Background(), `SELECT name FROM cashflow_category_kinds WHERE kind = ? ORDER BY name LIMIT 2`, kindSpending)
+	if err != nil {
+		t.Fatalf("spending names: %v", err)
+	}
+	var names []string
+	for rows.Next() {
+		var n string
+		if err := rows.Scan(&n); err != nil {
+			t.Fatalf("scan name: %v", err)
+		}
+		names = append(names, n)
+	}
+	if err := rows.Close(); err != nil || len(names) != 2 {
+		t.Fatalf("want two spending names, got %v (%v)", names, err)
+	}
+	first, second := names[0], names[1]
+	for id, text := range map[string]string{"fake-wd-1": "alpha beta", "fake-wd-2": "alpha only", "fake-wd-3": "beta only", "fake-wd-4": "gamma beta", "fake-wd-5": "delta only"} {
+		cashflowLoadTx(t, svc, testfixture.Row{ID: id, AccountID: cashflowWriteBankID, Date: "2026-12-08",
+			Description: testfixture.Description(text), Amount: -25, Type: txTypeDebit, Status: txStatusPosted,
+			PluggyCategoryID: spendCat}, "")
+	}
+	if err := cashflowPreviewStoreGhostRule(svc, "alpha"); err != nil {
+		t.Fatalf("seed skipped oldest rule: %v", err)
+	}
+	cashflowModesCreate(t, svc, "alpha", first)
+	cashflowModesCreate(t, svc, "beta", second)
+	middle = cashflowModesCreate(t, svc, "delta", first)
+	cashflowModesCreate(t, svc, "gamma", second)
+	cashflowModesCreate(t, svc, "only", first)
+	pos, err := db.NextCashflowRulePosition(svc.DB)
+	if err != nil {
+		t.Fatalf("position: %v", err)
+	}
+	if err := db.InsertCashflowRule(svc.DB, db.CashflowRule{ID: "fake_skip_new", Position: pos, Match: "beta",
+		AccountType: string(accountTypeBank), Category: cashflowPreviewGhost, Revision: 1, CreatedAt: cashflowWriteStamp}); err != nil {
+		t.Fatalf("seed skipped newest rule: %v", err)
+	}
+	return svc, second, middle
+}
+
+// TestPreviewCashflowRuleOverlapWithSeveralRules pins the distinct counts with several newer and older rules and
+// skipped rules on both sides. A skipped rule never counts, even when its text reaches the row.
+func TestPreviewCashflowRuleOverlapWithSeveralRules(t *testing.T) {
+	cases := []struct {
+		name string
+		edit bool
+		// match is the draft text; the category is the second spending name in every case.
+		match string
+		want  models.CashflowRulePreviewOverlap
+	}{
+		// Under "beta", the middle rule decides "alpha beta" (the two older rules "alpha" and "beta" match it), while
+		// the newer "only" and "gamma" rules win "beta only" and "gamma beta". The skipped newest "beta" would win
+		// "alpha beta" if it counted.
+		{"edit to beta", true, "beta", models.CashflowRulePreviewOverlap{AlsoMatchedOlderRows: 1, AlsoMatchedOlderRules: 2, NewerRules: 2, NewerRows: 2}},
+		// A create is newest: "alpha beta" and "alpha only" match older "alpha", "beta" and "only" (the skipped oldest
+		// "alpha" does not count).
+		{"create alpha", false, "alpha", models.CashflowRulePreviewOverlap{AlsoMatchedOlderRows: 2, AlsoMatchedOlderRules: 3}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			svc, second, middle := cashflowWideSetup(t)
+			ctx := context.Background()
+			filter := CashflowRulePreviewFilter{PageSize: cashflowPreviewRowsMax}
+			if tc.edit {
+				draft, id := cashflowModesEditDraft(t, middle, tc.match, second)
+				prev, err := svc.PreviewCashflowRuleEdit(ctx, id, draft, filter)
+				if err != nil {
+					t.Fatalf("preview edit: %v", err)
+				}
+				if prev.Overlap == nil || *prev.Overlap != tc.want {
+					t.Fatalf("overlap = %+v, want %+v", prev.Overlap, tc.want)
+				}
+				cashflowPreviewCompareSave(t, svc, prev, func() error {
+					_, err := svc.UpdateCashflowRule(ctx, middle, CashflowRuleEdit{Draft: draft, Revision: 1})
+					return err
+				})
+				cashflowPreviewCheckOverlap(t, svc, prev, middle)
+				return
+			}
+			draft := cashflowRuleParse(t, cashflowRuleBody(t, map[string]any{
+				"match": tc.match, "account_type": "BANK", "result": map[string]any{"category": second},
+			}))
+			prev, err := svc.PreviewCashflowRule(ctx, draft, filter)
+			if err != nil {
+				t.Fatalf("preview create: %v", err)
+			}
+			if prev.Overlap == nil || *prev.Overlap != tc.want {
+				t.Fatalf("overlap = %+v, want %+v", prev.Overlap, tc.want)
+			}
+			cashflowPreviewSaveAndCompare(t, svc, draft, prev)
+			cashflowPreviewCheckOverlap(t, svc, prev, "")
 		})
 	}
 }

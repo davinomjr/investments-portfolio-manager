@@ -146,10 +146,13 @@ type CashflowRulePreviewRequest struct {
 	Draft  CashflowRuleDraft
 }
 
+// cashflowRuleDraftKeys are the keys a rule draft carries. A create body accepts them, and a preview adds rule_id.
+var cashflowRuleDraftKeys = []string{"match", "account_type", "direction", "result", "new_category", "transaction_id", "month_offset"}
+
 // ParseCashflowRulePreviewBody decodes a preview body. Without rule_id it is the create body. With rule_id and
 // no draft key it is a delete. With rule_id and a draft it is the edit body: no transaction, no month.
 func ParseCashflowRulePreviewBody(body []byte) (CashflowRulePreviewRequest, error) {
-	top, err := cashflowStrictObject(body, "rule_id", "match", "account_type", "direction", "result", "new_category", "transaction_id", "month_offset")
+	top, err := cashflowStrictObject(body, append([]string{"rule_id"}, cashflowRuleDraftKeys...)...)
 	if err != nil {
 		return CashflowRulePreviewRequest{}, errRuleInvalid
 	}
@@ -164,9 +167,8 @@ func ParseCashflowRulePreviewBody(body []byte) (CashflowRulePreviewRequest, erro
 	if id == "" {
 		return CashflowRulePreviewRequest{}, errRuleInvalid
 	}
-	draftKeys := []string{"match", "account_type", "direction", "result", "new_category", "transaction_id", "month_offset"}
 	drafted := false
-	for _, k := range draftKeys {
+	for _, k := range cashflowRuleDraftKeys {
 		if _, ok := top[k]; ok {
 			drafted = true
 		}

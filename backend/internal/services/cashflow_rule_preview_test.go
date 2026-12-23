@@ -375,6 +375,9 @@ func TestPreviewCashflowRuleSeededRandomMatchesSave(t *testing.T) {
 					if cashflowRuleState(t, svc) != pre {
 						t.Fatalf("draft %d: refused save wrote", i)
 					}
+					if prev.Overlap != nil && *prev.Overlap != (models.CashflowRulePreviewOverlap{}) {
+						t.Fatalf("draft %d: refused preview reports overlap %+v", i, *prev.Overlap)
+					}
 					continue
 				}
 				saved++
@@ -385,6 +388,7 @@ func TestPreviewCashflowRuleSeededRandomMatchesSave(t *testing.T) {
 					skippedRevived++
 				}
 				cashflowPreviewSaveAndCompare(t, svc, draft, prev)
+				cashflowPreviewCheckOverlap(t, svc, prev, "")
 			}
 			e, ec, d, dc := cashflowPreviewRandomStored(t, svc, rng, spendName, incomeName, rowIDs)
 			edits, editChanges, deletes, deleteChanges = edits+e, editChanges+ec, deletes+d, deleteChanges+dc
@@ -431,6 +435,7 @@ func cashflowPreviewRandomStored(t *testing.T, svc *Service, rng *rand.Rand, spe
 			_, err := svc.UpdateCashflowRule(ctx, st.Stored.ID, CashflowRuleEdit{Draft: req.Draft, Revision: st.Stored.Revision})
 			return err
 		})
+		cashflowPreviewCheckOverlap(t, svc, prev, st.Stored.ID)
 		edits++
 		if prev.Changed > 0 {
 			editChanges++
@@ -478,6 +483,52 @@ func cashflowPreviewCheckDeleteSplit(t *testing.T, prev models.CashflowRulePrevi
 	}
 	if prev.Matches != decided || prev.Delete == nil || prev.Delete.ToOriginal != original || prev.Delete.ToOlderRule != older {
 		t.Fatalf("delete preview matches=%d split=%+v, observed decided=%d original=%d older=%d", prev.Matches, prev.Delete, decided, original, older)
+	}
+}
+
+// cashflowPreviewCheckOverlap checks a create or edit preview's overlap against the saved state: the rule with
+// id (the newest stored rule when id is empty) and the valid rules around it, as the saved rows classify.
+func cashflowPreviewCheckOverlap(t *testing.T, svc *Service, prev models.CashflowRulePreview, id string) {
+	t.Helper()
+	data, err := svc.loadCashflow(context.Background())
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if id == "" {
+		id = data.StoredRules[0].Stored.ID
+	}
+	k := slices.IndexFunc(data.Rules, func(r db.ResolvedCashflowRule) bool { return r.Rule.ID == id })
+	if k < 0 {
+		t.Fatalf("saved rule %s is not a valid stored rule", id)
+	}
+	reach := data.Rules[k]
+	older, newer := data.Rules[k+1:], data.Rules[:k]
+	classified := data.classifyAll()
+	var want models.CashflowRulePreviewOverlap
+	olderWinners, newerWinners := map[string]bool{}, map[string]bool{}
+	for i, in := range data.Inputs {
+		if !cashflowPreviewMatches(in, reach) {
+			continue
+		}
+		switch rid := classified[i].Result.RuleID; {
+		case rid == id:
+			hit := false
+			for _, r := range older {
+				if cashflowPreviewMatches(in, r) {
+					olderWinners[r.Rule.ID], hit = true, true
+				}
+			}
+			if hit {
+				want.AlsoMatchedOlderRows++
+			}
+		case slices.ContainsFunc(newer, func(r db.ResolvedCashflowRule) bool { return r.Rule.ID == rid }):
+			want.NewerRows++
+			newerWinners[rid] = true
+		}
+	}
+	want.AlsoMatchedOlderRules, want.NewerRules = len(olderWinners), len(newerWinners)
+	if prev.Overlap == nil || *prev.Overlap != want {
+		t.Fatalf("overlap preview = %+v, saved state gives %+v", prev.Overlap, want)
 	}
 }
 
