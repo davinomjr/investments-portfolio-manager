@@ -28,7 +28,7 @@ func wantAllowed(acct ruleAccount, class string) bool {
 		return true
 	}
 	if acct.direction == config.RuleDirectionCredit {
-		return class == cashflowKindSpending || class == cashflowClassCardPay || class == cashflowClassCashXfer
+		return class == cashflowKindSpending || class == cashflowClassCardPayment || class == cashflowClassCashTransfer
 	}
 	return class == cashflowKindSpending
 }
@@ -123,7 +123,7 @@ func TestResolveCashflowRulesUnknownClassAndCategory(t *testing.T) {
 		{"unknown category", ruleFor(ruleAccounts[0], "", "not a category")},
 		{"unknown category credit", ruleFor(ruleAccounts[1], "", "not a category")},
 		{"unknown category with class", ruleFor(ruleAccounts[0], cashflowKindSpending, "not a category")},
-		{"known category wrong case", ruleFor(ruleAccounts[0], "", strings.ToLower(spendCat)+"x")},
+		{"known category wrong case", ruleFor(ruleAccounts[0], "", wrongCase(t, spendCat))},
 	}
 	for _, c := range cases {
 		if _, err := ResolveCashflowRules(database, []config.CashflowRule{c.rule}); err == nil {
@@ -181,11 +181,24 @@ func TestResolveCashflowRulesEmptyAndNoRules(t *testing.T) {
 
 func TestResolveCashflowRulesRejectsBadRuleOnMigratedDB(t *testing.T) {
 	database := openMigrated(t)
-	valid := ruleFor(ruleAccounts[0], cashflowClassCardPay, "")
-	bad := ruleFor(ruleAccounts[1], cashflowClassCardPay, "")
+	valid := ruleFor(ruleAccounts[0], cashflowClassCardPayment, "")
+	bad := ruleFor(ruleAccounts[1], cashflowClassCardPayment, "")
 	if _, err := ResolveCashflowRules(database, []config.CashflowRule{valid, bad}); err == nil {
 		t.Fatal("bad rule on migrated database: want error")
 	} else if err.Error() != "CASHFLOW_RULES rule 2: effect not allowed for account" {
 		t.Fatalf("error = %q", err)
 	}
+}
+
+// wrongCase returns the name with its letter case changed, and fails the test if it could not.
+func wrongCase(t *testing.T, name string) string {
+	t.Helper()
+	if up := strings.ToUpper(name); up != name {
+		return up
+	}
+	if low := strings.ToLower(name); low != name {
+		return low
+	}
+	t.Fatalf("seed category %q has no letter case to change", name)
+	return ""
 }

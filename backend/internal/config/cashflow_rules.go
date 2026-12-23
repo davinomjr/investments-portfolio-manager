@@ -12,8 +12,10 @@ import (
 	"investments-portfolio-manager/backend/internal/textfold"
 )
 
+// CashflowRulesEnv is the variable holding the description rules. The database package names it in startup errors.
+const CashflowRulesEnv = "CASHFLOW_RULES"
+
 const (
-	cashflowRulesName = "CASHFLOW_RULES"
 	ruleMinMatchRunes = 3
 	errMalformedJSON  = "malformed JSON"
 )
@@ -44,14 +46,14 @@ type CashflowRule struct {
 	Category    string
 }
 
-// cashflowRuleJSON is the wire shape. Direction is a pointer so an empty string is rejected rather than read as absent.
+// cashflowRuleJSON is the wire shape. Direction, class and category are pointers so an empty string is rejected rather than read as absent.
 type cashflowRuleJSON struct {
 	ID          string          `json:"id"`
 	Match       string          `json:"match"`
 	AccountType RuleAccountType `json:"account_type"`
 	Direction   *RuleDirection  `json:"direction"`
-	Class       string          `json:"class"`
-	Category    string          `json:"category"`
+	Class       *string         `json:"class"`
+	Category    *string         `json:"category"`
 }
 
 // cashflowRuleKeys are the only keys a rule may carry. encoding/json matches keys case-insensitively, so the scan checks exact spelling.
@@ -63,7 +65,7 @@ var ruleIDPattern = regexp.MustCompile(`^[a-z0-9_]{1,20}$`)
 
 // loadCashflowRules parses CASHFLOW_RULES. Errors name the variable and the 1-based rule index, never the rule text or id.
 func loadCashflowRules(getenv func(string) string) ([]CashflowRule, error) {
-	raw := strings.TrimSpace(getenv(cashflowRulesName))
+	raw := strings.TrimSpace(getenv(CashflowRulesEnv))
 	if raw == "" {
 		return nil, nil
 	}
@@ -108,14 +110,24 @@ func loadCashflowRules(getenv func(string) string) ([]CashflowRule, error) {
 			ID:          wire.ID,
 			Match:       wire.Match,
 			AccountType: wire.AccountType,
-			Class:       wire.Class,
-			Category:    wire.Category,
 		}
 		if wire.Direction != nil {
 			if *wire.Direction != RuleDirectionDebit && *wire.Direction != RuleDirectionCredit {
 				return nil, ruleError(index, "invalid direction")
 			}
 			rule.Direction = *wire.Direction
+		}
+		if wire.Class != nil {
+			if *wire.Class == "" {
+				return nil, ruleError(index, "unknown class")
+			}
+			rule.Class = *wire.Class
+		}
+		if wire.Category != nil {
+			if *wire.Category == "" {
+				return nil, ruleError(index, "unknown category")
+			}
+			rule.Category = *wire.Category
 		}
 		if rule.Class == "" && rule.Category == "" {
 			return nil, ruleError(index, "no effect: set class or category")
@@ -177,7 +189,7 @@ func expectDelim(dec *json.Decoder, want json.Delim) bool {
 
 func ruleError(index int, problem string) error {
 	if index == 0 {
-		return fmt.Errorf("%s: %s", cashflowRulesName, problem)
+		return fmt.Errorf("%s: %s", CashflowRulesEnv, problem)
 	}
-	return fmt.Errorf("%s rule %d: %s", cashflowRulesName, index, problem)
+	return fmt.Errorf("%s rule %d: %s", CashflowRulesEnv, index, problem)
 }

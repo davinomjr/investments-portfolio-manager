@@ -14,6 +14,9 @@ const (
 	cashflowKindSpending = "spending"
 	cashflowKindIncome   = "income"
 
+	cashflowClassCardPayment  = "card_payment"
+	cashflowClassCashTransfer = "cash_transfer"
+
 	cashflowUpsertCategorySQL    = `INSERT INTO cashflow_categories(name, kind) VALUES(?, ?) ON CONFLICT(name) DO UPDATE SET kind = excluded.kind`
 	cashflowUpsertCategoryMapSQL = `INSERT INTO cashflow_category_map(pluggy_category_id, class, owner_category) VALUES(?, ?, ?) ON CONFLICT(pluggy_category_id) DO UPDATE SET class = excluded.class, owner_category = excluded.owner_category`
 	cashflowDeleteCategoriesSQL  = `DELETE FROM cashflow_categories WHERE name NOT IN (SELECT value FROM json_each(?))`
@@ -42,17 +45,17 @@ type cashflowSeedMapRow struct {
 
 // Must match the CHECK constraint on cashflow_category_map.class.
 var cashflowClasses = map[string]bool{
-	cashflowKindSpending:   true,
-	cashflowKindIncome:     true,
-	"card_payment":         true,
-	"cash_transfer":        true,
-	"generic_transfer":     true,
-	"same_person_transfer": true,
-	"exchange":             true,
-	"investment_move":      true,
-	"automatic_sweep":      true,
-	"investment_income":    true,
-	"investment_tax":       true,
+	cashflowKindSpending:      true,
+	cashflowKindIncome:        true,
+	cashflowClassCardPayment:  true,
+	cashflowClassCashTransfer: true,
+	"generic_transfer":        true,
+	"same_person_transfer":    true,
+	"exchange":                true,
+	"investment_move":         true,
+	"automatic_sweep":         true,
+	"investment_income":       true,
+	"investment_tax":          true,
 }
 
 // validateCashflowSeed reports the first problem by index only. Messages never

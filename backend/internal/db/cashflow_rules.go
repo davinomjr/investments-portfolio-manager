@@ -7,12 +7,7 @@ import (
 	"investments-portfolio-manager/backend/internal/config"
 )
 
-const (
-	cashflowRulesName       = "CASHFLOW_RULES"
-	cashflowClassCardPay    = "card_payment"
-	cashflowClassCashXfer   = "cash_transfer"
-	cashflowCategoryKindSQL = `SELECT name, kind FROM cashflow_categories`
-)
+const cashflowCategoryKindSQL = `SELECT name, kind FROM cashflow_categories`
 
 // ResolvedCashflowRule is a rule whose class is settled. A category-only rule takes the kind of its category.
 type ResolvedCashflowRule struct {
@@ -35,7 +30,7 @@ func ResolveCashflowRules(database *sql.DB, rules []config.CashflowRule) ([]Reso
 	for i, rule := range rules {
 		resolved, problem := resolveCashflowRule(rule, kinds)
 		if problem != "" {
-			return nil, fmt.Errorf("%s rule %d: %s", cashflowRulesName, i+1, problem)
+			return nil, fmt.Errorf("%s rule %d: %s", config.CashflowRulesEnv, i+1, problem)
 		}
 		out = append(out, resolved)
 	}
@@ -45,18 +40,21 @@ func ResolveCashflowRules(database *sql.DB, rules []config.CashflowRule) ([]Reso
 func cashflowCategoryKinds(database *sql.DB) (map[string]string, error) {
 	rows, err := database.Query(cashflowCategoryKindSQL)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("load cashflow categories: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
 	kinds := map[string]string{}
 	for rows.Next() {
 		var name, kind string
 		if err := rows.Scan(&name, &kind); err != nil {
-			return nil, err
+			return nil, fmt.Errorf("load cashflow categories: %w", err)
 		}
 		kinds[name] = kind
 	}
-	return kinds, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("load cashflow categories: %w", err)
+	}
+	return kinds, nil
 }
 
 // resolveCashflowRule returns a fixed problem text, or "" when the rule is allowed.
@@ -84,7 +82,7 @@ func resolveCashflowRule(rule config.CashflowRule, kinds map[string]string) (Res
 	case config.RuleAccountCredit:
 		if rule.Direction == config.RuleDirectionCredit {
 			switch resolved.Class {
-			case cashflowClassCardPay, cashflowClassCashXfer, cashflowKindSpending:
+			case cashflowClassCardPayment, cashflowClassCashTransfer, cashflowKindSpending:
 				return resolved, ""
 			}
 			return resolved, "effect not allowed for account"
