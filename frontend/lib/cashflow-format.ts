@@ -115,18 +115,23 @@ export function formatDeltaText(delta: Delta | null): string {
   return `${rounded > 0 ? "+" : "-"}${Math.abs(rounded)}%`;
 }
 
-// The colour follows the flag alone. The sign of the number is not a signal.
-// A new month has no comparison, so it stays uncoloured whatever its flag.
-export function deltaTone(delta: Delta | null): string {
-  if (delta === null || delta.is_new) return TONE.MUTED;
+// The good or bad colour of a flag, or null when the flag is not coloured.
+export function flaggedTone(delta: Delta): string | null {
   switch (delta.flag) {
     case DELTA_FLAG.GOOD:
       return TONE.GOOD;
     case DELTA_FLAG.BAD:
       return TONE.BAD;
     default:
-      return TONE.MUTED;
+      return null;
   }
+}
+
+// The colour follows the flag alone. The sign of the number is not a signal.
+// A new month has no comparison, so it stays uncoloured whatever its flag.
+export function deltaTone(delta: Delta | null): string {
+  if (delta === null || delta.is_new) return TONE.MUTED;
+  return flaggedTone(delta) ?? TONE.MUTED;
 }
 
 // "2026-11" → "November 2026".
@@ -171,4 +176,30 @@ function parseMonth(month: string | null): { year: number; monthIndex: number } 
   const monthNumber = Number(match[2]);
   if (monthNumber < 1 || monthNumber > MONTH_NAMES.length) return null;
   return { year: Number(match[1]), monthIndex: monthNumber - 1 };
+}
+
+export type CalendarDate = { year: number; monthIndex: number; day: number };
+
+const CALENDAR_DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
+const SHORT_NAME_LENGTH = 3;
+
+// A bare YYYY-MM-DD, as the backend sends dates. Anything else is null.
+export function parseCalendarDate(value: string | null): CalendarDate | null {
+  if (value === null) return null;
+  const match = CALENDAR_DATE_PATTERN.exec(value);
+  if (match === null) return null;
+  const monthIndex = Number(match[2]) - 1;
+  if (monthIndex < 0 || monthIndex >= MONTH_NAMES.length) return null;
+  return { year: Number(match[1]), monthIndex, day: Number(match[3]) };
+}
+
+// "Dec 22". The year is added when alwaysYear is set, or when relativeTo is
+// given and differs from the date's year: "Dec 22, 2027".
+export function formatMonDay(
+  date: CalendarDate,
+  options: { alwaysYear?: boolean; relativeTo?: number } = {},
+): string {
+  const text = `${MONTH_NAMES[date.monthIndex].slice(0, SHORT_NAME_LENGTH)} ${date.day}`;
+  const differs = options.relativeTo !== undefined && options.relativeTo !== date.year;
+  return options.alwaysYear === true || differs ? `${text}, ${date.year}` : text;
 }

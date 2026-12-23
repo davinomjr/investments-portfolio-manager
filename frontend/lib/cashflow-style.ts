@@ -14,6 +14,14 @@ export const BODY_CELL_CLASS = `whitespace-nowrap ${CELL_BORDER_CLASS} px-3 py-2
 
 export const GOOD_TEXT_CLASS = "text-emerald-300";
 export const BAD_TEXT_CLASS = "text-rose-300";
+export const GOOD_DOT_CLASS = "bg-emerald-300";
+export const BAD_DOT_CLASS = "bg-rose-300";
+export const GOOD_CARD_CLASS = "border-emerald-300/30 bg-emerald-500/10";
+export const BAD_CARD_CLASS = "border-rose-300/40 bg-rose-500/10";
+export const GOOD_HEADING_CLASS = "text-emerald-100";
+export const BAD_HEADING_CLASS = "text-rose-100";
+export const GOOD_BODY_CLASS = "text-emerald-50/85";
+export const BAD_BODY_CLASS = "text-rose-50/85";
 export const GOOD_BAR_CLASS = "bg-emerald-300/60";
 export const BAD_BAR_CLASS = "bg-rose-300/70";
 export const GOOD_STROKE_CLASS = "stroke-emerald-300";

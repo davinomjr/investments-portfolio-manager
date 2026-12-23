@@ -3,11 +3,13 @@
 import { useId, useRef, useState } from "react";
 import { CLOSE_TEXT, formatMonthLong, SO_FAR_TEXT } from "@/lib/cashflow-format";
 import { CARD_SOLID_BG_CLASS, CELL_BORDER_CLASS, DETAIL_INDENT_CLASS, MUTED_TEXT_CLASS, STICKY_EDGE_CLASS } from "@/lib/cashflow-style";
-import { detailRows, monthColumns, tableRows, type DetailRow, type MonthColumn, type TableRow } from "@/lib/cashflow-twelve-months";
+import { detailRows, monthColumns, tableRows, type MonthColumn, type TableRow } from "@/lib/cashflow-twelve-months";
 import type { MonthSummary } from "@/lib/cashflow-types";
+import { useFocusReturn } from "@/lib/use-focus-return";
 import { usePinnedDetail } from "@/lib/use-pinned-detail";
 import { CashflowSection, sectionTitleId } from "@/components/cashflow-section";
 import { CashflowTwelveMonthsChart } from "@/components/cashflow-twelve-months-chart";
+import { DetailLine } from "@/components/cashflow-detail-line";
 
 const SECTION_NUMBER = 4;
 const SECTION_TITLE = "12 Months";
@@ -21,14 +23,9 @@ type CashflowTwelveMonthsProps = {
 export function CashflowTwelveMonths({ months }: CashflowTwelveMonthsProps) {
   const panelId = useId();
   const titleId = `${panelId}-title`;
-  const buttonRefs = useRef(new Map<string, HTMLButtonElement>());
   const lastTappedRef = useRef<string | null>(null);
   const [chartDismissSignal, setChartDismissSignal] = useState(0);
-
-  const restoreFocus = (key: string | null) => {
-    if (key === null) return;
-    buttonRefs.current.get(key)?.focus({ preventScroll: true });
-  };
+  const { registerButton, restoreFocus } = useFocusReturn();
 
   // The panel has its own Close button, an outside tap and Escape, so page
   // scroll must not close it: the panel sits below a table the reader scrolls.
@@ -59,14 +56,6 @@ export function CashflowTwelveMonths({ months }: CashflowTwelveMonthsProps) {
   const columns = monthColumns(months);
   const rows = tableRows(months);
   const pinnedMonth = months.find((month) => month.month === pinned) ?? null;
-
-  const registerButton = (key: string, element: HTMLButtonElement | null) => {
-    if (element === null) {
-      buttonRefs.current.delete(key);
-    } else {
-      buttonRefs.current.set(key, element);
-    }
-  };
 
   return (
     <CashflowSection number={SECTION_NUMBER} title={SECTION_TITLE}>
@@ -209,15 +198,3 @@ function PinnedPanel({
   );
 }
 
-function DetailLine({ line }: { line: DetailRow }) {
-  return (
-    <li
-      className={`flex min-w-0 items-baseline justify-between gap-4 border-t border-white/10 py-2 text-sm first:border-t-0 ${
-        line.depth === 1 ? DETAIL_INDENT_CLASS : ""
-      } ${line.muted ? MUTED_TEXT_CLASS : ""}`}
-    >
-      <span className="min-w-0 break-words">{line.label}</span>
-      <span className="whitespace-nowrap tabular-nums">{line.value}</span>
-    </li>
-  );
-}

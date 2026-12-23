@@ -1,4 +1,4 @@
-import { formatBrl, formatMonthShort, NO_VALUE } from "./cashflow-format";
+import { formatBrl, formatMonDay, NO_VALUE, parseCalendarDate } from "./cashflow-format";
 import { BILL_STATUS, type Bill } from "./cashflow-types";
 
 export const BILL_MATCH = {
@@ -24,8 +24,6 @@ export const BILL_MATCH_SYMBOL = {
 
 export const BILL_NOTE = "The match is information only and does not change any number.";
 
-const ISO_DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
-
 export type BillMatch = {
   state: BillMatchState;
   symbol: string | null;
@@ -41,10 +39,9 @@ export type BillRow = {
 };
 
 export function dueDateText(date: string, currentYear: number): string {
-  const parts = ISO_DATE_PATTERN.exec(date);
-  if (parts === null) return NO_VALUE;
-  const text = `${formatMonthShort(`${parts[1]}-${parts[2]}`)} ${Number(parts[3])}`;
-  return Number(parts[1]) === currentYear ? text : `${text}, ${parts[1]}`;
+  const parsed = parseCalendarDate(date);
+  if (parsed === null) return NO_VALUE;
+  return formatMonDay(parsed, { relativeTo: currentYear });
 }
 
 function billMatch(bill: Bill): BillMatch {

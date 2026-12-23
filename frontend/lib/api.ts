@@ -307,8 +307,8 @@ export function cashflowErrorMessage(status: number): string {
 export class CashflowFetchError extends Error {
   readonly status: number;
 
-  constructor(status: number) {
-    super(cashflowErrorMessage(status));
+  constructor(status: number, message: string = cashflowErrorMessage(status)) {
+    super(message);
     this.name = "CashflowFetchError";
     this.status = status;
   }
@@ -319,7 +319,12 @@ export async function fetchCashflowSummary(): Promise<CashflowSummary> {
   if (!response.ok) {
     throw new CashflowFetchError(response.status);
   }
-  return response.json();
+  // A non-JSON body makes response.json() throw a SyntaxError whose message can quote the body.
+  try {
+    return await response.json();
+  } catch {
+    throw new CashflowFetchError(response.status, CASHFLOW_LOAD_FAILED_MESSAGE);
+  }
 }
 
 export async function fetchMonteCarloSimulation(

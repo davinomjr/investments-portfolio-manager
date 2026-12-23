@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
   deltaTone,
+  flaggedTone,
   formatBrl,
   formatDecimal,
   formatDeltaText,
+  formatMonDay,
   formatMonthLong,
   formatMonthName,
   formatMonthShort,
+  parseCalendarDate,
   shortLabel,
   formatPercentValue,
   formatRatio,
@@ -156,6 +159,54 @@ describe("deltaTone", () => {
       expect(deltaTone(delta(flag, -7))).toBe(tone);
       expect(deltaTone(delta(flag, 0))).toBe(tone);
     }
+  });
+});
+
+describe("flaggedTone", () => {
+  it.each([
+    ["good flag", DELTA_FLAG.GOOD, GOOD_TONE],
+    ["bad flag", DELTA_FLAG.BAD, BAD_TONE],
+    ["none flag", DELTA_FLAG.NONE, null],
+  ])("%s", (_name, flag, expected) => {
+    expect(flaggedTone(delta(flag, 5))).toBe(expected);
+  });
+
+  it("returns null for an unknown flag", () => {
+    expect(flaggedTone({ flag: "surprise" as Delta["flag"], is_new: false, pct: 5 })).toBeNull();
+  });
+});
+
+describe("parseCalendarDate", () => {
+  it.each([
+    ["2026-12-22", { year: 2026, monthIndex: 11, day: 22 }],
+    ["2027-01-05", { year: 2027, monthIndex: 0, day: 5 }],
+    ["2026-13-01", null],
+    ["2026-00-01", null],
+    ["2026-1-01", null],
+    ["22/12/2026", null],
+    ["", null],
+    [null, null],
+  ])("%s", (input, expected) => {
+    expect(parseCalendarDate(input)).toEqual(expected);
+  });
+});
+
+describe("formatMonDay", () => {
+  const date = { year: 2026, monthIndex: 11, day: 22 };
+
+  it.each([
+    ["plain", {}, "Dec 22"],
+    ["always year", { alwaysYear: true }, "Dec 22, 2026"],
+    ["year equal to relativeTo", { relativeTo: 2026 }, "Dec 22"],
+    ["year differs from relativeTo", { relativeTo: 2025 }, "Dec 22, 2026"],
+    ["always year wins over equal relativeTo", { alwaysYear: true, relativeTo: 2026 }, "Dec 22, 2026"],
+  ])("%s", (_name, options, expected) => {
+    expect(formatMonDay(date, options)).toBe(expected);
+  });
+
+  it("abbreviates every month to its first three letters", () => {
+    const names = Array.from({ length: 12 }, (_, monthIndex) => formatMonDay({ year: 2026, monthIndex, day: 1 }).slice(0, 3));
+    expect(names).toEqual(["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]);
   });
 });
 
