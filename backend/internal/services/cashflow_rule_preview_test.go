@@ -500,3 +500,64 @@ func cashflowPreviewRandomDraft(rng *rand.Rand, spendName, incomeName string, id
 	}
 	return fields
 }
+
+// TestPreviewCashflowRuleUndecidedRowIsReported: a row the draft's text does not reach is reported, not refused.
+func TestPreviewCashflowRuleUndecidedRowIsReported(t *testing.T) {
+	svc, _, _ := cashflowPreviewSetup(t)
+	draft := cashflowRuleParse(t, cashflowRuleBody(t, map[string]any{
+		"match": testfixture.Description("spend"), "account_type": "BANK",
+		"result": map[string]any{"class": "card_payment"}, "transaction_id": cashflowWriteExchange,
+	}))
+	preview, err := svc.PreviewCashflowRule(context.Background(), draft, CashflowRulePreviewFilter{})
+	if err != nil {
+		t.Fatalf("preview: %v", err)
+	}
+	if preview.TransactionDecided == nil || *preview.TransactionDecided {
+		t.Fatalf("transaction_decided = %v, want false", preview.TransactionDecided)
+	}
+	if _, err := svc.CreateCashflowRule(context.Background(), draft); !errors.Is(err, errRuleNotDecided) {
+		t.Fatalf("create err = %v, want errRuleNotDecided", err)
+	}
+}
+
+// TestPreviewCashflowRulePagesMatchingRows: matching rows are listed newest first and paged.
+func TestPreviewCashflowRulePagesMatchingRows(t *testing.T) {
+	svc, spendName, _ := cashflowPreviewSetup(t)
+	draft := cashflowRuleParse(t, cashflowRuleBody(t, map[string]any{
+		"match": testfixture.Description("spend"), "account_type": "BANK", "result": map[string]any{"category": spendName},
+	}))
+	page1, err := svc.PreviewCashflowRule(context.Background(), draft, CashflowRulePreviewFilter{Page: 1, PageSize: 2})
+	if err != nil {
+		t.Fatalf("page 1: %v", err)
+	}
+	page2, err := svc.PreviewCashflowRule(context.Background(), draft, CashflowRulePreviewFilter{Page: 2, PageSize: 2})
+	if err != nil {
+		t.Fatalf("page 2: %v", err)
+	}
+	if page1.Rows.Total != page1.Matches || len(page1.Rows.Items) != 2 || len(page2.Rows.Items) != page1.Matches-2 {
+		t.Fatalf("paging: total=%d items=%d/%d matches=%d", page1.Rows.Total, len(page1.Rows.Items), len(page2.Rows.Items), page1.Matches)
+	}
+	if page1.Rows.Items[0].Date < page1.Rows.Items[1].Date {
+		t.Fatal("rows are not newest first")
+	}
+}
+
+// TestPreviewCashflowRuleUsesClearedEdit: the named row's manual edit is cleared in the draft state, so the row
+// is not reported as kept and the rule decides it. Without the clear, this test fails.
+func TestPreviewCashflowRuleUsesClearedEdit(t *testing.T) {
+	svc, _, _ := cashflowPreviewSetup(t)
+	draft := cashflowRuleParse(t, cashflowRuleBody(t, map[string]any{
+		"match": testfixture.Description("spend"), "account_type": "BANK", "result": map[string]any{"class": "card_payment"},
+		"transaction_id": cashflowWriteSpendID,
+	}))
+	preview, err := svc.PreviewCashflowRule(context.Background(), draft, CashflowRulePreviewFilter{})
+	if err != nil {
+		t.Fatalf("preview: %v", err)
+	}
+	if preview.TransactionDecided == nil || !*preview.TransactionDecided {
+		t.Fatalf("transaction_decided = %v, want true: the cleared edit must let the draft decide the row", preview.TransactionDecided)
+	}
+	if preview.KeepManualEdit != 2 {
+		t.Fatalf("keep_manual_edit = %d, want 2 (the named row's edit is cleared, not kept)", preview.KeepManualEdit)
+	}
+}
