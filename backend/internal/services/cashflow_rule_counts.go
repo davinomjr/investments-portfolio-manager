@@ -45,6 +45,7 @@ func cashflowRuleWarnings(counts []models.CashflowRuleCounts) []models.CashflowW
 				Code:    models.CashflowWarningRuleUnmatched,
 				Message: fmt.Sprintf("Rule %s matches no rows.", c.ID),
 			})
+			continue
 		}
 		if c.Changed == 0 {
 			out = append(out, models.CashflowWarning{
