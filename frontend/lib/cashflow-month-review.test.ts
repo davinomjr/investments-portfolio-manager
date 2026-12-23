@@ -5,9 +5,9 @@ import { NO_VALUE } from "./cashflow-format";
 import type { MonthSummary, MonthReview } from "./cashflow-types";
 
 const RESERVE_NOT_CONFIGURED = "Reserve not configured";
-const NO_SURPLUS = "No surplus";
-const SPLIT_ADDS_UP = "The three lines always add up to the surplus.";
-const SPLIT_MISMATCH = "The lines do not add up to the surplus.";
+const NO_SURPLUS = "Nothing left";
+const SPLIT_ADDS_UP = "The three lines always add up to the net.";
+const SPLIT_MISMATCH = "The lines do not add up to the net.";
 
 function monthSummary(month: string, full: boolean, current = false): MonthSummary {
   return {
@@ -112,11 +112,11 @@ describe("defaultMonth", () => {
 describe("reviewCards", () => {
   it("lists the five cards in order", () => {
     const titles = reviewCards(review(), outputs(), liquidity(2.5)).map((c) => c.title);
-    expect(titles).toEqual(["Surplus", "Invested", "Savings Rate", "Average Spending", "Reserve Coverage"]);
+    expect(titles).toEqual(["Net", "Invested", "Savings Rate", "Average Spending", "Reserve Coverage"]);
   });
 
   it.each([
-    { title: "Surplus", want: true },
+    { title: "Net", want: true },
     { title: "Invested", want: true },
     { title: "Average Spending", want: true },
     { title: "Savings Rate", want: false },
@@ -136,13 +136,13 @@ describe("reviewCards", () => {
     { name: "negative surplus keeps its minus", surplus: -30_000, want: "-R$ 300" },
     { name: "zero surplus has no sign", surplus: 0, want: "R$ 0" },
   ])("surplus: $name", ({ surplus, want }) => {
-    const card = cardByTitle(reviewCards(review({ surplus_cents: surplus }), outputs(), liquidity(1)), "Surplus");
+    const card = cardByTitle(reviewCards(review({ surplus_cents: surplus }), outputs(), liquidity(1)), "Net");
     expect(card.value).toBe(want);
   });
 
   it("shows the invested percentage of surplus when it is a number", () => {
     const card = cardByTitle(reviewCards(review({ invested_pct_of_surplus: 12.5 }), outputs(), liquidity(1)), "Invested");
-    expect(card.detail).toBe("12,5% of surplus");
+    expect(card.detail).toBe("12,5% of net");
   });
 
   it("shows the no-surplus note when the percentage is null", () => {
@@ -215,7 +215,7 @@ describe("splitRows", () => {
       { label: "Invested", value: "R$ 150", money: true, muted: false, strong: false },
       { label: "Into Liquidity (net)", value: "R$ 500", money: true, muted: false, strong: false },
       { label: "Left In The Accounts", value: "R$ 565", money: true, muted: false, strong: false },
-      { label: "Surplus", value: "+R$ 1.215", money: true, muted: false, strong: true },
+      { label: "Net", value: "+R$ 1.215", money: true, muted: false, strong: true },
     ]);
   });
 });

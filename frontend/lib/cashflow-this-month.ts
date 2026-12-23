@@ -9,7 +9,7 @@ const USUAL_NOTE_PREFIX = "Usual values use the last";
 const CARD_TITLE = {
   INCOME: "Income",
   SPENDING: "Spending",
-  SURPLUS: "Surplus",
+  SURPLUS: "Net",
   INVESTED: "Invested So Far",
 } as const;
 

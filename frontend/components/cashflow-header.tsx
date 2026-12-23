@@ -11,7 +11,7 @@ export function CashflowHeader({ status, now }: { status: CashflowStatus; now: D
         <p className="text-xs uppercase tracking-[0.3em] text-white/55">Cash Flow</p>
         <h1 className="mt-2 break-words text-3xl font-semibold leading-tight sm:text-4xl md:text-5xl">Monthly Cash Flow</h1>
         <p className="mt-3 max-w-2xl break-words text-sm leading-6 text-white/60">
-          Income, spending and what happened to your surplus, from your connected accounts.
+          Income, spending and what you kept, from your connected accounts.
         </p>
       </div>
       <p className={`flex min-w-0 flex-wrap items-center gap-2 text-sm font-semibold ${style.text}`}>

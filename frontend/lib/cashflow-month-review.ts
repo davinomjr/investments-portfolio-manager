@@ -4,17 +4,17 @@ import type { Liquidity, MonthReview, MonthSummary, Outputs } from "./cashflow-t
 const ZERO_BRL = formatBrl(0);
 const POSITIVE_SIGN = "+";
 const SIX_MONTH_PREFIX = "6-month: ";
-const OF_SURPLUS_SUFFIX = " of surplus";
-const NO_SURPLUS_NOTE = "No surplus";
+const OF_SURPLUS_SUFFIX = " of net";
+const NO_SURPLUS_NOTE = "Nothing left";
 const RESERVE_NOT_CONFIGURED = "Reserve not configured";
 const NOT_COUNTED_LABEL = "Investment income (not counted)";
-const SPLIT_ADDS_UP_TEXT = "The three lines always add up to the surplus.";
-const SPLIT_MISMATCH_TEXT = "The lines do not add up to the surplus.";
+const SPLIT_ADDS_UP_TEXT = "The three lines always add up to the net.";
+const SPLIT_MISMATCH_TEXT = "The lines do not add up to the net.";
 const FULL_MONTH_UNIT = { ONE: "full month", MANY: "full months" } as const;
 const MONTHS_UNIT = "months";
 
 export const REVIEW_CARD_TITLE = {
-  SURPLUS: "Surplus",
+  SURPLUS: "Net",
   INVESTED: "Invested",
   SAVINGS_RATE: "Savings Rate",
   AVERAGE_SPENDING: "Average Spending",
@@ -25,7 +25,7 @@ export const SPLIT_LABEL = {
   INVESTED: "Invested",
   INTO_LIQUIDITY: "Into Liquidity (net)",
   LEFT_IN_ACCOUNTS: "Left In The Accounts",
-  SURPLUS: "Surplus",
+  SURPLUS: "Net",
 } as const;
 
 export const INCOME_LABEL = {

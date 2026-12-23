@@ -64,11 +64,11 @@ describe("monthsUsedNote", () => {
 });
 
 describe("cardsOf", () => {
-  it("returns Income, Spending, Surplus and Invested So Far in order", () => {
+  it("returns Income, Spending, Net and Invested So Far in order", () => {
     expect(cardsOf(thisMonthFixture()).map((c) => c.title)).toEqual([
       "Income",
       "Spending",
-      "Surplus",
+      "Net",
       "Invested So Far",
     ]);
   });
@@ -89,7 +89,7 @@ describe("cardsOf", () => {
   it.each([
     { title: "Income", index: 0, want: true },
     { title: "Spending", index: 1, want: true },
-    { title: "Surplus", index: 2, want: true },
+    { title: "Net", index: 2, want: true },
     { title: "Invested So Far", index: 3, want: true },
   ])("marks the $title value as money", ({ index, want }) => {
     expect(cardsOf(thisMonthFixture())[index].valueMoney).toBe(want);
