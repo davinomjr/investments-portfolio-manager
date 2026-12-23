@@ -8,7 +8,7 @@ import (
 )
 
 // storedRuleTest is a stored rule with fake text; the category names come from the seed.
-func storedRuleTest(id string, acct config.RuleAccountType, dir config.RuleDirection, class, category, move string) CashflowRule {
+func storedRuleTest(id string, acct config.RuleAccountType, dir config.RuleDirection, class, category string, move config.RuleMoveType) CashflowRule {
 	return CashflowRule{
 		ID:          id,
 		Match:       "FAKE TX: needle",
@@ -16,7 +16,7 @@ func storedRuleTest(id string, acct config.RuleAccountType, dir config.RuleDirec
 		Direction:   string(dir),
 		Class:       class,
 		Category:    category,
-		MoveType:    move,
+		MoveType:    string(move),
 	}
 }
 
@@ -38,7 +38,7 @@ func TestValidateStoredCashflowRuleShapes(t *testing.T) {
 		{name: "card payment move on bank debit", rule: storedRuleTest("r-0a1d", bank, debit, cashflowClassCardPayment, "", config.MoveCardPayment)},
 		{name: "card payment move on card credit", rule: storedRuleTest("r-0a1e", credit, creditDir, cashflowClassCardPayment, "", config.MoveCardPayment)},
 		{name: "own transfer move on bank", rule: storedRuleTest("r-0a1f", bank, "", "same_person_transfer", "", config.MoveOwnTransfer)},
-		{name: "investment move on bank", rule: storedRuleTest("r-0a20", bank, "", "", "", config.MoveInvestment)},
+		{name: "investment move on bank", rule: storedRuleTest("r-0a20", bank, "", "investment_move", "", config.MoveInvestment)},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -81,12 +81,13 @@ func TestValidateStoredCashflowRuleRefusesInvalid(t *testing.T) {
 		{name: "card debit card payment move", rule: storedRuleTest("r-0b07", credit, debit, cashflowClassCardPayment, "", config.MoveCardPayment), problem: "effect not allowed for account"},
 		{name: "card no direction card payment move", rule: storedRuleTest("r-0b08", credit, "", cashflowClassCardPayment, "", config.MoveCardPayment), problem: "effect not allowed for account"},
 		{name: "card credit own transfer move", rule: storedRuleTest("r-0b09", credit, creditDir, "same_person_transfer", "", config.MoveOwnTransfer), problem: "effect not allowed for account"},
-		{name: "card credit investment move", rule: storedRuleTest("r-0b0a", credit, creditDir, "", "", config.MoveInvestment), problem: "effect not allowed for account"},
-		{name: "card debit investment move", rule: storedRuleTest("r-0b0b", credit, debit, "", "", config.MoveInvestment), problem: "effect not allowed for account"},
+		{name: "card credit investment move", rule: storedRuleTest("r-0b0a", credit, creditDir, "investment_move", "", config.MoveInvestment), problem: "effect not allowed for account"},
+		{name: "card debit investment move", rule: storedRuleTest("r-0b0b", credit, debit, "investment_move", "", config.MoveInvestment), problem: "effect not allowed for account"},
 		{name: "unknown move type", rule: storedRuleTest("r-0b0c", bank, "", cashflowClassCardPayment, "", "refund"), problem: "invalid move type"},
 		{name: "card payment move with other class", rule: storedRuleTest("r-0b0d", bank, "", "same_person_transfer", "", config.MoveCardPayment), problem: "move type does not match class"},
 		{name: "own transfer move with no class", rule: storedRuleTest("r-0b0e", bank, "", "", "", config.MoveOwnTransfer), problem: "move type does not match class"},
-		{name: "investment move with a class", rule: storedRuleTest("r-0b0f", bank, "", "investment_move", "", config.MoveInvestment), problem: "move type does not match class"},
+		{name: "investment move with other class", rule: storedRuleTest("r-0b0f", bank, "", "same_person_transfer", "", config.MoveInvestment), problem: "move type does not match class"},
+		{name: "investment move with empty class", rule: storedRuleTest("r-0b14", bank, "", "", "", config.MoveInvestment), problem: "move type does not match class"},
 		{name: "move type with a category", rule: storedRuleTest("r-0b10", bank, "", "", spend, config.MoveInvestment), problem: "move type does not match class"},
 		{name: "page id with upper hex", rule: storedRuleTest("r-0B10", bank, "", cashflowClassCardPayment, "", ""), problem: "id missing or invalid"},
 		{name: "hyphen id that is not a page id", rule: storedRuleTest("a-b", bank, "", cashflowClassCardPayment, "", ""), problem: "id missing or invalid"},

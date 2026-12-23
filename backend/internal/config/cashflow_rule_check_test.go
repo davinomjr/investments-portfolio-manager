@@ -6,9 +6,9 @@ func fakeFields() RuleFields {
 	return RuleFields{
 		ID:          "issuer_c_1",
 		Match:       "FAKE TX: needle",
-		AccountType: "BANK",
-		Direction:   "debit",
-		Class:       "card_payment",
+		AccountType: RuleAccountBank,
+		Direction:   RuleDirectionDebit,
+		Class:       ClassCardPayment,
 	}
 }
 
@@ -18,23 +18,25 @@ func TestCheckRuleFieldsAcceptsShapes(t *testing.T) {
 		src    RuleSource
 		mutate func(*RuleFields)
 	}{
-		{name: "variable imported id", src: RuleFromVariable, mutate: func(f *RuleFields) { f.ID = "issuer_c_1" }},
+		{name: "variable imported id", src: RuleFromVariable, mutate: func(f *RuleFields) {}},
 		{name: "store page id", src: RuleFromStore, mutate: func(f *RuleFields) { f.ID = "r-0a1b" }},
 		{name: "store unset direction", src: RuleFromStore, mutate: func(f *RuleFields) { f.Direction = "" }},
 		{name: "category only", src: RuleFromStore, mutate: func(f *RuleFields) { f.Class = ""; f.Category = "Groceries" }},
-		{name: "credit direction", src: RuleFromStore, mutate: func(f *RuleFields) { f.Direction = "credit" }},
-		{name: "card payment move on bank", src: RuleFromStore, mutate: func(f *RuleFields) { f.MoveType = MoveCardPayment }},
+		{name: "credit direction", src: RuleFromStore, mutate: func(f *RuleFields) { f.Direction = RuleDirectionCredit }},
+		{name: "bare own transfer class", src: RuleFromVariable, mutate: func(f *RuleFields) { f.Class = ClassSamePersonTransfer }},
+		{name: "bare investment class", src: RuleFromVariable, mutate: func(f *RuleFields) { f.Class = ClassInvestmentMove }},
+		{name: "card payment move", src: RuleFromStore, mutate: func(f *RuleFields) { f.MoveType = MoveCardPayment }},
 		{name: "card payment move on card credit", src: RuleFromStore, mutate: func(f *RuleFields) {
-			f.AccountType = "CREDIT"
-			f.Direction = "credit"
+			f.AccountType = RuleAccountCredit
+			f.Direction = RuleDirectionCredit
 			f.MoveType = MoveCardPayment
 		}},
 		{name: "own transfer move", src: RuleFromStore, mutate: func(f *RuleFields) {
-			f.Class = "same_person_transfer"
+			f.Class = ClassSamePersonTransfer
 			f.MoveType = MoveOwnTransfer
 		}},
-		{name: "investment move with no class", src: RuleFromStore, mutate: func(f *RuleFields) {
-			f.Class = ""
+		{name: "investment move", src: RuleFromStore, mutate: func(f *RuleFields) {
+			f.Class = ClassInvestmentMove
 			f.MoveType = MoveInvestment
 		}},
 	}
@@ -57,7 +59,7 @@ func TestCheckRuleFieldsRefusesInvalidValues(t *testing.T) {
 		problem string
 	}{
 		{name: "empty id", src: RuleFromVariable, mutate: func(f *RuleFields) { f.ID = "" }, problem: "id missing or invalid"},
-		{name: "hyphen id from variable", src: RuleFromVariable, mutate: func(f *RuleFields) { f.ID = "r-0a1b" }, problem: "id missing or invalid"},
+		{name: "page id from variable", src: RuleFromVariable, mutate: func(f *RuleFields) { f.ID = "r-0a1b" }, problem: "id missing or invalid"},
 		{name: "page id with upper hex", src: RuleFromStore, mutate: func(f *RuleFields) { f.ID = "r-0A1B" }, problem: "id missing or invalid"},
 		{name: "page id with no hex", src: RuleFromStore, mutate: func(f *RuleFields) { f.ID = "r-" }, problem: "id missing or invalid"},
 		{name: "other hyphen id from store", src: RuleFromStore, mutate: func(f *RuleFields) { f.ID = "a-b" }, problem: "id missing or invalid"},
@@ -73,7 +75,7 @@ func TestCheckRuleFieldsRefusesInvalidValues(t *testing.T) {
 		{name: "category present but empty", src: RuleFromVariable, mutate: func(f *RuleFields) { f.HasCategory = true; f.Category = "" }, problem: "unknown category"},
 		{name: "move type unknown", src: RuleFromStore, mutate: func(f *RuleFields) { f.MoveType = "transfer" }, problem: "invalid move type"},
 		{name: "card payment move with other class", src: RuleFromStore, mutate: func(f *RuleFields) {
-			f.Class = "same_person_transfer"
+			f.Class = ClassSamePersonTransfer
 			f.MoveType = MoveCardPayment
 		}, problem: "move type does not match class"},
 		{name: "card payment move with no class", src: RuleFromStore, mutate: func(f *RuleFields) {
@@ -81,12 +83,16 @@ func TestCheckRuleFieldsRefusesInvalidValues(t *testing.T) {
 			f.MoveType = MoveCardPayment
 		}, problem: "move type does not match class"},
 		{name: "own transfer move with card class", src: RuleFromStore, mutate: func(f *RuleFields) { f.MoveType = MoveOwnTransfer }, problem: "move type does not match class"},
-		{name: "investment move with a class", src: RuleFromStore, mutate: func(f *RuleFields) {
-			f.Class = "investment_move"
+		{name: "investment move with empty class", src: RuleFromStore, mutate: func(f *RuleFields) {
+			f.Class = ""
+			f.MoveType = MoveInvestment
+		}, problem: "move type does not match class"},
+		{name: "investment move with spending class", src: RuleFromStore, mutate: func(f *RuleFields) {
+			f.Class = "spending"
 			f.MoveType = MoveInvestment
 		}, problem: "move type does not match class"},
 		{name: "move type with a category", src: RuleFromStore, mutate: func(f *RuleFields) {
-			f.Class = ""
+			f.Class = ClassInvestmentMove
 			f.Category = "Groceries"
 			f.MoveType = MoveInvestment
 		}, problem: "move type does not match class"},
@@ -103,10 +109,14 @@ func TestCheckRuleFieldsRefusesInvalidValues(t *testing.T) {
 	}
 }
 
+// A typed row always has its type's class and no category, whatever the other fields hold.
 // Every problem is one of the fixed texts, so no rule value can appear in an error.
-func FuzzCheckRuleFieldsFixedProblems(f *testing.F) {
-	f.Add("FAKE TX: needle", "fakeneedle", "BANK", "debit", "card_payment", "", "")
-	f.Add("ab", "r-zz", "NOPE", "both", "", "Groceries", "transfer")
+func FuzzCheckRuleFieldsMoveAndFixedProblems(f *testing.F) {
+	f.Add("FAKE TX: needle", "r-0a1b", "BANK", "debit", ClassCardPayment, "", "card_payment", true, true, true, false)
+	f.Add("FAKE TX: needle", "r-0a1b", "BANK", "", ClassSamePersonTransfer, "", "own_transfer", true, true, true, false)
+	f.Add("FAKE TX: needle", "r-0a1b", "BANK", "", ClassInvestmentMove, "", "investment", true, true, true, false)
+	f.Add("FAKE TX: needle", "r-0a1b", "BANK", "", "", "", "investment", true, true, true, false)
+	f.Add("ab", "r-zz", "NOPE", "both", "", "Groceries", "transfer", true, true, true, true)
 	fixed := map[string]bool{
 		"": true, "id missing or invalid": true, "duplicate id": true,
 		"match missing or under 3 characters": true, "account_type missing or invalid": true,
@@ -114,15 +124,23 @@ func FuzzCheckRuleFieldsFixedProblems(f *testing.F) {
 		"invalid move type": true, "move type does not match class": true,
 		"no effect: set class or category": true,
 	}
-	f.Fuzz(func(t *testing.T, match, id, account, direction, class, category, move string) {
+	f.Fuzz(func(t *testing.T, match, id, account, direction, class, category, move string, hasDirection, hasClass, hasCategory, duplicate bool) {
 		fields := RuleFields{
-			ID: id, Match: match, AccountType: account, Direction: direction,
-			Class: class, Category: category, MoveType: move,
-			HasDirection: true, HasClass: true, HasCategory: true,
+			ID: id, Match: match, AccountType: RuleAccountType(account), Direction: RuleDirection(direction),
+			Class: class, Category: category, MoveType: RuleMoveType(move),
+			HasDirection: hasDirection, HasClass: hasClass, HasCategory: hasCategory, DuplicateID: duplicate,
 		}
 		for _, src := range []RuleSource{RuleFromVariable, RuleFromStore} {
-			if problem := CheckRuleFields(fields, src); !fixed[problem] {
+			problem := CheckRuleFields(fields, src)
+			if !fixed[problem] {
 				t.Fatalf("problem %q is not a fixed text", problem)
+			}
+			if problem != "" || fields.MoveType == "" {
+				continue
+			}
+			want, ok := moveTypeClass(fields.MoveType)
+			if !ok || fields.Class != want || fields.Category != "" {
+				t.Fatalf("accepted move type %q with class %q and category %q", fields.MoveType, fields.Class, fields.Category)
 			}
 		}
 	})

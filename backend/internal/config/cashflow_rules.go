@@ -58,12 +58,12 @@ func (w cashflowRuleJSON) fields(duplicateID bool) RuleFields {
 	f := RuleFields{
 		ID:          w.ID,
 		Match:       w.Match,
-		AccountType: string(w.AccountType),
+		AccountType: w.AccountType,
 		DuplicateID: duplicateID,
 	}
 	if w.Direction != nil {
 		f.HasDirection = true
-		f.Direction = string(*w.Direction)
+		f.Direction = *w.Direction
 	}
 	if w.Class != nil {
 		f.HasClass = true
@@ -121,8 +121,8 @@ func loadCashflowRules(getenv func(string) string) ([]CashflowRule, error) {
 		rules = append(rules, CashflowRule{
 			ID:          values.ID,
 			Match:       values.Match,
-			AccountType: RuleAccountType(values.AccountType),
-			Direction:   RuleDirection(values.Direction),
+			AccountType: values.AccountType,
+			Direction:   values.Direction,
 			Class:       values.Class,
 			Category:    values.Category,
 		})

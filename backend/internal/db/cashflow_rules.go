@@ -79,8 +79,8 @@ func variableRuleFields(rule config.CashflowRule) config.RuleFields {
 	return config.RuleFields{
 		ID:          rule.ID,
 		Match:       rule.Match,
-		AccountType: string(rule.AccountType),
-		Direction:   string(rule.Direction),
+		AccountType: rule.AccountType,
+		Direction:   rule.Direction,
 		Class:       rule.Class,
 		Category:    rule.Category,
 	}
@@ -91,11 +91,11 @@ func storedRuleFields(r CashflowRule) config.RuleFields {
 	return config.RuleFields{
 		ID:          r.ID,
 		Match:       r.Match,
-		AccountType: r.AccountType,
-		Direction:   r.Direction,
+		AccountType: config.RuleAccountType(r.AccountType),
+		Direction:   config.RuleDirection(r.Direction),
 		Class:       r.Class,
 		Category:    r.Category,
-		MoveType:    r.MoveType,
+		MoveType:    config.RuleMoveType(r.MoveType),
 	}
 }
 
@@ -105,14 +105,14 @@ func resolveCashflowRule(f config.RuleFields, kinds map[string]string) (Resolved
 		Rule: config.CashflowRule{
 			ID:          f.ID,
 			Match:       f.Match,
-			AccountType: config.RuleAccountType(f.AccountType),
-			Direction:   config.RuleDirection(f.Direction),
+			AccountType: f.AccountType,
+			Direction:   f.Direction,
 			Class:       f.Class,
 			Category:    f.Category,
 		},
 		Class:    f.Class,
 		Category: f.Category,
-		MoveType: f.MoveType,
+		MoveType: string(f.MoveType),
 	}
 	if f.Class != "" && !cashflowClasses[f.Class] {
 		return resolved, "unknown class"
@@ -130,15 +130,15 @@ func resolveCashflowRule(f config.RuleFields, kinds map[string]string) (Resolved
 		}
 	}
 
-	switch config.RuleAccountType(f.AccountType) {
+	switch f.AccountType {
 	case config.RuleAccountBank:
 		return resolved, ""
 	case config.RuleAccountCredit:
 		// Move types need BANK, except a card payment, which is allowed on a card's money in.
-		if f.MoveType != "" && (f.MoveType != config.MoveCardPayment || f.Direction != string(config.RuleDirectionCredit)) {
+		if f.MoveType != "" && (f.MoveType != config.MoveCardPayment || f.Direction != config.RuleDirectionCredit) {
 			return resolved, "effect not allowed for account"
 		}
-		if config.RuleDirection(f.Direction) == config.RuleDirectionCredit {
+		if f.Direction == config.RuleDirectionCredit {
 			switch resolved.Class {
 			case cashflowClassCardPayment, cashflowClassCashTransfer, cashflowKindSpending:
 				return resolved, ""

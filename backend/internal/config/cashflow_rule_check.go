@@ -16,11 +16,20 @@ const (
 	RuleFromStore
 )
 
-// Move types a stored rule may carry. Each one is stored beside the class it names, or with no class for investment.
+// RuleMoveType is the kind of move a stored rule makes. It is stored beside the class it names.
+type RuleMoveType string
+
 const (
-	MoveCardPayment = "card_payment"
-	MoveOwnTransfer = "own_transfer"
-	MoveInvestment  = "investment"
+	MoveCardPayment RuleMoveType = "card_payment"
+	MoveOwnTransfer RuleMoveType = "own_transfer"
+	MoveInvestment  RuleMoveType = "investment"
+)
+
+// Classes a move type is stored with. The database package checks them against the seed.
+const (
+	ClassCardPayment        = "card_payment"
+	ClassSamePersonTransfer = "same_person_transfer"
+	ClassInvestmentMove     = "investment_move"
 )
 
 // RuleFields holds one rule's values from either source. An empty string is unset; the Has flags mark a key
@@ -28,11 +37,11 @@ const (
 type RuleFields struct {
 	ID          string
 	Match       string
-	AccountType string
-	Direction   string
+	AccountType RuleAccountType
+	Direction   RuleDirection
 	Class       string
 	Category    string
-	MoveType    string
+	MoveType    RuleMoveType
 	DuplicateID bool
 
 	HasDirection bool
@@ -56,10 +65,10 @@ func CheckRuleFields(f RuleFields, src RuleSource) string {
 	if utf8.RuneCountInString(strings.TrimSpace(textfold.Fold(f.Match))) < ruleMinMatchRunes {
 		return "match missing or under 3 characters"
 	}
-	if f.AccountType != string(RuleAccountBank) && f.AccountType != string(RuleAccountCredit) {
+	if f.AccountType != RuleAccountBank && f.AccountType != RuleAccountCredit {
 		return "account_type missing or invalid"
 	}
-	if (f.HasDirection || f.Direction != "") && f.Direction != string(RuleDirectionDebit) && f.Direction != string(RuleDirectionCredit) {
+	if (f.HasDirection || f.Direction != "") && f.Direction != RuleDirectionDebit && f.Direction != RuleDirectionCredit {
 		return "invalid direction"
 	}
 	if f.HasClass && f.Class == "" {
@@ -79,17 +88,24 @@ func CheckRuleFields(f RuleFields, src RuleSource) string {
 	return ""
 }
 
-// checkMoveType requires the class a move type stands for, and no category, so one rule has one meaning.
-func checkMoveType(f RuleFields) string {
-	var class string
-	switch f.MoveType {
+// moveTypeClass returns the class a move type is stored with, or false for an unknown type.
+func moveTypeClass(move RuleMoveType) (string, bool) {
+	switch move {
 	case MoveCardPayment:
-		class = "card_payment"
+		return ClassCardPayment, true
 	case MoveOwnTransfer:
-		class = "same_person_transfer"
+		return ClassSamePersonTransfer, true
 	case MoveInvestment:
-		class = ""
-	default:
+		return ClassInvestmentMove, true
+	}
+	return "", false
+}
+
+// checkMoveType requires a move type's class and no category, so a typed row always has the class its type names.
+// Each class is also valid without a type, because imported rules store the class alone.
+func checkMoveType(f RuleFields) string {
+	class, ok := moveTypeClass(f.MoveType)
+	if !ok {
 		return "invalid move type"
 	}
 	if f.Class != class || f.Category != "" {
