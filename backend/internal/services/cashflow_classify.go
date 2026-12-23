@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"investments-portfolio-manager/backend/internal/config"
 	"investments-portfolio-manager/backend/internal/db"
 	"investments-portfolio-manager/backend/internal/textfold"
 )
@@ -32,13 +33,6 @@ const (
 	subInvestmentIn       = "investment_in"
 	subInvestmentOut      = "investment_out"
 	classExchange         = "exchange"
-)
-
-// Move types an owner can give a move. Empty means untyped.
-const (
-	moveTypeCardPayment = "card_payment"
-	moveTypeOwnTransfer = "own_transfer"
-	moveTypeInvestment  = "investment"
 )
 
 const (
@@ -310,7 +304,7 @@ func cashflowBankClassRule(in cashflowInput, cents int64) (cashflowBucket, strin
 		return bucketMove, subAutomaticSweep, true
 	case classInvestmentMove:
 		// A typed Investment is an investment whatever the text says.
-		if entry.MoveType == moveTypeInvestment {
+		if entry.MoveType == string(config.MoveInvestment) {
 			return bucketMove, cashflowInvestmentSub(cents), true
 		}
 		liquidity := cashflowHasMarker(in.Row.Description, in.Markers)
@@ -328,11 +322,11 @@ func cashflowBankClassRule(in cashflowInput, cents int64) (cashflowBucket, strin
 // cashflowMoveTypeSub is the sub of an owner's move override. An untyped move stays other manual.
 func cashflowMoveTypeSub(moveType string, cents int64) string {
 	switch moveType {
-	case moveTypeCardPayment:
+	case string(config.MoveCardPayment):
 		return subCardPayment
-	case moveTypeOwnTransfer:
+	case string(config.MoveOwnTransfer):
 		return subOwnTransfer
-	case moveTypeInvestment:
+	case string(config.MoveInvestment):
 		return cashflowInvestmentSub(cents)
 	}
 	return subOtherManual

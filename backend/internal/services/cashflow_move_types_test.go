@@ -30,21 +30,21 @@ type mtSpec struct {
 
 var mtSpecs = []mtSpec{
 	{name: "card-out", accountType: accountTypeBank, typ: txTypeDebit, desc: "card pay out", amount: -1000,
-		moveType: moveTypeCardPayment, class: classCardPayment, wantSub: subCardPayment, wantLine: models.CashflowMoveCardPayments, wantCents: 100000},
+		moveType: string(config.MoveCardPayment), class: classCardPayment, wantSub: subCardPayment, wantLine: models.CashflowMoveCardPayments, wantCents: 100000},
 	{name: "card-in", accountType: accountTypeBank, typ: txTypeCredit, desc: "card pay in", amount: 300,
-		moveType: moveTypeCardPayment, class: classCardPayment, wantSub: subCardPayment, wantLine: models.CashflowMoveCardPayments, wantCents: -30000},
+		moveType: string(config.MoveCardPayment), class: classCardPayment, wantSub: subCardPayment, wantLine: models.CashflowMoveCardPayments, wantCents: -30000},
 	{name: "card-credit", accountType: accountTypeCredit, typ: txTypeCredit, direction: "credit", desc: "card pay on card", amount: 1000,
-		moveType: moveTypeCardPayment, class: classCardPayment, wantSub: subCardPayment},
+		moveType: string(config.MoveCardPayment), class: classCardPayment, wantSub: subCardPayment},
 	{name: "own-out", accountType: accountTypeBank, typ: txTypeDebit, desc: "own move out", amount: -200,
-		moveType: moveTypeOwnTransfer, class: classSamePersonTransfer, wantSub: subOwnTransfer, wantLine: models.CashflowMoveOwnTransfers, wantCents: 20000},
+		moveType: string(config.MoveOwnTransfer), class: classSamePersonTransfer, wantSub: subOwnTransfer, wantLine: models.CashflowMoveOwnTransfers, wantCents: 20000},
 	{name: "own-in", accountType: accountTypeBank, typ: txTypeCredit, desc: "own move in", amount: 200,
-		moveType: moveTypeOwnTransfer, class: classSamePersonTransfer, wantSub: subOwnTransfer},
+		moveType: string(config.MoveOwnTransfer), class: classSamePersonTransfer, wantSub: subOwnTransfer},
 	{name: "invest-out", accountType: accountTypeBank, typ: txTypeDebit, desc: "liquidez aplicacao fundo", amount: -400,
-		moveType: moveTypeInvestment, class: classInvestmentMove, wantSub: subInvestmentIn, wantLine: models.CashflowMoveIntoInvestments, wantCents: 40000, wantInvested: 40000},
+		moveType: string(config.MoveInvestment), class: classInvestmentMove, wantSub: subInvestmentIn, wantLine: models.CashflowMoveIntoInvestments, wantCents: 40000, wantInvested: 40000},
 	{name: "invest-in", accountType: accountTypeBank, typ: txTypeCredit, desc: "liquidez resgate fundo", amount: 100,
-		moveType: moveTypeInvestment, class: classInvestmentMove, wantSub: subInvestmentOut, wantLine: models.CashflowMoveOutOfInvestments, wantCents: 10000, wantInvested: -10000},
+		moveType: string(config.MoveInvestment), class: classInvestmentMove, wantSub: subInvestmentOut, wantLine: models.CashflowMoveOutOfInvestments, wantCents: 10000, wantInvested: -10000},
 	{name: "invest-unmarked", accountType: accountTypeBank, typ: txTypeDebit, desc: "fundo aplicacao cdb", amount: -250,
-		moveType: moveTypeInvestment, class: classInvestmentMove, wantSub: subInvestmentIn, wantLine: models.CashflowMoveIntoInvestments, wantCents: 25000, wantInvested: 25000},
+		moveType: string(config.MoveInvestment), class: classInvestmentMove, wantSub: subInvestmentIn, wantLine: models.CashflowMoveIntoInvestments, wantCents: 25000, wantInvested: 25000},
 }
 
 func mtBaseInput(s mtSpec) cashflowInput {
@@ -147,7 +147,7 @@ func TestCashflowMoveTypesByOverrideAndRule(t *testing.T) {
 }
 
 func TestCashflowMoveTypeInvestmentIgnoresLiquidityMarker(t *testing.T) {
-	typed := mtClassify(mtOverrideInput(mtSpec{name: "marked-typed", accountType: accountTypeBank, typ: txTypeDebit, desc: "liquidez typed", amount: -50, moveType: moveTypeInvestment}))
+	typed := mtClassify(mtOverrideInput(mtSpec{name: "marked-typed", accountType: accountTypeBank, typ: txTypeDebit, desc: "liquidez typed", amount: -50, moveType: string(config.MoveInvestment)}))
 	if typed.Result.Sub != subInvestmentIn {
 		t.Fatalf("typed investment sub = %q, want %q", typed.Result.Sub, subInvestmentIn)
 	}
@@ -179,7 +179,7 @@ func TestCashflowMoveTypeBareInvestmentRuleKeepsMarker(t *testing.T) {
 // Typing a marked money-out row Investment moves it from Into liquidity to Invested; Left in the accounts stays put.
 func TestCashflowMoveTypeInvestmentMovesFromLiquidity(t *testing.T) {
 	bare := cashflowMonthSummaries([]cashflowClassified{mtClassify(mtBareRuleInput("liquidez shift", -50))})[mtMonth]
-	typed := cashflowMonthSummaries([]cashflowClassified{mtClassify(mtOverrideInput(mtSpec{name: "shift-typed", accountType: accountTypeBank, typ: txTypeDebit, desc: "liquidez shift", amount: -50, moveType: moveTypeInvestment}))})[mtMonth]
+	typed := cashflowMonthSummaries([]cashflowClassified{mtClassify(mtOverrideInput(mtSpec{name: "shift-typed", accountType: accountTypeBank, typ: txTypeDebit, desc: "liquidez shift", amount: -50, moveType: string(config.MoveInvestment)}))})[mtMonth]
 	if typed.InvestedNetCents-bare.InvestedNetCents != 5000 || bare.IntoLiquidityNetCents-typed.IntoLiquidityNetCents != 5000 {
 		t.Fatalf("invested moved by %d, into liquidity moved by %d, want 5000 each",
 			typed.InvestedNetCents-bare.InvestedNetCents, bare.IntoLiquidityNetCents-typed.IntoLiquidityNetCents)

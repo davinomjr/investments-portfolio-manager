@@ -224,7 +224,8 @@ func readCashflowOverride(ctx context.Context, conn *sql.Conn, id string) (cashf
 		b := reviewed.Int64 != 0
 		st.Reviewed = &b
 	}
-	if moveType.Valid {
+	// Read the type only under a stored move kind, as the loader does, so a stale type never comes back.
+	if kind.Valid && kind.String == kindMove && moveType.Valid {
 		st.MoveType = moveType.String
 	}
 	return st, nil

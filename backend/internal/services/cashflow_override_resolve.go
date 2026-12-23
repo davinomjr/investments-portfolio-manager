@@ -48,8 +48,8 @@ func cashflowResolveOverride(cur cashflowOverrideState, p cashflowOverridePatch,
 		Kind:        fields.Kind,
 		Reviewed:    copyPtr(cur.Reviewed),
 	}
-	// A kind other than move drops the type, so no later move inherits it.
-	if fields.Kind != nil && *fields.Kind == kindMove {
+	// Only a move that stays a move keeps its type: a stale type under another stored kind is never carried.
+	if cur.Kind != nil && *cur.Kind == kindMove && fields.Kind != nil && *fields.Kind == kindMove {
 		res.MoveType = cur.MoveType
 	}
 
