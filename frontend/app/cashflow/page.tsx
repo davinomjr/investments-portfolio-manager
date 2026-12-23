@@ -16,6 +16,8 @@ import { CashflowCategories } from "@/components/cashflow-categories";
 import { CashflowCommitted } from "@/components/cashflow-committed";
 import { CashflowBills } from "@/components/cashflow-bills";
 import { CashflowMoves } from "@/components/cashflow-moves";
+import { CashflowReview } from "@/components/cashflow-review";
+import { REVIEW_SECTION_NUMBER, REVIEW_SECTION_TITLE } from "@/lib/cashflow-review";
 
 const STATUS_UNAUTHORIZED = 401;
 
@@ -44,7 +46,7 @@ export default async function CashflowPage() {
 
   return (
     <main className="mx-auto flex min-h-screen max-w-7xl flex-col gap-6 px-4 py-8 md:gap-8 md:px-10 md:py-10">
-      <CashflowHeader status={summary.status} now={new Date()} />
+      <CashflowHeader status={summary.status} now={new Date()} review={summary.review} />
       <CashflowBanner status={summary.status} />
       <CashflowWarnings warnings={summary.warnings} investedUnreliable={summary.invested_unreliable} />
       <CashflowSection number={1} title="This Month So Far">
@@ -64,6 +66,9 @@ export default async function CashflowPage() {
       <CashflowTwelveMonths months={summary.months} />
       <CashflowSection number={5} title="Categories">
         <CashflowCategories categories={summary.categories} />
+      </CashflowSection>
+      <CashflowSection number={REVIEW_SECTION_NUMBER} title={REVIEW_SECTION_TITLE}>
+        <CashflowReview review={summary.review} />
       </CashflowSection>
       <CashflowSection number={7} title="Committed">
         <CashflowCommitted committed={summary.committed} currentMonth={summary.this_month.month} />
