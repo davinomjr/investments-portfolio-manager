@@ -103,8 +103,9 @@ export function formatDeltaText(delta: Delta | null): string {
 }
 
 // The colour follows the flag alone. The sign of the number is not a signal.
+// A new month has no comparison, so it stays uncoloured whatever its flag.
 export function deltaTone(delta: Delta | null): string {
-  if (delta === null) return TONE.MUTED;
+  if (delta === null || delta.is_new) return TONE.MUTED;
   switch (delta.flag) {
     case DELTA_FLAG.GOOD:
       return TONE.GOOD;
@@ -120,6 +121,13 @@ export function formatMonthLong(month: string | null): string {
   const parts = parseMonth(month);
   if (parts === null) return NO_VALUE;
   return `${MONTH_NAMES[parts.monthIndex]} ${parts.year}`;
+}
+
+// "2026-11" → "November".
+export function formatMonthName(month: string | null): string {
+  const parts = parseMonth(month);
+  if (parts === null) return NO_VALUE;
+  return MONTH_NAMES[parts.monthIndex];
 }
 
 // "2026-11" → "Nov".
