@@ -276,15 +276,8 @@ func (s *Service) CreateCashflowRule(ctx context.Context, d CashflowRuleDraft) (
 // createCashflowRule runs beforeLock, when set, between the request and the write lock; tests use it to
 // land a sync or an edit there.
 func (s *Service) createCashflowRule(ctx context.Context, d CashflowRuleDraft, beforeLock func()) (models.CashflowRuleCreated, error) {
-	if d.MonthSet && !d.TransactionIDSet {
-		return models.CashflowRuleCreated{}, errRuleInvalid
-	}
-	if d.MonthOffset != nil && (*d.MonthOffset < cashflowRuleMonthMin || *d.MonthOffset > cashflowRuleMonthMax) {
-		return models.CashflowRuleCreated{}, errRuleInvalid
-	}
-	// A masked match would show other text than the owner typed, and it must not carry tax IDs.
-	if piimask.Description(d.Match) != d.Match {
-		return models.CashflowRuleCreated{}, errRuleInvalid
+	if err := checkCashflowRuleDraft(d); err != nil {
+		return models.CashflowRuleCreated{}, err
 	}
 	if beforeLock != nil {
 		beforeLock()
@@ -384,13 +377,8 @@ func (s *Service) applyCashflowRuleUpdateLocked(ctx context.Context, conn *sql.C
 	if err != nil {
 		return models.CashflowRuleCreated{}, err
 	}
-	kinds := cashflowRuleKinds(data)
-	fields := config.RuleFields{
-		ID: id, Match: d.Match, AccountType: d.AccountType, Direction: d.Direction, Class: d.Class,
-		Category: d.Category, MoveType: d.MoveType, HasClass: d.ClassSet, HasCategory: d.CategorySet,
-	}
-	if _, problem := db.ValidateCashflowRule(fields, config.RuleFromStore, kinds); problem != "" || !db.CashflowRuleEditable(fields, kinds) {
-		return models.CashflowRuleCreated{}, errRuleInvalid
+	if _, err := resolveCashflowRuleDraft(d, id, cashflowRuleKinds(data)); err != nil {
+		return models.CashflowRuleCreated{}, err
 	}
 	if err := s.cashflowRuleStep(cashflowRuleStepUpdate); err != nil {
 		return models.CashflowRuleCreated{}, err
@@ -410,6 +398,53 @@ func (s *Service) applyCashflowRuleUpdateLocked(ctx context.Context, conn *sql.C
 	return s.cashflowRuleResponse(ctx, conn, next)
 }
 
+// checkCashflowRuleDraft is the check every rule save runs before it reads the state: the transaction-only
+// keys, the month range and the PII mask on the match text.
+func checkCashflowRuleDraft(d CashflowRuleDraft) error {
+	if d.MonthSet && !d.TransactionIDSet {
+		return errRuleInvalid
+	}
+	if d.MonthOffset != nil && (*d.MonthOffset < cashflowRuleMonthMin || *d.MonthOffset > cashflowRuleMonthMax) {
+		return errRuleInvalid
+	}
+	// A masked match would show other text than the owner typed, and it must not carry tax IDs.
+	if piimask.Description(d.Match) != d.Match {
+		return errRuleInvalid
+	}
+	return nil
+}
+
+// resolveCashflowRuleDraft runs the validator and the form's offered-shape check on the draft's fields.
+// Create and preview both judge a draft here, so a shape one refuses the other refuses too.
+func resolveCashflowRuleDraft(d CashflowRuleDraft, id string, kinds map[string]string) (db.ResolvedCashflowRule, error) {
+	fields := config.RuleFields{
+		ID:          id,
+		Match:       d.Match,
+		AccountType: d.AccountType,
+		Direction:   d.Direction,
+		Class:       d.Class,
+		Category:    d.Category,
+		MoveType:    d.MoveType,
+		HasClass:    d.ClassSet,
+		HasCategory: d.CategorySet,
+	}
+	resolved, problem := db.ValidateCashflowRule(fields, config.RuleFromStore, kinds)
+	if problem != "" || !db.CashflowRuleEditable(fields, kinds) {
+		return db.ResolvedCashflowRule{}, errRuleInvalid
+	}
+	return resolved, nil
+}
+
+// settleCashflowRuleCategory points d at the stored name of its new category. A category named in the body
+// must be that same name.
+func settleCashflowRuleCategory(d *CashflowRuleDraft, stored string) error {
+	if d.CategorySet && strings.TrimSpace(d.Category) != stored {
+		return errRuleInvalid
+	}
+	d.Category, d.CategorySet = stored, true
+	return nil
+}
+
 // cashflowRuleApplyNewCategory stores d's new category, when one is named, and points d at it. It runs under
 // the write lock, before the reads that judge the rule.
 func (s *Service) cashflowRuleApplyNewCategory(locked db.CashflowLockedConn, d *CashflowRuleDraft) error {
@@ -423,11 +458,7 @@ func (s *Service) cashflowRuleApplyNewCategory(locked db.CashflowLockedConn, d *
 	if err != nil {
 		return cashflowRuleCategoryError(err)
 	}
-	if d.CategorySet && strings.TrimSpace(d.Category) != stored {
-		return errRuleInvalid
-	}
-	d.Category, d.CategorySet = stored, true
-	return nil
+	return settleCashflowRuleCategory(d, stored)
 }
 
 // applyCashflowRuleLocked holds the write lock. The category is stored first so the reads that follow see it;
@@ -456,21 +487,9 @@ func (s *Service) applyCashflowRuleLocked(ctx context.Context, conn *sql.Conn, d
 	if err != nil {
 		return models.CashflowRuleCreated{}, err
 	}
-	kinds := cashflowRuleKinds(data)
-	fields := config.RuleFields{
-		ID:          id,
-		Match:       d.Match,
-		AccountType: d.AccountType,
-		Direction:   d.Direction,
-		Class:       d.Class,
-		Category:    d.Category,
-		MoveType:    d.MoveType,
-		HasClass:    d.ClassSet,
-		HasCategory: d.CategorySet,
-	}
-	resolved, problem := db.ValidateCashflowRule(fields, config.RuleFromStore, kinds)
-	if problem != "" || !db.CashflowRuleEditable(fields, kinds) {
-		return models.CashflowRuleCreated{}, errRuleInvalid
+	resolved, err := resolveCashflowRuleDraft(d, id, cashflowRuleKinds(data))
+	if err != nil {
+		return models.CashflowRuleCreated{}, err
 	}
 	if d.TransactionIDSet {
 		if err := checkRuleDecidesRow(in, resolved, data); err != nil {
