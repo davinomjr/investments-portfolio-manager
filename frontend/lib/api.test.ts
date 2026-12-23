@@ -3,6 +3,7 @@ import {
   CASHFLOW_LOAD_FAILED_MESSAGE,
   CASHFLOW_NOT_SIGNED_IN_MESSAGE,
   CASHFLOW_UNAVAILABLE_MESSAGE,
+  CashflowFetchError,
   cashflowErrorMessage,
   fetchCashflowSummary,
 } from "./api";
@@ -45,8 +46,9 @@ describe("fetchCashflowSummary", () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(LEAKED_BODY, { status })));
 
     const error = await fetchCashflowSummary().catch((caught: unknown) => caught);
-    expect(error).toBeInstanceOf(Error);
-    expect((error as Error).message).toBe(expected);
-    expect((error as Error).message).not.toContain(LEAKED_BODY);
+    expect(error).toBeInstanceOf(CashflowFetchError);
+    expect((error as CashflowFetchError).status).toBe(status);
+    expect((error as CashflowFetchError).message).toBe(expected);
+    expect((error as CashflowFetchError).message).not.toContain(LEAKED_BODY);
   });
 });

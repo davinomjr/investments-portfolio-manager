@@ -304,10 +304,20 @@ export function cashflowErrorMessage(status: number): string {
   return CASHFLOW_LOAD_FAILED_MESSAGE;
 }
 
+export class CashflowFetchError extends Error {
+  readonly status: number;
+
+  constructor(status: number) {
+    super(cashflowErrorMessage(status));
+    this.name = "CashflowFetchError";
+    this.status = status;
+  }
+}
+
 export async function fetchCashflowSummary(): Promise<CashflowSummary> {
   const response = await serverFetch("/cashflow/summary");
   if (!response.ok) {
-    throw new Error(cashflowErrorMessage(response.status));
+    throw new CashflowFetchError(response.status);
   }
   return response.json();
 }
