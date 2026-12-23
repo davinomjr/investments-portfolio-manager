@@ -81,7 +81,8 @@ function naturalChoice(row: CashflowTransaction, form: OverrideForm, categories:
   if (newCategory !== null) {
     return row.natural_kind === OVERRIDE_KIND.SPENDING ? { result: RULE_RESULT.SPENDING, category: "", newCategory } : NO_RESULT;
   }
-  const changed = form.category !== row.category || (row.override?.category ?? "") !== "";
+  // A stored category counts only when the form shows it: a vanished or unfit one is not the owner's choice here.
+  const changed = form.category !== row.category || row.override?.category === form.category;
   if (form.category === "" || !changed) return NO_RESULT;
   if (row.natural_kind === OVERRIDE_KIND.SPENDING && categories.spending.includes(form.category)) {
     return { result: RULE_RESULT.SPENDING, category: form.category, newCategory: null };
@@ -131,6 +132,19 @@ export function similarReason(row: CashflowTransaction, draft: RuleDraft, server
 export function similarPreviewRefusal(preview: CashflowRulePreview | null): string | null {
   if (preview === null || preview.transaction_decided !== false) return null;
   return (preview.transaction_reason ?? null) === null ? NOT_MATCH_TEXT : null;
+}
+
+// The box's reason. Reasons the typed text causes come from the preview and apply only while the box is on, so
+// unchecking never leaves the box locked. The row's own probe reason is not about the text and always applies.
+export function similarBoxReason(input: {
+  checked: boolean;
+  row: CashflowTransaction;
+  draft: RuleDraft;
+  probeReason: string | null;
+  preview: CashflowRulePreview | null;
+}): string | null {
+  const typed = input.checked ? input.preview : null;
+  return similarReason(input.row, input.draft, typed?.transaction_reason ?? input.probeReason) ?? similarPreviewRefusal(typed);
 }
 
 // A committed row is future-dated: the rule applies to it from its date, and the form says so.

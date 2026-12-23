@@ -6,6 +6,7 @@ import {
   NO_RESULT_REASON,
   applySubmitPlan,
   committedNotice,
+  similarBoxReason,
   similarAccount,
   similarCanSave,
   similarChoice,
@@ -127,6 +128,10 @@ describe("similarChoice under Natural", () => {
     { name: "new name on an income row gives none", r: row({ natural_kind: OVERRIDE_KIND.INCOME, bucket: BUCKET.INCOME, category: "fake-income-a" }), form: natural({ category: "" }), newCategory: newName, result: "", category: "" },
     { name: "untouched form gives none", r: row(), form: natural(), newCategory: null, result: "", category: "" },
     { name: "month-only change gives none", r: row(), form: natural({ monthOffset: 1 }), newCategory: null, result: "", category: "" },
+    { name: "untouched, vanished stored category gives none", r: row({ override: storedOverride("fake-gone") }), form: natural(), newCategory: null, result: "", category: "" },
+    { name: "month-only, vanished stored category gives none", r: row({ override: storedOverride("fake-gone") }), form: natural({ monthOffset: 1 }), newCategory: null, result: "", category: "" },
+    { name: "untouched, unfit stored category gives none", r: row({ category: "fake-income-a", override: storedOverride("fake-income-a") }), form: natural({ category: "fake-income-a" }), newCategory: null, result: "", category: "" },
+    { name: "month-only, unfit stored category gives none", r: row({ category: "fake-income-a", override: storedOverride("fake-income-a") }), form: natural({ category: "fake-income-a", monthOffset: -1 }), newCategory: null, result: "", category: "" },
     { name: "picked category not in the list gives none", r: row(), form: natural({ category: "fake-unknown" }), newCategory: null, result: "", category: "" },
     { name: "picked category on a move row gives none", r: row({ natural_kind: OVERRIDE_KIND.MOVE, bucket: BUCKET.MOVE }), form: natural({ category: "fake-spend-b" }), newCategory: null, result: "", category: "" },
   ])("$name", ({ r, form, newCategory, result, category }) => {
@@ -134,6 +139,24 @@ describe("similarChoice under Natural", () => {
     expect(choice.result).toBe(result);
     expect(choice.category).toBe(category);
     expect(choice.newCategory !== null).toBe(newCategory !== null && result === RULE_RESULT.SPENDING);
+  });
+});
+
+describe("similarBoxReason", () => {
+  const draft = similarDraft(row(), formOf(), CATS, null, TEXT);
+  const refused = preview({ transaction_decided: false, transaction_reason: null });
+  const typedIncome = preview({ transaction_decided: false, transaction_reason: INCOME_SOURCE_REASON });
+  it.each([
+    { name: "checked, the text does not match", checked: true, probeReason: null, p: refused, reason: NOT_MATCH_TEXT },
+    { name: "unchecked, the text does not match: not locked", checked: false, probeReason: null, p: refused, reason: null },
+    { name: "checked, the typed text is refused with a reason", checked: true, probeReason: null, p: typedIncome, reason: INCOME_SOURCE_REASON },
+    { name: "unchecked, the typed text was refused with a reason: not locked", checked: false, probeReason: null, p: typedIncome, reason: null },
+    { name: "unchecked, the row's own reason still shows", checked: false, probeReason: SHORT_REASON, p: null, reason: SHORT_REASON },
+    { name: "checked, the row's own reason shows", checked: true, probeReason: SHORT_REASON, p: null, reason: SHORT_REASON },
+    { name: "checked, the text takes the rule", checked: true, probeReason: null, p: preview(), reason: null },
+    { name: "no preview yet", checked: true, probeReason: null, p: null, reason: null },
+  ])("$name", ({ checked, probeReason, p, reason }) => {
+    expect(similarBoxReason({ checked, row: row(), draft, probeReason, preview: p })).toBe(reason);
   });
 });
 
