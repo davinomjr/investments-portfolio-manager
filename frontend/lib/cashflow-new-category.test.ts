@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
+import type { OverridePatch } from "./cashflow-client";
 import { CashflowFetchError } from "./cashflow-messages";
 import {
   NATURAL_KIND,
   REVIEW_ACTION,
   formFromRow,
   type OverrideForm,
+  type ReviewAction,
 } from "./cashflow-override";
 import {
   buildNewCategoryPatch,
@@ -184,5 +186,94 @@ describe("buildNewCategoryPatch", () => {
     const r = row({ natural_kind: OVERRIDE_KIND.INCOME, category: "fake-income-a", bucket: "income" });
     const form: OverrideForm = { kind: OVERRIDE_KIND.SPENDING, category: "", monthOffset: 0, moveType: "" };
     expect(buildNewCategoryPatch(r, form, REVIEW_ACTION.SAVE, CATEGORIES, NEW_NAME)).not.toHaveProperty("category");
+  });
+});
+
+describe("buildNewCategoryPatch exact body by starting override, chosen kind and review action", () => {
+  const plain = row();
+  const spendingOverride = row({
+    category: "fake-spend-b",
+    override: { category: "fake-spend-b", month_offset: null, kind: OVERRIDE_KIND.SPENDING, reviewed: false },
+  });
+  const incomeRow = row({ natural_kind: OVERRIDE_KIND.INCOME, bucket: "income", category: "fake-income-a" });
+  const moveRow = row({ natural_kind: OVERRIDE_KIND.MOVE, bucket: "move", category: "", move_types: ["card_payment"] });
+  const typedMoveRow = row({
+    natural_kind: OVERRIDE_KIND.MOVE,
+    bucket: "move",
+    category: "",
+    move_types: ["card_payment"],
+    override: { category: "", month_offset: null, kind: OVERRIDE_KIND.MOVE, reviewed: false, move_type: "card_payment" },
+  });
+  const spendingChosen: OverrideForm = { kind: OVERRIDE_KIND.SPENDING, category: "", monthOffset: 0, moveType: "" };
+
+  const cases: Array<{ name: string; start: CashflowTransaction; form: OverrideForm; action: ReviewAction; body: OverridePatch }> = [
+    { name: "plain spending row, save", start: plain, form: formFromRow(plain), action: REVIEW_ACTION.SAVE, body: { new_category: NEW_NAME } },
+    {
+      name: "plain spending row, mark reviewed",
+      start: plain,
+      form: formFromRow(plain),
+      action: REVIEW_ACTION.MARK_REVIEWED,
+      body: { new_category: NEW_NAME, reviewed: true },
+    },
+    {
+      name: "plain spending row, mark unreviewed",
+      start: plain,
+      form: formFromRow(plain),
+      action: REVIEW_ACTION.MARK_UNREVIEWED,
+      body: { new_category: NEW_NAME, reviewed: false },
+    },
+    {
+      name: "plain spending row, month one back",
+      start: plain,
+      form: { ...formFromRow(plain), monthOffset: -1 },
+      action: REVIEW_ACTION.SAVE,
+      body: { month_offset: -1, new_category: NEW_NAME },
+    },
+    {
+      name: "stored spending override, kind kept",
+      start: spendingOverride,
+      form: formFromRow(spendingOverride),
+      action: REVIEW_ACTION.SAVE,
+      body: { new_category: NEW_NAME },
+    },
+    {
+      name: "plain row, another category picked first",
+      start: plain,
+      form: { ...formFromRow(plain), category: "fake-spend-b" },
+      action: REVIEW_ACTION.SAVE,
+      body: { new_category: NEW_NAME },
+    },
+    {
+      name: "income row switched to spending",
+      start: incomeRow,
+      form: spendingChosen,
+      action: REVIEW_ACTION.SAVE,
+      body: { kind: OVERRIDE_KIND.SPENDING, new_category: NEW_NAME },
+    },
+    {
+      name: "income row switched to spending, mark reviewed",
+      start: incomeRow,
+      form: spendingChosen,
+      action: REVIEW_ACTION.MARK_REVIEWED,
+      body: { kind: OVERRIDE_KIND.SPENDING, new_category: NEW_NAME, reviewed: true },
+    },
+    {
+      name: "untyped move row switched to spending",
+      start: moveRow,
+      form: spendingChosen,
+      action: REVIEW_ACTION.SAVE,
+      body: { kind: OVERRIDE_KIND.SPENDING, new_category: NEW_NAME },
+    },
+    {
+      name: "typed move override switched to spending",
+      start: typedMoveRow,
+      form: spendingChosen,
+      action: REVIEW_ACTION.SAVE,
+      body: { kind: OVERRIDE_KIND.SPENDING, new_category: NEW_NAME },
+    },
+  ];
+
+  it.each(cases)("$name", ({ start, form, action, body }) => {
+    expect(buildNewCategoryPatch(start, form, action, CATEGORIES, NEW_NAME)).toStrictEqual(body);
   });
 });

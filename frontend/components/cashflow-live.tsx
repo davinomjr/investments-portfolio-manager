@@ -80,8 +80,23 @@ export function CashflowLive({ initial, initialNow }: { initial: CashflowSummary
     router.refresh();
   }, [read, router]);
 
+  // Re-reads the summary for the category list only. It does not reload the lists or raise the
+  // refresh banner, because nothing was saved. A failure leaves the screen as it is.
+  const refreshCategories = useCallback(() => {
+    const id = gate.next();
+    return fetchCashflowSummaryClient()
+      .then((next) => {
+        if (!gate.isLatest(id)) return;
+        readApplied.current = true;
+        setSummary(next);
+      })
+      .catch((error: unknown) => {
+        if (error instanceof CashflowFetchError && error.status === STATUS_UNAUTHORIZED) router.replace("/login");
+      });
+  }, [gate, router]);
+
   return (
-    <CashflowOverrideProvider categories={summary.override_categories} onSaved={onSaved}>
+    <CashflowOverrideProvider categories={summary.override_categories} onSaved={onSaved} onRefreshCategories={refreshCategories}>
       <PreviewGateProvider>
       <main className="mx-auto flex min-h-screen max-w-7xl flex-col gap-6 px-4 py-8 md:gap-8 md:px-10 md:py-10">
         {refreshFailed ? (

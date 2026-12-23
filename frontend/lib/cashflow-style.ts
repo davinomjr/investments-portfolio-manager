@@ -1,5 +1,10 @@
 export const MUTED_TEXT_CLASS = "text-white/55";
 
+// A form field's label and its input, shared by the override and rule forms.
+export const FIELD_LABEL_CLASS = "block text-xs uppercase tracking-[0.2em] text-white/60";
+export const CONTROL_CLASS =
+  "mt-1 w-full min-w-0 rounded-xl border border-white/20 bg-white/5 px-3 py-2 text-sm text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-white disabled:opacity-60 [color-scheme:dark]";
+
 // Hover styles apply only where a pointer can hover (`hover: hover`). A tap on a
 // touch screen leaves the element in its hover state, so an ungated hover sticks.
 // Scoped to Cash Flow: the rest of the app keeps Tailwind's default hover variant.

@@ -42,7 +42,14 @@ import {
   type MoveTypeChoice,
   type OverrideForm,
 } from "@/lib/cashflow-override";
-import { HOVER_AMBER_BUTTON_CLASS, HOVER_BUTTON_CLASS, MUTED_TEXT_CLASS, TEXT_BUTTON_CLASS } from "@/lib/cashflow-style";
+import {
+  CONTROL_CLASS,
+  FIELD_LABEL_CLASS,
+  HOVER_AMBER_BUTTON_CLASS,
+  HOVER_BUTTON_CLASS,
+  MUTED_TEXT_CLASS,
+  TEXT_BUTTON_CLASS,
+} from "@/lib/cashflow-style";
 import { OVERRIDE_KIND, type CashflowTransaction } from "@/lib/cashflow-types";
 
 const PANEL_TITLE = "Edit transaction";
@@ -73,9 +80,6 @@ const KIND_CHOICES: KindChoice[] = [
   OVERRIDE_KIND.INVESTMENT_INCOME,
 ];
 
-const FIELD_LABEL_CLASS = "block text-xs uppercase tracking-[0.2em] text-white/60";
-const CONTROL_CLASS =
-  "mt-1 w-full min-w-0 rounded-xl border border-white/20 bg-white/5 px-3 py-2 text-sm text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-white disabled:opacity-60 [color-scheme:dark]";
 const BUTTON_BASE_CLASS =
   "rounded-2xl border px-4 py-2 text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-white disabled:cursor-not-allowed disabled:opacity-50";
 const BUTTON_SECONDARY_CLASS = `${BUTTON_BASE_CLASS} border-white/20 ${HOVER_BUTTON_CLASS}`;
@@ -99,7 +103,7 @@ export function CashflowOverridePanel({
   // Set when the panel sits over a list: Back and a finished save return to that list.
   onBack?: () => void;
 }) {
-  const { categories, saved } = useCashflowOverrides();
+  const { categories, saved, refreshCategories } = useCashflowOverrides();
   const [form, setForm] = useState<OverrideForm>(() => formFromRow(row));
   // Set while the owner is typing a new spending category; null when a listed category is chosen.
   const [draft, setDraft] = useState<NewCategoryDraft | null>(null);
@@ -117,7 +121,9 @@ export function CashflowOverridePanel({
   const options = categoryOptions(form.kind, row.natural_kind, categories);
   const offered = newCategoryOffered(form.kind, row.natural_kind);
   const canSave = (draft !== null ? newCategoryReady(draft) : canSaveOverride(row, form, categories)) && !saving;
-  const hint = draft !== null ? newCategoryHint(draft) : categoryHint(row, form, categories);
+  // While a new name is typed, its length hint sits under the name field, so the footer shows none.
+  const hint = draft !== null ? null : categoryHint(row, form, categories);
+  const draftHint = draft !== null ? newCategoryHint(draft) : null;
   const existing = draft !== null ? existingSpendingCategory(draft.name, categories) : null;
   const reviewAction = reviewActionFor(row, categories);
   const reviewLabel = reviewAction === REVIEW_ACTION.MARK_UNREVIEWED ? MARK_UNREVIEWED_LABEL : MARK_REVIEWED_LABEL;
@@ -151,13 +157,16 @@ export function CashflowOverridePanel({
       saved();
       done();
     } catch (failure) {
-      // A refused name keeps the typed text and offers the existing category; other failures only show the error.
-      if (draft !== null && isCategoryTaken(failure)) {
-        setDraft(markNewCategoryTaken(draft));
-      } else {
-        setError(errorText(failure));
-      }
       setSaving(false);
+      if (draft !== null && isCategoryTaken(failure)) {
+        // The typed name stays. The page's list may be stale, so re-read the categories: the existing
+        // one then shows with its Use button. The panel stays open and no refresh banner shows.
+        setError(null);
+        setDraft(markNewCategoryTaken(draft));
+        void refreshCategories();
+        return;
+      }
+      setError(errorText(failure));
     }
   }
 
@@ -284,6 +293,7 @@ export function CashflowOverridePanel({
             <CashflowNewCategory
               draft={draft}
               existing={existing}
+              hint={draftHint}
               disabled={saving}
               onName={(name) => setDraft(editNewCategoryName(draft, name))}
               onUseExisting={useExisting}
