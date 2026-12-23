@@ -2,13 +2,14 @@
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { CashflowNewCategory } from "@/components/cashflow-new-category";
+import { CashflowRuleForm } from "@/components/cashflow-rule-form";
 import { CashflowSidePanel } from "@/components/cashflow-side-panel";
 import { Money } from "@/components/money";
 import { useCashflowOverrides } from "@/components/cashflow-override-context";
 import { CASHFLOW_SAVE_FAILED_MESSAGE } from "@/lib/cashflow-messages";
-import { patchTransactionOverride } from "@/lib/cashflow-client";
+import { fetchCashflowRules, patchTransactionOverride } from "@/lib/cashflow-client";
 import { formatBrl } from "@/lib/cashflow-format";
-import { CHANGE_ONE_LABEL, ruleNoticeText } from "@/lib/cashflow-rule-notice";
+import { CHANGE_ONE_LABEL, decidedByRule, ruleNoticeText } from "@/lib/cashflow-rule-notice";
 import {
   NEW_CATEGORY_LABEL,
   NEW_CATEGORY_VALUE,
@@ -53,7 +54,7 @@ import {
   MUTED_TEXT_CLASS,
   TEXT_BUTTON_CLASS,
 } from "@/lib/cashflow-style";
-import { OVERRIDE_KIND, type CashflowTransaction } from "@/lib/cashflow-types";
+import { OVERRIDE_KIND, type CashflowRuleView, type CashflowTransaction } from "@/lib/cashflow-types";
 
 const PANEL_TITLE = "Edit transaction";
 const BACK_LABEL = "Back to list";
@@ -66,6 +67,7 @@ const NO_CATEGORY_TEXT = "No category for this kind.";
 const CHOOSE_CATEGORY_TEXT = "Choose a category";
 const DEFAULT_CATEGORY_TEXT = "Default for this bucket";
 const CHOOSE_TYPE_TEXT = "Choose a type";
+const EDIT_RULE_LABEL = "Edit the rule";
 const UNTYPED_MOVE_KEY = "untyped-move";
 const COUNTED_OTHER_SIDE_TEXT = "Counted on the other side";
 const KIND_CHOICES: KindChoice[] = [
@@ -111,6 +113,9 @@ export function CashflowOverridePanel({
   useEffect(() => {
     if (overrideRevealed) kindRef.current?.focus();
   }, [overrideRevealed]);
+  // The stored rule that decided this row, read for its Edit button. Null when unknown or not listed.
+  const [decidingRule, setDecidingRule] = useState<CashflowRuleView | null>(null);
+  const [ruleOpen, setRuleOpen] = useState(false);
   const idBase = useId();
   // The panel's own exits: Back, Cancel, the X and Escape. The save path calls done directly.
   const done = onBack ?? onClose;
@@ -132,6 +137,26 @@ export function CashflowOverridePanel({
   const noticeText = ruleNoticeText(row);
   // A rule-decided row hides its kind, category and type until the owner chooses to change this one.
   const fieldsHidden = noticeText !== null && !overrideRevealed;
+  const decidingRuleId = decidedByRule(row) ? row.rule_id : null;
+
+  // Read the deciding rule only for a rule-decided row. A failed read hides the Edit button, nothing else.
+  useEffect(() => {
+    if (decidingRuleId === null) {
+      setDecidingRule(null);
+      return;
+    }
+    let cancelled = false;
+    fetchCashflowRules()
+      .then((list) => {
+        if (!cancelled) setDecidingRule(list.rules.find((candidate) => candidate.id === decidingRuleId) ?? null);
+      })
+      .catch(() => {
+        if (!cancelled) setDecidingRule(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [decidingRuleId]);
 
   function changeKind(kind: KindChoice) {
     setDraft(null);
@@ -213,6 +238,20 @@ export function CashflowOverridePanel({
     </div>
   );
 
+  // The rule form replaces this panel. A saved rule changes many rows, so the panel closes and the lists reload.
+  if (ruleOpen && decidingRule !== null) {
+    return (
+      <CashflowRuleForm
+        rule={decidingRule}
+        onBack={() => setRuleOpen(false)}
+        onSaved={() => {
+          saved();
+          done();
+        }}
+      />
+    );
+  }
+
   return (
     <CashflowSidePanel title={PANEL_TITLE} onClose={closeGuarded} closeDisabled={saving} footer={footer}>
       {onBack ? (
@@ -246,11 +285,18 @@ export function CashflowOverridePanel({
         {noticeText !== null ? (
           <div className="flex flex-col items-start gap-3 rounded-2xl border border-white/10 bg-white/5 p-3">
             <p className="break-words text-sm">{noticeText}</p>
-            {fieldsHidden ? (
-              <button type="button" onClick={() => setOverrideRevealed(true)} disabled={saving} className={BUTTON_SECONDARY_CLASS}>
-                {CHANGE_ONE_LABEL}
-              </button>
-            ) : null}
+            <div className="flex flex-wrap gap-2">
+              {decidingRule !== null && decidingRule.editable ? (
+                <button type="button" onClick={() => setRuleOpen(true)} disabled={saving} className={BUTTON_SECONDARY_CLASS}>
+                  {EDIT_RULE_LABEL}
+                </button>
+              ) : null}
+              {fieldsHidden ? (
+                <button type="button" onClick={() => setOverrideRevealed(true)} disabled={saving} className={BUTTON_SECONDARY_CLASS}>
+                  {CHANGE_ONE_LABEL}
+                </button>
+              ) : null}
+            </div>
           </div>
         ) : null}
 
