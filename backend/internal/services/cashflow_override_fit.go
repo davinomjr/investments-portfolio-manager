@@ -25,7 +25,9 @@ type cashflowOverrideContext struct {
 	MappedCategory string
 	// KindCategory is the category the classifier shows under an explicit spending or income
 	// kind with no owner category. Kind rows take no rule, so it is the seed mapping.
-	KindCategory       string
+	KindCategory string
+	// RuleDecides reports that a rule would decide the row once its kind and category are cleared.
+	RuleDecides        bool
 	SpendingCategories map[string]bool
 	IncomeCategories   map[string]bool
 }
@@ -131,9 +133,9 @@ func cashflowApplyOverrideFields(cur cashflowOverrideFields, p cashflowOverrideP
 	return out, nil
 }
 
-// cashflowKindNeedsCategory checks an explicit spending or income kind with no category. That kind
-// takes the rule-aware mapped category: it must fit the kind and be the category the classifier
-// shows under that kind. Other kinds need no category.
+// cashflowKindNeedsCategory checks an explicit spending or income kind with no category. The kind
+// must match the mapped category the validation context gives, so the category the form offers
+// is one the classifier shows under that kind. Other kinds need no category.
 func cashflowKindNeedsCategory(kind string, ctx cashflowOverrideContext) error {
 	switch kind {
 	case kindSpending:

@@ -128,3 +128,141 @@ func TestCashflowRuleDecidedRowsOfferOnlyAcceptedCategories(t *testing.T) {
 		t.Fatalf("no rule-decided row offered a category")
 	}
 }
+
+const cashflowManualDropID = "tx-manual-drop"
+
+// cashflowManualDropRow loads a posted bank debit whose seed class is class, with the text
+// desc, and stores a typed category on it the way an earlier save did.
+func cashflowManualDropRow(t *testing.T, svc *Service, cat, class, desc string) {
+	t.Helper()
+	cashflowLoadTx(t, svc, testfixture.Row{
+		ID: cashflowManualDropID, AccountID: cashflowWriteBankID, Date: "2026-12-12",
+		Description: testfixture.Description(desc), Amount: -40, Type: txTypeDebit, Status: txStatusPosted,
+		PluggyCategoryID: cashflowWriteClassID(t, svc, class),
+	}, "")
+	if _, err := svc.DB.ExecContext(context.Background(), cashflowReviewInsertSQL, cashflowManualDropID, cat, cashflowWriteStamp, nil, nil, nil); err != nil {
+		t.Fatalf("store typed category: %v", err)
+	}
+}
+
+// Marking reviewed a row with a typed category that does not fit its kind must not hand the row
+// to a rule: the category is kept and the save is rejected. With no rule that decides the row,
+// the category is dropped as before.
+func TestPatchCashflowOverrideReviewedDropsTypedCategoryOnlyWithoutRule(t *testing.T) {
+	tests := []struct {
+		name, class, desc string
+		rule              *config.CashflowRule
+		wantReject        bool
+	}{
+		{"exchange rule would decide the row", classExchange, "drop exchange", &config.CashflowRule{
+			ID: "drop_exchange", Match: testfixture.Description("drop exchange"), AccountType: config.RuleAccountBank,
+			Direction: config.RuleDirectionDebit, Class: classExchange}, true},
+		{"card payment rule would decide the row", classCardPayment, "drop card bill", &config.CashflowRule{
+			ID: "drop_card", Match: testfixture.Description("drop card bill"), AccountType: config.RuleAccountBank,
+			Direction: config.RuleDirectionDebit, Class: classCardPayment}, true},
+		{"no rule decides the row", classGenericTransfer, "drop plain", nil, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Salary is an income category, so it does not fit a row whose kind is not income.
+			svc, _ := cashflowWriteSetup(t)
+			ctx := context.Background()
+			const cat = "Salary"
+			cashflowManualDropRow(t, svc, cat, tt.class, tt.desc)
+			if tt.rule != nil {
+				resolved, err := db.ResolveCashflowRules(svc.DB, []config.CashflowRule{*tt.rule})
+				if err != nil {
+					t.Fatalf("ResolveCashflowRules: %v", err)
+				}
+				svc.CashflowRules = resolved
+			}
+			before := cashflowWriteDump(t, svc)
+			_, err := svc.PatchCashflowOverride(ctx, cashflowManualDropID, cashflowWriteParse(t, `{"reviewed":true}`))
+			if tt.wantReject {
+				if !errors.Is(err, errOverrideReviewedNeedsKind) {
+					t.Fatalf("reviewed: err = %v, want %v", err, errOverrideReviewedNeedsKind)
+				}
+				if after := cashflowWriteDump(t, svc); after != before {
+					t.Fatalf("rejected save changed the row:\nbefore:\n%s\nafter:\n%s", before, after)
+				}
+				got, ok := cashflowWriteRead(t, svc, cashflowManualDropID)
+				if !ok || got.Category != cat || got.Reviewed != nil || got.Kind != nil {
+					t.Fatalf("stored %+v ok=%v, want the typed category %q and no reviewed mark", got, ok, cat)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("reviewed without a deciding rule: %v", err)
+			}
+			got, ok := cashflowWriteRead(t, svc, cashflowManualDropID)
+			if !ok || got.Category != "" || got.Reviewed == nil || *got.Reviewed != 1 {
+				t.Fatalf("stored %+v ok=%v, want the category dropped and reviewed 1", got, ok)
+			}
+		})
+	}
+}
+
+// The review queue's reason for a kind-edited transfer is the one without rules: a card-payment
+// rule must not turn the row into a move, so it stays queued as a bank transfer.
+func TestCashflowReviewReasonKindEditIgnoresMatchingRule(t *testing.T) {
+	cardRule := ruleTestRule("r_card_payment", "merchant m", accountTypeBank, "", classCardPayment, "")
+	in := ruleTestInput(accountTypeBank, ruleTestRow("merchant m charge", txTypeDebit, "", ruleTestCatSeedGeneric), cardRule)
+	in.Override = &cashflowOverride{Kind: ptrString(kindSpending)}
+	c := cashflowClassified{Input: in, Result: classifyCashflow(in)}
+	if got := cashflowReviewReason(c); got != reasonBankTransfers {
+		t.Fatalf("review reason = %q, want %q", got, reasonBankTransfers)
+	}
+}
+
+// A row a card-payment rule would decide, but whose seed class makes it a move without rules, has
+// natural kind move: a category alone is rejected, kind and category are accepted, and clearing
+// the edit returns the row to the rule.
+func TestCashflowNaturalKindWithoutRulesGatesCategoryEdit(t *testing.T) {
+	svc, cat := cashflowWriteSetup(t)
+	ctx := context.Background()
+	cashflowLoadTx(t, svc, testfixture.Row{
+		ID: cashflowManualDropID, AccountID: cashflowWriteBankID, Date: "2026-12-12",
+		Description: testfixture.Description("natural bill"), Amount: -40, Type: txTypeDebit, Status: txStatusPosted,
+		PluggyCategoryID: cashflowWriteClassID(t, svc, classCardPayment),
+	}, "")
+	resolved, err := db.ResolveCashflowRules(svc.DB, []config.CashflowRule{{
+		ID: "natural_spend", Match: testfixture.Description("natural bill"), AccountType: config.RuleAccountBank,
+		Direction: config.RuleDirectionDebit, Class: classSpending,
+	}})
+	if err != nil {
+		t.Fatalf("ResolveCashflowRules: %v", err)
+	}
+	svc.CashflowRules = resolved
+
+	tx, err := svc.cashflowTransactionByID(ctx, cashflowManualDropID)
+	if err != nil {
+		t.Fatalf("read row: %v", err)
+	}
+	if tx.NaturalKind != kindMove || tx.RuleID == nil || tx.Bucket != string(bucketSpending) {
+		t.Fatalf("row natural_kind=%q rule=%v bucket=%q, want move, the rule and spending", tx.NaturalKind, tx.RuleID, tx.Bucket)
+	}
+
+	_, err = svc.PatchCashflowOverride(ctx, cashflowManualDropID, cashflowWriteParse(t, fmt.Sprintf(`{"category":%q}`, cat)))
+	if _, ok := CashflowOverrideRejection(err); !ok {
+		t.Fatalf("category alone on a move: err = %v, want a client rejection", err)
+	}
+	if n := rqOverrideCount(t, svc, cashflowManualDropID); n != 0 {
+		t.Fatalf("rejected category wrote %d override rows, want 0", n)
+	}
+
+	if _, err := svc.PatchCashflowOverride(ctx, cashflowManualDropID, cashflowWriteParse(t, fmt.Sprintf(`{"kind":"spending","category":%q}`, cat))); err != nil {
+		t.Fatalf("kind and category: %v", err)
+	}
+	got, ok := cashflowWriteRead(t, svc, cashflowManualDropID)
+	if !ok || got.Category != cat || got.Kind == nil || *got.Kind != kindSpending {
+		t.Fatalf("stored %+v ok=%v, want kind spending with category %q", got, ok, cat)
+	}
+
+	tx, err = svc.PatchCashflowOverride(ctx, cashflowManualDropID, cashflowWriteParse(t, `{"kind":null,"category":null,"reviewed":false}`))
+	if err != nil {
+		t.Fatalf("clear the edit: %v", err)
+	}
+	if tx.RuleID == nil || tx.Bucket != string(bucketSpending) || tx.Override != nil {
+		t.Fatalf("after clearing: rule=%v bucket=%q override=%+v, want the rule back", tx.RuleID, tx.Bucket, tx.Override)
+	}
+}

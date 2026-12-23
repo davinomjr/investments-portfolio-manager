@@ -150,7 +150,7 @@ func checkRuleProperties(t *testing.T, in cashflowInput, spending, income map[st
 	if in.Override != nil && in.Override.Category != "" {
 		fits := (got.Bucket == bucketSpending && spending[in.Override.Category]) || (got.Bucket == bucketIncome && income[in.Override.Category])
 		if fits && got.Category != in.Override.Category {
-			t.Fatalf("%s: fitting override %q not honoured: got %q", label, in.Override.Category, got.Category)
+			t.Fatalf("%s: existing override %q not honoured: got %q", label, in.Override.Category, got.Category)
 		}
 	}
 }
@@ -175,9 +175,9 @@ func identityRow(in cashflowInput) bool {
 	return false
 }
 
-// The override category is judged against the kind of the bucket the rule produces,
-// not against the rule's class.
-func TestCashflowRuleOverrideFitsResultingKind(t *testing.T) {
+// A row whose override category exists takes no rule, whatever the rule's class and the kind the
+// rule would give the row; the classifier's result is the one without rules.
+func TestCashflowExistingCategoryTakesNoRule(t *testing.T) {
 	tests := []struct {
 		name       string
 		acct, typ  string
@@ -190,37 +190,37 @@ func TestCashflowRuleOverrideFitsResultingKind(t *testing.T) {
 		wantReason string
 	}{
 		{
-			name: "generic transfer rule keeps a spending override", acct: accountTypeBank, typ: txTypeDebit, catID: ruleTestCatSeedGeneric,
+			name: "generic transfer rule takes no row with an existing category", acct: accountTypeBank, typ: txTypeDebit, catID: ruleTestCatSeedGeneric,
 			rule:       ruleTestRule("r_gen", "merchant m", accountTypeBank, "", classGenericTransfer, ""),
 			override:   "Groceries",
 			wantBucket: bucketSpending, wantCat: "Groceries", wantReason: reasonBankTransfers,
 		},
 		{
-			name: "cash transfer rule keeps a spending override", acct: accountTypeBank, typ: txTypeCredit, catID: ruleTestCatSeedCash,
+			name: "cash transfer rule takes no row with an existing category", acct: accountTypeBank, typ: txTypeCredit, catID: ruleTestCatSeedCash,
 			rule:       ruleTestRule("r_cash", "merchant m", accountTypeBank, "", classCashTransfer, ""),
 			override:   "Groceries",
 			wantBucket: bucketSpending, wantCat: "Groceries", wantReason: reasonBankTransfers,
 		},
 		{
-			name: "income class on a debit lands in spending and keeps a spending override", acct: accountTypeBank, typ: txTypeDebit, catID: ruleTestCatSeedGeneric,
+			name: "income class on a debit takes no row with an existing category", acct: accountTypeBank, typ: txTypeDebit, catID: ruleTestCatSeedGeneric,
 			rule:       ruleTestRule("r_inc", "merchant m", accountTypeBank, "", classIncome, ""),
 			override:   "Groceries",
 			wantBucket: bucketSpending, wantCat: "Groceries", wantReason: reasonBankTransfers,
 		},
 		{
-			name: "income class on a credit without a category drops an income override", acct: accountTypeBank, typ: txTypeCredit, catID: "",
+			name: "income class on a credit without a category takes no row with an income category", acct: accountTypeBank, typ: txTypeCredit, catID: "",
 			rule:       ruleTestRule("r_inc", "merchant m", accountTypeBank, "", classIncome, ""),
 			override:   "Salary",
 			wantBucket: bucketSpending, wantCat: categoryUncategorized, wantReason: reasonUncategorized,
 		},
 		{
-			name: "income class on a credit without a category keeps a spending override", acct: accountTypeBank, typ: txTypeCredit, catID: "",
+			name: "income class on a credit without a category takes no row with a spending category", acct: accountTypeBank, typ: txTypeCredit, catID: "",
 			rule:       ruleTestRule("r_inc", "merchant m", accountTypeBank, "", classIncome, ""),
 			override:   "Groceries",
 			wantBucket: bucketSpending, wantCat: "Groceries", wantReason: reasonUncategorized,
 		},
 		{
-			name: "same-person rule moves the row and drops the spending override", acct: accountTypeBank, typ: txTypeDebit, catID: ruleTestCatSeedGeneric,
+			name: "same-person rule takes no row with an existing category", acct: accountTypeBank, typ: txTypeDebit, catID: ruleTestCatSeedGeneric,
 			rule:       ruleTestRule("r_same", "merchant m", accountTypeBank, "", classSamePersonTransfer, ""),
 			override:   "Groceries",
 			wantBucket: bucketSpending, wantCat: "Groceries", wantReason: reasonBankTransfers,

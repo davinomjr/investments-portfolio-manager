@@ -267,6 +267,9 @@ func cashflowOverrideContextLocked(ctx context.Context, q cashflowCategoryKindsQ
 	}
 	in.Override = cashflowStoredOverride(cur)
 	in.SpendingCategories, in.IncomeCategories = spending, income
+	cleared := in
+	cleared.Override = nil
+	_, ruleDecides := cashflowRuleFor(cleared)
 	withRules := !cashflowPatchLeavesManual(cur, p, spending, income)
 	if !withRules {
 		in.Rules = nil
@@ -275,6 +278,7 @@ func cashflowOverrideContextLocked(ctx context.Context, q cashflowCategoryKindsQ
 		NaturalKind:        cashflowNaturalKindWith(in, withRules),
 		MappedCategory:     cashflowMappedCategoryWith(in, withRules),
 		KindCategory:       cashflowSeedCategory(in),
+		RuleDecides:        ruleDecides,
 		SpendingCategories: spending,
 		IncomeCategories:   income,
 	}, nil

@@ -25,7 +25,7 @@ const (
 )
 
 // casesRules: a class rule on a bank debit, a category rule on a card debit, and a class rule
-// on a bank debit whose row carries a non-fitting override (Salary, an income category).
+// on a bank debit whose row carries an existing income category (Salary), which takes no rule.
 func casesRules() []config.CashflowRule {
 	return []config.CashflowRule{
 		{ID: casesRuleBillID, Match: casesRuleBill, AccountType: config.RuleAccountBank,
@@ -39,7 +39,7 @@ func casesRules() []config.CashflowRule {
 
 // casesRows are November rows: bank a, card c. Cents are as stored; a card purchase is positive.
 // K01 salary 10000; K02 bank debit of a card bill; K03 grocery debit with a Salary override;
-// K06 card debit with a Groceries override (a fitting override beats the rule category);
+// K06 card debit with a Groceries override (an existing category takes no rule);
 // K04 card purchase tagged Bank Fees; K05 card payment of the same bill.
 var casesRows = []cashflowOracleRow{
 	// K00 and K00c open both accounts' history in October: a month is full only when every account started by its first day.
@@ -246,7 +246,7 @@ func TestCashflowRulesCasesBillDelta(t *testing.T) {
 		}
 	}
 	bm, am := before.Months[b], after.Months[a]
-	// Without rules K02 is spending (-20000) and K03 keeps its Salary override in spending; with rules K02 is a move.
+	// Without rules K02 is spending (-20000) and K03 takes its seed category in spending, its Salary override is not usable there; with rules K02 is a move.
 	cashflowOracleEq(t, "bill delta: spending", am.SpendingCents-bm.SpendingCents, int64(-20000))
 	cashflowOracleEq(t, "bill delta: surplus", am.SurplusCents-bm.SurplusCents, int64(20000))
 }

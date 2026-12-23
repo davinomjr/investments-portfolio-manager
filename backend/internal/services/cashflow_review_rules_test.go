@@ -118,8 +118,8 @@ func rqOverrideCount(t *testing.T, svc *Service, id string) int {
 	return n
 }
 
-// A reviewed row whose category a rule has made unfit stays out of the queue once the owner
-// marks it reviewed again; the kind and the sub stay.
+// A reviewed row whose stored category does not fit its kind leaves the queue once the owner
+// marks it reviewed again; the kind and the month offset stay.
 func TestCashflowReviewedRowLeavesQueueWhenMarkedReviewed(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -197,8 +197,8 @@ func TestCashflowUnfitOverrideCategoryIgnoredWithoutRule(t *testing.T) {
 	})
 }
 
-// A spending kind with no category is accepted when the category the classifier shows under that
-// kind equals the rule-aware mapped category, and rejected with 400 when they differ. Future
+// A spending kind with no category is validated without rules: accepted when the row's seed
+// category is the one the classifier shows under that kind, rejected with 400 otherwise. Future
 // pending rows take the same decision as their posted twin.
 func TestCashflowPatchKindWithoutCategoryMatchesClassifier(t *testing.T) {
 	tests := []struct {
@@ -273,7 +273,8 @@ func TestCashflowReviewedCategoryStaysOutOfQueueWhenRuleWouldMakeMove(t *testing
 	}
 }
 
-// A reviewed row that a rule turns into exchange with no kind stays queued under exchange.
+// A reviewed row with an existing category takes no rule, so it leaves the queue even where a
+// rule would make it exchange.
 func TestCashflowExchangeWithCategoryNotQueuedWhenReviewed(t *testing.T) {
 	svc := rqSeed(t, true, map[string]string{rqRowExch: rqCatGroc})
 	if _, in := rqQueueIDs(t, svc)[rqRowExch]; in {
