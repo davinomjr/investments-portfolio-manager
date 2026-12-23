@@ -10,7 +10,10 @@ import (
 )
 
 // rulesImportedKey is written in the import's transaction. While it is absent, the next call imports again.
-const rulesImportedKey = "rules_imported"
+const (
+	rulesImportedKey   = "rules_imported"
+	rulesImportedValue = "1"
+)
 
 const (
 	cashflowMarkerSQL             = `SELECT value FROM cashflow_meta WHERE key = ?`
@@ -20,8 +23,8 @@ const (
 		VALUES(?, ?, ?, ?, ?, ?, ?, '', 1, ?)`
 )
 
-// CashflowImportError says why CASHFLOW_RULES was not imported. Rule is the 1-based index of a value that fails
-// validation, or 0 when the value is malformed. Database is true for a failed statement, whose text is left out.
+// CashflowImportError says why CASHFLOW_RULES was not imported. Rule is the 1-based rule a failure belongs to, or 0
+// when it is not tied to one rule. Database is true for a failed statement, whose text is left out.
 type CashflowImportError struct {
 	Rule     int
 	Database bool
@@ -89,7 +92,7 @@ func ImportCashflowRules(database *sql.DB, raw string) (int, error) {
 			return 0, databaseImportError()
 		}
 	}
-	if _, err := tx.Exec(cashflowSetMarkerSQL, rulesImportedKey, "1"); err != nil {
+	if _, err := tx.Exec(cashflowSetMarkerSQL, rulesImportedKey, rulesImportedValue); err != nil {
 		return 0, databaseImportError()
 	}
 	if err := tx.Commit(); err != nil {

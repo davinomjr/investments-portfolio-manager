@@ -6,10 +6,19 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"investments-portfolio-manager/backend/internal/config"
 )
 
 const importPageRuleSQL = `INSERT INTO cashflow_rules(id, position, "match", account_type, direction, class, category, move_type, revision, created_at)
 	VALUES(?, ?, 'FAKE TX page', 'BANK', '', '', 'Groceries', '', 1, '2026-01-01T00:00:00Z')`
+
+const (
+	importMarkerCountSQL = `SELECT COUNT(*) FROM cashflow_meta WHERE key = ?`
+	importEditRuleSQL    = `UPDATE cashflow_rules SET "match" = 'FAKE TX edited' WHERE id = 'a_1'`
+	importDeleteRuleSQL  = `DELETE FROM cashflow_rules WHERE id = 'a_2'`
+	importDeleteAllSQL   = `DELETE FROM cashflow_rules`
+)
 
 // importNeedles are fake values that must never appear in an import error.
 var importNeedles = []string{"FAKE TX", "Fake Category", "a_1", "a_2", "a_3", "Groceries", "fake_class"}
@@ -17,7 +26,7 @@ var importNeedles = []string{"FAKE TX", "Fake Category", "a_1", "a_2", "a_3", "G
 func importMarkerSet(t *testing.T, database *sql.DB) bool {
 	t.Helper()
 	var n int
-	if err := database.QueryRow(`SELECT COUNT(*) FROM cashflow_meta WHERE key = 'rules_imported'`).Scan(&n); err != nil {
+	if err := database.QueryRow(importMarkerCountSQL, rulesImportedKey).Scan(&n); err != nil {
 		t.Fatalf("count marker: %v", err)
 	}
 	return n == 1
@@ -32,39 +41,110 @@ func importRules(t *testing.T, database *sql.DB) []CashflowRule {
 	return rules
 }
 
-func TestImportCashflowRulesOrderAndPositions(t *testing.T) {
-	database := openMigrated(t)
-	if _, err := database.Exec(importPageRuleSQL, "r-0a1b", 7); err != nil {
-		t.Fatalf("insert page rule: %v", err)
-	}
-	raw := `[{"id":"a_1","match":"FAKE TX one","account_type":"BANK","category":"Groceries"},` +
-		`{"id":"a_2","match":"FAKE TX two","account_type":"BANK","class":"investment_move","direction":"debit"},` +
-		`{"id":"a_3","match":"FAKE TX three","account_type":"BANK","class":"card_payment"}]`
+const importThreeRulesRaw = `[{"id":"a_1","match":"FAKE TX one","account_type":"BANK","category":"Groceries"},` +
+	`{"id":"a_2","match":"FAKE TX two","account_type":"BANK","class":"investment_move","direction":"debit"},` +
+	`{"id":"a_3","match":"FAKE TX three","account_type":"BANK","class":"card_payment"}]`
 
-	n, err := ImportCashflowRules(database, raw)
-	if err != nil {
-		t.Fatalf("ImportCashflowRules: %v", err)
+// The gap between the page rules (3 and 7) means MIN and MAX give different tops.
+func TestImportCashflowRulesOrderAndPositions(t *testing.T) {
+	tests := []struct {
+		name      string
+		pageRules map[string]int
+		wantOrder []string
+		wantPos   map[string]int
+	}{
+		{
+			name:      "below the lowest of two page rules",
+			pageRules: map[string]int{"r-0a1b": 7, "r-0c2d": 3},
+			wantOrder: []string{"r-0a1b", "r-0c2d", "a_1", "a_2", "a_3"},
+			wantPos:   map[string]int{"a_1": 2, "a_2": 1, "a_3": 0},
+		},
+		{
+			name:      "empty table",
+			pageRules: nil,
+			wantOrder: []string{"a_1", "a_2", "a_3"},
+			wantPos:   map[string]int{"a_1": 0, "a_2": -1, "a_3": -2},
+		},
 	}
-	if n != 3 {
-		t.Fatalf("imported %d, want 3", n)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			database := openMigrated(t)
+			for id, pos := range tt.pageRules {
+				if _, err := database.Exec(importPageRuleSQL, id, pos); err != nil {
+					t.Fatalf("insert page rule: %v", err)
+				}
+			}
+			n, err := ImportCashflowRules(database, importThreeRulesRaw)
+			if err != nil || n != 3 {
+				t.Fatalf("ImportCashflowRules = %d, %v; want 3, nil", n, err)
+			}
+			got := importRules(t, database)
+			var ids []string
+			for _, r := range got {
+				ids = append(ids, r.ID)
+				if want, ok := tt.wantPos[r.ID]; ok && r.Position != want {
+					t.Errorf("rule %s position = %d, want %d", r.ID, r.Position, want)
+				}
+			}
+			if !reflect.DeepEqual(ids, tt.wantOrder) {
+				t.Errorf("list order = %v, want %v", ids, tt.wantOrder)
+			}
+			for _, r := range got {
+				if r.ID == "a_2" && (r.Class != "investment_move" || r.Direction != "debit") {
+					t.Errorf("a_2 class/direction = %q/%q, want investment_move/debit", r.Class, r.Direction)
+				}
+			}
+			if !importMarkerSet(t, database) {
+				t.Error("rules_imported marker not set after a successful import")
+			}
+		})
 	}
-	got := importRules(t, database)
-	wantPositions := map[string]int{"r-0a1b": 7, "a_1": 6, "a_2": 5, "a_3": 4}
-	var ids []string
-	for _, r := range got {
-		ids = append(ids, r.ID)
-		if r.Position != wantPositions[r.ID] {
-			t.Errorf("rule %s position = %d, want %d", r.ID, r.Position, wantPositions[r.ID])
+}
+
+// The config parse and the database path must resolve the same rules to the same results, in the same order.
+func TestImportedRulesResolveLikeVariable(t *testing.T) {
+	raw := `[` +
+		`{"id":"v_bank_cat","match":"FAKE TX bank cat","account_type":"BANK","category":"Groceries"},` +
+		`{"id":"v_bank_cls","match":"FAKE TX bank cls ","account_type":"BANK","class":"card_payment"},` +
+		`{"id":"v_bank_inv","match":"FAKE TX bank inv","account_type":"BANK","class":"investment_move","direction":"debit"},` +
+		`{"id":"v_bank_salary","match":"FAKE TX café","account_type":"BANK","direction":"credit","category":"Salary"},` +
+		`{"id":"v_cred_debit","match":"FAKE TX cred debit","account_type":"CREDIT","direction":"debit","category":"Groceries"},` +
+		`{"id":"v_cred_pay","match":"FAKE TX cred pay","account_type":"CREDIT","direction":"credit","class":"card_payment"},` +
+		`{"id":"v_cred_none","match":"FAKE TX cred none","account_type":"CREDIT","category":"Groceries"}` +
+		`]`
+	database := openMigrated(t)
+	cfg, err := config.LoadCashflowFrom(func(name string) string {
+		if name == config.CashflowRulesEnv {
+			return raw
 		}
+		return ""
+	})
+	if err != nil {
+		t.Fatalf("LoadCashflowFrom: %v", err)
 	}
-	if want := []string{"r-0a1b", "a_1", "a_2", "a_3"}; !reflect.DeepEqual(ids, want) {
-		t.Errorf("list order = %v, want %v", ids, want)
+	fromVariable, err := ResolveCashflowRules(database, cfg.Rules)
+	if err != nil {
+		t.Fatalf("ResolveCashflowRules: %v", err)
 	}
-	if got[2].Class != "investment_move" || got[2].Direction != "debit" {
-		t.Errorf("a_2 class/direction = %q/%q, want investment_move/debit", got[2].Class, got[2].Direction)
+	if n, err := ImportCashflowRules(database, raw); err != nil || n != len(cfg.Rules) {
+		t.Fatalf("ImportCashflowRules = %d, %v; want %d, nil", n, err, len(cfg.Rules))
 	}
-	if !importMarkerSet(t, database) {
-		t.Error("rules_imported marker not set after a successful import")
+	stored := importRules(t, database)
+	kinds, err := cashflowCategoryKinds(database)
+	if err != nil {
+		t.Fatalf("cashflowCategoryKinds: %v", err)
+	}
+	if len(stored) != len(fromVariable) {
+		t.Fatalf("stored %d rules, variable resolved %d", len(stored), len(fromVariable))
+	}
+	for i, r := range stored {
+		fromStore, problem := ValidateStoredCashflowRule(r, kinds)
+		if problem != "" {
+			t.Fatalf("stored rule %d rejected: %s", i+1, problem)
+		}
+		if !reflect.DeepEqual(fromStore, fromVariable[i]) {
+			t.Errorf("rule %d differs:\nstore    %+v\nvariable %+v", i+1, fromStore, fromVariable[i])
+		}
 	}
 }
 
@@ -94,10 +174,10 @@ func TestImportCashflowRulesSecondRunDoesNothing(t *testing.T) {
 	if _, err := ImportCashflowRules(database, first); err != nil {
 		t.Fatalf("first import: %v", err)
 	}
-	if _, err := database.Exec(`UPDATE cashflow_rules SET "match" = 'FAKE TX edited' WHERE id = 'a_1'`); err != nil {
+	if _, err := database.Exec(importEditRuleSQL); err != nil {
 		t.Fatalf("edit rule: %v", err)
 	}
-	if _, err := database.Exec(`DELETE FROM cashflow_rules WHERE id = 'a_2'`); err != nil {
+	if _, err := database.Exec(importDeleteRuleSQL); err != nil {
 		t.Fatalf("delete rule: %v", err)
 	}
 	before := importRules(t, database)
@@ -111,7 +191,7 @@ func TestImportCashflowRulesSecondRunDoesNothing(t *testing.T) {
 		t.Errorf("second import changed rules:\nbefore %+v\nafter  %+v", before, after)
 	}
 
-	if _, err := database.Exec(`DELETE FROM cashflow_rules`); err != nil {
+	if _, err := database.Exec(importDeleteAllSQL); err != nil {
 		t.Fatalf("delete all: %v", err)
 	}
 	if n, err := ImportCashflowRules(database, first); err != nil || n != 0 {

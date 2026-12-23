@@ -180,7 +180,7 @@ func expectDelim(dec *json.Decoder, want json.Delim) bool {
 	return err == nil && ok && delim == want
 }
 
-// RuleError is a CASHFLOW_RULES parse failure. Index is the 1-based rule, or 0 when the whole value is malformed.
+// RuleError is a CASHFLOW_RULES parse failure. Index is the 1-based rule it belongs to, or 0 when it is not tied to one rule.
 type RuleError struct {
 	Index   int
 	Problem string
