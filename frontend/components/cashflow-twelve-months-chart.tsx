@@ -13,13 +13,10 @@ import {
   HIT_TARGET_MIN_WIDTH_CLASS,
   PLOT_HEIGHT_CLASS,
   PLOT_UNITS,
-  TOOLTIP_MARGIN_PX,
   TOOLTIP_WIDTH_CLASS,
   chartAccessibleName,
   chartBars,
   legendItems,
-  placeTooltip,
-  viewportRect,
   type ChartColumn,
 } from "@/lib/cashflow-chart";
 import { CARD_SOLID_BG_CLASS, HOVER_BUTTON_CLASS, HOVER_TINT_CLASS, MUTED_TEXT_CLASS } from "@/lib/cashflow-style";
@@ -27,12 +24,13 @@ import type { MonthSummary } from "@/lib/cashflow-types";
 import { useFocusReturn } from "@/lib/use-focus-return";
 import { usePinnedDetail } from "@/lib/use-pinned-detail";
 import { DetailLine } from "@/components/cashflow-detail-line";
+import { PreviewBox, useFloatingPlacement } from "@/components/cashflow-floating-box";
+import { useDetailOpenReport, usePreviewBlocked } from "@/components/cashflow-preview-gate";
 import { useVisibility } from "@/components/visibility-context";
 
 const CHART_LABEL_TEXT = "Income, spending and invested by month";
 const DIALOG_LABEL_SUFFIX = "details";
 const HIT_TARGET_FOCUS_CLASS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-clay";
-const PLACEMENT_EVENTS = ["resize", "orientationchange"] as const;
 
 type MonthChartProps = {
   months: MonthSummary[];
@@ -45,6 +43,7 @@ type MonthChartProps = {
 export function CashflowTwelveMonthsChart({ months, onPin, dismissSignal }: MonthChartProps) {
   const id = useId();
   const tooltipId = `${id}-tooltip`;
+  const previewId = `${id}-preview`;
   const scrollRef = useRef<HTMLDivElement>(null);
   const lastTappedRef = useRef<string | null>(null);
   const { registerButton, restoreFocus, buttonFor } = useFocusReturn();
@@ -52,9 +51,11 @@ export function CashflowTwelveMonthsChart({ months, onPin, dismissSignal }: Mont
 
   // This instance keeps the default: a page scroll closes the floating tooltip,
   // which is fixed to the viewport and would otherwise drift from its month.
-  const { pinned, tap, dismiss, containerRef } = usePinnedDetail({
+  const { pinned, preview, tap, dismiss, previewOpenPointer, previewOpenFocus, previewClear, containerRef } = usePinnedDetail({
     onEscape: () => restoreFocus(lastTappedRef.current),
+    previewBlocked: usePreviewBlocked(id),
   });
+  useDetailOpenReport(id, pinned !== null);
 
   // The latest months are the ones the reader needs first.
   useLayoutEffect(() => {
@@ -80,6 +81,8 @@ export function CashflowTwelveMonthsChart({ months, onPin, dismissSignal }: Mont
   const columns = chartBars(months);
   const pinnedMonth = months.find((month) => month.month === pinned) ?? null;
   const pinnedAnchor = pinned === null ? null : buttonFor(pinned);
+  const previewMonth = pinned === null ? months.find((month) => month.month === preview) ?? null : null;
+  const previewAnchor = previewMonth === null ? null : buttonFor(previewMonth.month);
 
   return (
     <section ref={containerRef} aria-label={CHART_LABEL_TEXT} className="flex min-w-0 flex-col gap-3">
@@ -136,7 +139,12 @@ export function CashflowTwelveMonthsChart({ months, onPin, dismissSignal }: Mont
                     aria-haspopup="dialog"
                     aria-expanded={expanded}
                     aria-controls={expanded ? tooltipId : undefined}
+                    aria-describedby={preview === month.month ? previewId : undefined}
                     onClick={() => handleTap(month.month)}
+                    onPointerEnter={(event) => previewOpenPointer(month.month, event.currentTarget, event.pointerType)}
+                    onPointerLeave={() => previewClear(month.month)}
+                    onFocus={(event) => previewOpenFocus(month.month, event.currentTarget)}
+                    onBlur={() => previewClear(month.month)}
                     className={`relative h-full flex-1 ${HIT_TARGET_MIN_WIDTH_CLASS} rounded-xl transition-colors ${HIT_TARGET_FOCUS_CLASS} ${
                       expanded ? "bg-white/15" : HOVER_TINT_CLASS
                     }`}
@@ -163,7 +171,25 @@ export function CashflowTwelveMonthsChart({ months, onPin, dismissSignal }: Mont
           onClose={() => closeTooltip(pinnedMonth.month)}
         />
       ) : null}
+      {previewMonth !== null ? (
+        <PreviewBox id={previewId} anchor={previewAnchor}>
+          <MonthDetail month={previewMonth} />
+        </PreviewBox>
+      ) : null}
     </section>
+  );
+}
+
+function MonthDetail({ month }: { month: MonthSummary }) {
+  return (
+    <>
+      <h3 className="min-w-0 break-words text-base font-semibold">{formatMonthLong(month.month)}</h3>
+      <ul className="mt-2 flex min-w-0 flex-col">
+        {detailRows(month).map((line) => (
+          <DetailLine key={line.key} line={line} money={line.money} />
+        ))}
+      </ul>
+    </>
   );
 }
 
@@ -194,53 +220,7 @@ function MonthTooltip({
   onClose: () => void;
 }) {
   const dialogRef = useRef<HTMLDivElement>(null);
-
-  useLayoutEffect(() => {
-    const dialog = dialogRef.current;
-    if (dialog === null || anchor === null) return;
-
-    const place = () => {
-      // Clear the caps so the natural width is measured first.
-      dialog.style.maxWidth = "";
-      dialog.style.maxHeight = "";
-      const naturalWidth = dialog.offsetWidth;
-      const rect = anchor.getBoundingClientRect();
-      const anchorRect = { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
-      const visual = window.visualViewport;
-      const viewport = viewportRect({
-        innerWidth: window.innerWidth,
-        innerHeight: window.innerHeight,
-        visualViewport: visual ? { left: visual.offsetLeft, top: visual.offsetTop, width: visual.width, height: visual.height } : null,
-      });
-      let result = placeTooltip({
-        anchor: anchorRect,
-        tooltip: { width: naturalWidth, height: dialog.offsetHeight },
-        viewport,
-        margin: TOOLTIP_MARGIN_PX,
-      });
-      // A width cap changes the wrapping, so the height is measured again under it.
-      if (result.maxWidth !== null) {
-        dialog.style.maxWidth = `${result.maxWidth}px`;
-        result = placeTooltip({
-          anchor: anchorRect,
-          tooltip: { width: naturalWidth, height: dialog.offsetHeight },
-          viewport,
-          margin: TOOLTIP_MARGIN_PX,
-        });
-      }
-      dialog.style.left = `${result.left}px`;
-      dialog.style.top = `${result.top}px`;
-      dialog.style.maxWidth = result.maxWidth === null ? "" : `${result.maxWidth}px`;
-      dialog.style.maxHeight = result.maxHeight === null ? "" : `${result.maxHeight}px`;
-      dialog.style.visibility = "visible";
-    };
-
-    place();
-    for (const event of PLACEMENT_EVENTS) window.addEventListener(event, place);
-    return () => {
-      for (const event of PLACEMENT_EVENTS) window.removeEventListener(event, place);
-    };
-  }, [anchor]);
+  useFloatingPlacement(dialogRef, anchor);
 
   const title = formatMonthLong(month.month);
   return (

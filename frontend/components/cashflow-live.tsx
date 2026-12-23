@@ -11,6 +11,7 @@ import { CashflowLiquidity } from "@/components/cashflow-liquidity";
 import { CashflowMonthReview } from "@/components/cashflow-month-review";
 import { CashflowMoves } from "@/components/cashflow-moves";
 import { CashflowOverrideProvider } from "@/components/cashflow-override-context";
+import { PreviewGateProvider } from "@/components/cashflow-preview-gate";
 import { CashflowReview } from "@/components/cashflow-review";
 import { CashflowSection } from "@/components/cashflow-section";
 import { CashflowThisMonth } from "@/components/cashflow-this-month";
@@ -80,6 +81,7 @@ export function CashflowLive({ initial, initialNow }: { initial: CashflowSummary
 
   return (
     <CashflowOverrideProvider categories={summary.override_categories} onSaved={onSaved}>
+      <PreviewGateProvider>
       <main className="mx-auto flex min-h-screen max-w-7xl flex-col gap-6 px-4 py-8 md:gap-8 md:px-10 md:py-10">
         {refreshFailed ? (
           <div role="alert" className={REFRESH_BANNER_CLASS}>
@@ -123,6 +125,7 @@ export function CashflowLive({ initial, initialNow }: { initial: CashflowSummary
           <CashflowMoves moves={summary.moves} />
         </CashflowSection>
       </main>
+      </PreviewGateProvider>
     </CashflowOverrideProvider>
   );
 }

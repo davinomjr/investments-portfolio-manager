@@ -2,7 +2,9 @@
 
 import { X } from "lucide-react";
 import { useEffect, useId, useRef, type ReactNode } from "react";
+import { focusRestoring } from "@/lib/use-focus-return";
 import { HOVER_BUTTON_CLASS } from "@/lib/cashflow-style";
+import { useDetailOpenReport } from "@/components/cashflow-preview-gate";
 
 const ESCAPE_KEY = "Escape";
 const TAB_KEY = "Tab";
@@ -31,6 +33,9 @@ export function CashflowSidePanel({
   const panelRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
   const titleId = useId();
+  // Mounted only while open, so being mounted is the whole "panel open" signal.
+  const gateId = useId();
+  useDetailOpenReport(gateId, true);
 
   useEffect(() => {
     onCloseRef.current = onClose;
@@ -78,7 +83,7 @@ export function CashflowSidePanel({
       document.removeEventListener("keydown", onKeyDown);
       document.removeEventListener("focusin", onFocusIn);
       document.body.style.overflow = previousOverflow;
-      returnFocus?.focus();
+      if (returnFocus !== null) focusRestoring(returnFocus);
     };
   }, []);
 
