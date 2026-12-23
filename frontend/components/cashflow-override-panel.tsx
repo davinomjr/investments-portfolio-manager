@@ -183,7 +183,13 @@ export function CashflowOverridePanel({
           <label htmlFor={kindId} className={FIELD_LABEL_CLASS}>
             Kind
           </label>
-          <select id={kindId} value={form.kind} onChange={(event) => changeKind(event.target.value as KindChoice)} className={CONTROL_CLASS}>
+          <select
+            id={kindId}
+            value={form.kind}
+            disabled={saving}
+            onChange={(event) => changeKind(event.target.value as KindChoice)}
+            className={CONTROL_CLASS}
+          >
             {KIND_CHOICES.map((kind) => (
               <option key={kind} value={kind} className="bg-[#1e2130]">
                 {KIND_LABEL[kind]}
@@ -199,7 +205,7 @@ export function CashflowOverridePanel({
           <select
             id={categoryId}
             value={options.includes(form.category) ? form.category : ""}
-            disabled={options.length === 0}
+            disabled={saving || options.length === 0}
             onChange={(event) => setForm({ ...form, category: event.target.value })}
             aria-describedby={hint !== null ? hintId : undefined}
             className={CONTROL_CLASS}
@@ -228,6 +234,7 @@ export function CashflowOverridePanel({
           <select
             id={monthId}
             value={String(form.monthOffset)}
+            disabled={saving}
             onChange={(event) => setForm({ ...form, monthOffset: Number(event.target.value) })}
             className={CONTROL_CLASS}
           >
