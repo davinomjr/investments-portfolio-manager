@@ -65,7 +65,7 @@ func ResolveCashflowRules(database *sql.DB, rules []config.CashflowRule) ([]Reso
 	for i, rule := range rules {
 		resolved, problem := resolveCashflowRule(variableRuleFields(rule), kinds)
 		if problem != "" {
-			return nil, &CashflowImportError{Rule: i + 1, problem: problem}
+			return nil, &CashflowImportError{Rule: i + 1, Validation: true, problem: problem}
 		}
 		out = append(out, resolved)
 	}

@@ -63,6 +63,7 @@ func (s *Service) CashflowSummary(ctx context.Context) (models.CashflowSummary, 
 	summary.Rules = d.cashflowRuleCounts(rows)
 	summary.Warnings = append(summary.Warnings, cashflowRuleWarnings(summary.Rules)...)
 	summary.Warnings = append(summary.Warnings, cashflowSkippedRuleWarnings(d.SkippedRules)...)
+	summary.RulesImport = cashflowRulesImportStatus(s.CashflowRuleFailure)
 	if summary.Observability, err = s.cashflowObservability(ctx, d, rows); err != nil {
 		return models.CashflowSummary{}, err
 	}

@@ -85,15 +85,15 @@ export function drilldownHeader(target: DrilldownTarget, totals: DrilldownTotals
   };
 }
 
-// A row with an override is tagged, a row decided by a rule shows the rule id, and a credit (a positive cash effect) is a refund.
-export function ruleTag(ruleId: string | null): string | null {
-  return ruleId === null || ruleId === "" ? null : `${DRILLDOWN_LABEL.RULE_PREFIX}${ruleId}`;
+// A row with an override is tagged, a row decided by a rule shows the rule's match text, and a credit (a positive cash effect) is a refund.
+export function ruleTag(match: string | null): string | null {
+  return match === null || match === "" ? null : `${DRILLDOWN_LABEL.RULE_PREFIX}${match}`;
 }
 
 export function rowTags(item: CashflowTransaction): string[] {
   const tags: string[] = [];
   if (item.override !== null) tags.push(DRILLDOWN_LABEL.OVERRIDDEN);
-  const rule = ruleTag(item.rule_id ?? null);
+  const rule = ruleTag(item.rule_match ?? null);
   if (rule !== null) tags.push(rule);
   if (item.cents > 0) tags.push(DRILLDOWN_LABEL.REFUND);
   return tags;

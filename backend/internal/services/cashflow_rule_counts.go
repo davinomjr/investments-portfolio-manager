@@ -1,6 +1,7 @@
 package services
 
 import (
+	"errors"
 	"fmt"
 
 	"investments-portfolio-manager/backend/internal/db"
@@ -15,7 +16,7 @@ func (d cashflowData) cashflowRuleCounts(rows []cashflowClassified) []models.Cas
 	index := make(map[string]int, len(d.Rules))
 	for _, r := range d.Rules {
 		index[r.Rule.ID] = len(out)
-		out = append(out, models.CashflowRuleCounts{ID: r.Rule.ID})
+		out = append(out, models.CashflowRuleCounts{ID: r.Rule.ID, Match: r.Rule.Match})
 	}
 	for _, row := range rows {
 		in := d.effectiveInput(row.Input)
@@ -53,7 +54,7 @@ func cashflowSkippedRuleWarnings(skipped []db.SkippedCashflowRule) []models.Cash
 	return out
 }
 
-// cashflowRuleWarnings warns on a rule that decided no row or changed none. Messages carry the id only.
+// cashflowRuleWarnings warns on a rule that decided no row or changed none. Messages carry the match text.
 // A rule whose only rows are kept by category-only edits matches rows, so it gets no warning.
 func cashflowRuleWarnings(counts []models.CashflowRuleCounts) []models.CashflowWarning {
 	out := []models.CashflowWarning{}
@@ -64,16 +65,29 @@ func cashflowRuleWarnings(counts []models.CashflowRuleCounts) []models.CashflowW
 			}
 			out = append(out, models.CashflowWarning{
 				Code:    models.CashflowWarningRuleUnmatched,
-				Message: fmt.Sprintf("Rule %s matches no rows.", c.ID),
+				Message: fmt.Sprintf("Rule %q matches no rows.", c.Match),
 			})
 			continue
 		}
 		if c.Changed == 0 {
 			out = append(out, models.CashflowWarning{
 				Code:    models.CashflowWarningRuleUnchanged,
-				Message: fmt.Sprintf("Rule %s changes no rows.", c.ID),
+				Message: fmt.Sprintf("Rule %q changes no rows.", c.Match),
 			})
 		}
 	}
 	return out
+}
+
+// cashflowRulesImportStatus reports a failed startup import. Only a validation failure names its rule.
+func cashflowRulesImportStatus(failure error) models.CashflowRulesImport {
+	if failure == nil {
+		return models.CashflowRulesImport{}
+	}
+	status := models.CashflowRulesImport{Failed: true}
+	var importErr *db.CashflowImportError
+	if errors.As(failure, &importErr) {
+		status.Rule = importErr.ValidationRule()
+	}
+	return status
 }

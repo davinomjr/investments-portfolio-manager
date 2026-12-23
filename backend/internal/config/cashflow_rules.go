@@ -115,7 +115,7 @@ func loadCashflowRules(getenv func(string) string) ([]CashflowRule, error) {
 		}
 		values := wire.fields(ids[wire.ID])
 		if problem := CheckRuleFields(values, RuleFromVariable); problem != "" {
-			return nil, ruleError(index, problem)
+			return nil, &RuleError{Index: index, Problem: problem, Validation: true}
 		}
 		ids[wire.ID] = true
 		rules = append(rules, CashflowRule{
@@ -181,9 +181,11 @@ func expectDelim(dec *json.Decoder, want json.Delim) bool {
 }
 
 // RuleError is a CASHFLOW_RULES parse failure. Index is the 1-based rule it belongs to, or 0 when it is not tied to one rule.
+// Validation is true only when a parsed rule failed the field check; a shape or JSON error is not a validation failure.
 type RuleError struct {
-	Index   int
-	Problem string
+	Index      int
+	Problem    string
+	Validation bool
 }
 
 func (e *RuleError) Error() string {

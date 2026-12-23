@@ -70,7 +70,7 @@ func TestCashflowRuleSkippedCounts(t *testing.T) {
 				skipTestInput("both", accountTypeBank, txTypeDebit, "", "", "", "fake skip shop bread", cat),
 				skipTestInput("second", accountTypeBank, txTypeDebit, "", "", "", "fake skip cafe", cat),
 			},
-			want: []models.CashflowRuleCounts{{ID: "skip_shop", Skipped: 1}, {ID: "skip_any", Skipped: 1}},
+			want: []models.CashflowRuleCounts{{ID: "skip_shop", Match: "fake skip shop", Skipped: 1}, {ID: "skip_any", Match: "fake skip", Skipped: 1}},
 		},
 		{
 			name: "a kind-edited row counts in no rule",
@@ -78,7 +78,7 @@ func TestCashflowRuleSkippedCounts(t *testing.T) {
 				skipTestInput("kind", accountTypeBank, txTypeDebit, "", "", "", "fake skip shop bread",
 					&cashflowOverride{Category: "Groceries", Kind: &kind}),
 			},
-			want: []models.CashflowRuleCounts{{ID: "skip_shop"}, {ID: "skip_any"}},
+			want: []models.CashflowRuleCounts{{ID: "skip_shop", Match: "fake skip shop"}, {ID: "skip_any", Match: "fake skip"}},
 		},
 		{
 			name: "identity rows count in no rule",
@@ -87,14 +87,14 @@ func TestCashflowRuleSkippedCounts(t *testing.T) {
 				skipTestInput("provider_w", accountTypeBank, txTypeDebit, sourceProviderOut, "", "", "fake skip provider", cat),
 				skipTestInput("own_account", accountTypeBank, txTypeDebit, sourceOwnConnected, "", "", "fake skip own", cat),
 			},
-			want: []models.CashflowRuleCounts{{ID: "skip_shop"}, {ID: "skip_any"}},
+			want: []models.CashflowRuleCounts{{ID: "skip_shop", Match: "fake skip shop"}, {ID: "skip_any", Match: "fake skip"}},
 		},
 		{
 			name: "a committed row counts in no rule",
 			ins: []cashflowInput{
 				skipTestInput("future", accountTypeBank, txTypeDebit, "", txStatusPending, "2026-05-25", "fake skip shop bread", cat),
 			},
-			want: []models.CashflowRuleCounts{{ID: "skip_shop"}, {ID: "skip_any"}},
+			want: []models.CashflowRuleCounts{{ID: "skip_shop", Match: "fake skip shop"}, {ID: "skip_any", Match: "fake skip"}},
 		},
 		{
 			name: "a vanished category is applied, not skipped",
@@ -102,7 +102,7 @@ func TestCashflowRuleSkippedCounts(t *testing.T) {
 				skipTestInput("vanished", accountTypeBank, txTypeDebit, "", "", "", "fake skip shop bread",
 					&cashflowOverride{Category: "Retired Tag"}),
 			},
-			want: []models.CashflowRuleCounts{{ID: "skip_shop", Applied: 1, Changed: 1}, {ID: "skip_any"}},
+			want: []models.CashflowRuleCounts{{ID: "skip_shop", Match: "fake skip shop", Applied: 1, Changed: 1}, {ID: "skip_any", Match: "fake skip"}},
 		},
 	}
 	for _, c := range cases {

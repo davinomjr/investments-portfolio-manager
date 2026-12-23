@@ -16,6 +16,7 @@ import { CashflowReview } from "@/components/cashflow-review";
 import { CashflowSection } from "@/components/cashflow-section";
 import { CashflowThisMonth } from "@/components/cashflow-this-month";
 import { CashflowTwelveMonths } from "@/components/cashflow-twelve-months";
+import { CashflowRulesImportBanner } from "@/components/cashflow-rules-import-banner";
 import { CashflowWarnings } from "@/components/cashflow-warnings";
 import { fetchCashflowSummaryClient } from "@/lib/cashflow-client";
 import { CashflowFetchError, STATUS_UNAUTHORIZED } from "@/lib/cashflow-messages";
@@ -93,6 +94,7 @@ export function CashflowLive({ initial, initialNow }: { initial: CashflowSummary
         ) : null}
         <CashflowHeader status={summary.status} now={now} review={summary.review} />
         <CashflowBanner status={summary.status} />
+        <CashflowRulesImportBanner status={summary.rules_import} />
         <CashflowWarnings warnings={summary.warnings} investedUnreliable={summary.invested_unreliable} />
         <CashflowSection number={1} title="This Month So Far">
           <CashflowThisMonth thisMonth={summary.this_month} categoriesReport={summary.categories} />

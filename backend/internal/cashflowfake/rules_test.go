@@ -78,8 +78,8 @@ func TestRulesScenarioZeroMatchWarning(t *testing.T) {
 	for _, w := range s.Warnings {
 		if w.Code == models.CashflowWarningRuleUnmatched {
 			found = true
-			if strings.Contains(w.Message, "FAKE UNUSED MARKER") {
-				t.Fatalf("warning %q carries match text", w.Message)
+			if !strings.Contains(w.Message, "FAKE UNUSED MARKER") {
+				t.Fatalf("warning %q lacks the match text", w.Message)
 			}
 		}
 	}

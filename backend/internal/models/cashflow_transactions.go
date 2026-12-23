@@ -23,6 +23,8 @@ type CashflowTransaction struct {
 	Override       *CashflowTransactionOverride `json:"override"`
 	// RuleID is the id of the description rule that decided the row, or nil.
 	RuleID *string `json:"rule_id"`
+	// RuleMatch is that rule's match text, or nil. Authenticated responses only.
+	RuleMatch *string `json:"rule_match"`
 	// MoveTypes lists the move types this row can take, in display order; empty when it takes none.
 	MoveTypes []string `json:"move_types"`
 	// CardPurchase is true for a card debit, the only move row that may stay untyped.
