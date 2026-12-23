@@ -10,6 +10,7 @@ import {
   draftKey,
   emptyRuleDraft,
   isRuleChanged,
+  isRuleGone,
   offeredResults,
   otherSideNote,
   previewBody,
@@ -153,6 +154,14 @@ describe("ruleBody", () => {
   it("trims match text the owner typed", () => {
     const typed = changeRuleDraft(draft({ result: RULE_RESULT.INVESTMENT }), { match: "  FAKE NEEDLE  " });
     expect(ruleBody(typed, CATEGORIES)?.match).toBe(FAKE_MATCH);
+  });
+
+  it("sends the stored match byte for byte again once the owner restores it", () => {
+    const stored = draftFromRule(storedRule({ match: "FAKE NEEDLE " }), CATEGORIES) as RuleDraft;
+    const typed = changeRuleDraft(stored, { match: "  OTHER  " });
+    expect(ruleBody(typed, CATEGORIES)?.match).toBe("OTHER");
+    const restored = changeRuleDraft(typed, { match: "FAKE NEEDLE " });
+    expect(ruleBody(restored, CATEGORIES)?.match).toBe("FAKE NEEDLE ");
   });
 
   it("sends a stored match byte for byte until the owner edits it", () => {
@@ -306,5 +315,15 @@ describe("isRuleChanged", () => {
     { name: "plain error", error: new Error("rule changed"), changed: false },
   ])("$name", ({ error, changed }) => {
     expect(isRuleChanged(error)).toBe(changed);
+  });
+});
+
+describe("isRuleGone", () => {
+  it.each([
+    { name: "rule not found", error: new CashflowFetchError(404, "rule not found"), gone: true },
+    { name: "transaction not found", error: new CashflowFetchError(404, "transaction not found"), gone: false },
+    { name: "stale revision", error: new CashflowFetchError(409, "rule changed"), gone: false },
+  ])("$name", ({ error, gone }) => {
+    expect(isRuleGone(error)).toBe(gone);
   });
 });

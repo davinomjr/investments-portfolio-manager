@@ -1,7 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { newCategoryDraft } from "./cashflow-new-category";
-import { CASHFLOW_LOAD_FAILED_MESSAGE } from "./cashflow-messages";
-import { RULE_CHANGED_NOTE, RULE_GONE_NOTE, RULE_NOT_EDITABLE_NOTE, changeRuleDraft, draftFromRule, emptyRuleDraft, type RuleDraft } from "./cashflow-rule-form";
+import {
+  RULE_CHANGED_NOTE,
+  RULE_GONE_NOTE,
+  RULE_NOT_EDITABLE_NOTE,
+  RULE_RELOAD_FAILED_NOTE,
+  changeRuleDraft,
+  draftFromRule,
+  emptyRuleDraft,
+  type RuleDraft,
+} from "./cashflow-rule-form";
 import { initialRuleForm, previewKeyFor, reduceRuleForm, ruleFormCanSave, type RuleFormAction, type RuleFormState } from "./cashflow-rule-state";
 import type { CashflowRulePreview, CashflowRuleView, OverrideCategories } from "./cashflow-types";
 
@@ -161,7 +169,7 @@ describe("stale revision", () => {
 
   it("a rule that is gone ends the form with Save off and says so", () => {
     const state = readyForm(openForm());
-    const gone = run(state, { type: "saveChanged" }, { type: "reloaded", rule: null });
+    const gone = run(state, { type: "saveChanged" }, { type: "gone" });
     expect(gone.terminal).toBe(true);
     expect(gone.error).toBe(RULE_GONE_NOTE);
     expect(ruleFormCanSave(readyForm(gone), CATEGORIES)).toBe(false);
@@ -175,11 +183,37 @@ describe("stale revision", () => {
     expect(ruleFormCanSave(readyForm(closed), CATEGORIES)).toBe(false);
   });
 
-  it("a failed reload keeps Save off and says the rule could not be read", () => {
+  it("a failed reload keeps the stale note on screen and Save off", () => {
     const state = readyForm(openForm());
-    const failed = run(state, { type: "saveChanged" }, { type: "reloadFailed" });
-    expect(failed.error).toBe(CASHFLOW_LOAD_FAILED_MESSAGE);
+    const failed = run(state, { type: "saveChanged" }, { type: "reloadStart" }, { type: "reloadFailed" });
+    expect(failed.error).toBe(RULE_RELOAD_FAILED_NOTE);
+    expect(failed.stale).toBe(true);
+    expect(failed.saving).toBe(false);
     expect(ruleFormCanSave(readyForm(failed), CATEGORIES)).toBe(false);
+  });
+
+  it("Retry after a failed reload reads the rule and then lets the preview run again", () => {
+    const state = readyForm(openForm({ match: "FAKE TYPED" }));
+    const failed = run(state, { type: "saveChanged" }, { type: "reloadStart" }, { type: "reloadFailed" });
+    const retried = run(failed, { type: "reloadStart" }, { type: "reloaded", rule: storedRule({ revision: 9 }) });
+    expect(retried.stale).toBe(false);
+    expect(retried.error).toBe(RULE_CHANGED_NOTE);
+    expect(retried.revision).toBe(9);
+    expect(retried.draft).toEqual(state.draft);
+  });
+
+  it("a reload start locks Save while the rule is read", () => {
+    const state = readyForm(openForm());
+    expect(ruleFormCanSave(run(state, { type: "saveChanged" }, { type: "reloadStart" }), CATEGORIES)).toBe(false);
+  });
+
+  it("a gone answer from a preview or save ends the form, whatever it had typed", () => {
+    const state = readyForm(openForm({ match: "FAKE TYPED" }));
+    const gone = run(state, { type: "gone" });
+    expect(gone.terminal).toBe(true);
+    expect(gone.preview).toBeNull();
+    expect(gone.draft.match).toBe("FAKE TYPED");
+    expect(gone.error).toBe(RULE_GONE_NOTE);
   });
 });
 
@@ -192,7 +226,7 @@ describe("edits", () => {
   });
 
   it("an edit does not clear the reason a rule is terminal", () => {
-    const gone = run(readyForm(openForm()), { type: "saveChanged" }, { type: "reloaded", rule: null });
+    const gone = run(readyForm(openForm()), { type: "saveChanged" }, { type: "gone" });
     const edited = run(gone, { type: "edit", draft: changeRuleDraft(gone.draft, { match: "FAKE OTHER" }) });
     expect(edited.error).toBe(RULE_GONE_NOTE);
     expect(edited.terminal).toBe(true);

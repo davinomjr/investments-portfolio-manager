@@ -1,9 +1,9 @@
-import { CASHFLOW_LOAD_FAILED_MESSAGE } from "./cashflow-messages";
 import { markNewCategoryTaken } from "./cashflow-new-category";
 import {
   RULE_CHANGED_NOTE,
   RULE_GONE_NOTE,
   RULE_NOT_EDITABLE_NOTE,
+  RULE_RELOAD_FAILED_NOTE,
   draftKey,
   ruleBody,
   saveEnabled,
@@ -38,7 +38,9 @@ export type RuleFormAction =
   | { type: "saveFailed"; message: string }
   | { type: "saveTaken" }
   | { type: "saveChanged" }
-  | { type: "reloaded"; rule: CashflowRuleView | null }
+  | { type: "gone" }
+  | { type: "reloadStart" }
+  | { type: "reloaded"; rule: CashflowRuleView }
   | { type: "reloadFailed" };
 
 export function initialRuleForm(rule: CashflowRuleView, draft: RuleDraft): RuleFormState {
@@ -101,8 +103,11 @@ export function reduceRuleForm(state: RuleFormState, action: RuleFormAction, cat
       };
     case "saveChanged":
       return { ...state, saving: false, stale: true, error: RULE_CHANGED_NOTE };
+    case "gone":
+      return { ...state, saving: false, terminal: true, stale: true, preview: null, error: RULE_GONE_NOTE };
+    case "reloadStart":
+      return { ...state, saving: true };
     case "reloaded": {
-      if (action.rule === null) return { ...state, saving: false, terminal: true, stale: true, preview: null, error: RULE_GONE_NOTE };
       if (!action.rule.editable) {
         return { ...state, saving: false, terminal: true, stale: true, preview: null, error: RULE_NOT_EDITABLE_NOTE };
       }
@@ -117,6 +122,6 @@ export function reduceRuleForm(state: RuleFormState, action: RuleFormAction, cat
       };
     }
     case "reloadFailed":
-      return { ...state, saving: false, error: CASHFLOW_LOAD_FAILED_MESSAGE };
+      return { ...state, saving: false, error: RULE_RELOAD_FAILED_NOTE };
   }
 }

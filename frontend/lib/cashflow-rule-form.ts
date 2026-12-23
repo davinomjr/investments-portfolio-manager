@@ -12,6 +12,9 @@ export const RULE_PREVIEW_INCOMPLETE_TEXT = "The preview appears once the rule i
 export const RULE_CHANGED_NOTE = "This rule changed elsewhere. Your values are kept; check the preview and save again.";
 export const RULE_GONE_NOTE = "This rule no longer exists.";
 export const RULE_NOT_EDITABLE_NOTE = "This rule can no longer be edited here.";
+export const RULE_RELOAD_FAILED_NOTE = "This rule changed elsewhere and could not be read again. Retry to load it.";
+const RULE_NOT_FOUND_STATUS = 404;
+const RULE_NOT_FOUND_DETAIL = "rule not found";
 export const COUNTED_OTHER_SIDE_TEXT = "Counted on the other side";
 export const MONEY_IN_OTHER_SIDE_TEXT = "Money in is counted on the other side";
 const RULE_CHANGED_STATUS = 409;
@@ -54,10 +57,10 @@ export const RULE_DIRECTION_LABEL: Record<RuleDirection, string> = {
 };
 
 // The form's draft. Result "" means none chosen. newCategory is set while the owner types a new spending category.
-// matchEdited is false while the match text is still the stored one, which is then sent byte for byte.
+// storedMatch is the text the rule was read with ("" for a new rule). While match equals it, it is sent byte for byte.
 export type RuleDraft = {
   match: string;
-  matchEdited: boolean;
+  storedMatch: string;
   account: RuleAccount;
   direction: RuleDirection;
   result: RuleResult | "";
@@ -85,7 +88,7 @@ const RESULT_FIELDS: Record<Exclude<RuleResult, "spending" | "income">, { class:
 export function emptyRuleDraft(): RuleDraft {
   return {
     match: "",
-    matchEdited: false,
+    storedMatch: "",
     account: RULE_ACCOUNT.BANK,
     direction: RULE_DIRECTION.ANY,
     result: "",
@@ -119,10 +122,8 @@ export function offeredResults(account: RuleAccount, direction: RuleDirection): 
 }
 
 // Changes one or more fields and clears the result when the new account or direction does not offer it.
-// Any change to the match text marks it edited, so it is trimmed from then on.
 export function changeRuleDraft(draft: RuleDraft, changes: Partial<RuleDraft>): RuleDraft {
   const next: RuleDraft = { ...draft, ...changes };
-  if (changes.match !== undefined) next.matchEdited = true;
   if (next.result !== "" && !offeredResults(next.account, next.direction).includes(next.result)) {
     return { ...next, result: "", category: "", newCategory: null };
   }
@@ -146,7 +147,7 @@ export function otherSideNote(account: RuleAccount, direction: RuleDirection, re
 
 // The match text as sent. The stored text goes out unchanged until the owner edits it; edited text is trimmed.
 export function matchText(draft: RuleDraft): string {
-  return draft.matchEdited ? draft.match.trim() : draft.match;
+  return draft.match === draft.storedMatch ? draft.match : draft.match.trim();
 }
 
 export function matchLongEnough(draft: RuleDraft): boolean {
@@ -185,6 +186,7 @@ export function draftFromRule(rule: CashflowRuleView, categories: OverrideCatego
   if (!rule.editable) return null;
   const draft = emptyRuleDraft();
   draft.match = rule.match;
+  draft.storedMatch = rule.match;
   draft.account = rule.account_type === RULE_ACCOUNT.CREDIT ? RULE_ACCOUNT.CREDIT : RULE_ACCOUNT.BANK;
   draft.direction = rule.direction === RULE_DIRECTION.DEBIT || rule.direction === RULE_DIRECTION.CREDIT ? rule.direction : RULE_DIRECTION.ANY;
   if (rule.class === RESULT_FIELDS.investment_income.class) return { ...draft, result: RULE_RESULT.INVESTMENT_INCOME };
@@ -271,6 +273,11 @@ export function ruleDraftHint(draft: RuleDraft, categories: OverrideCategories):
 // True for the server's refusal of a stale revision. The form keeps its values and reloads the rule.
 export function isRuleChanged(error: unknown): boolean {
   return error instanceof CashflowFetchError && error.status === RULE_CHANGED_STATUS && error.message === RULE_CHANGED_DETAIL;
+}
+
+// True for the server's answer that the rule no longer exists, from a save or a preview.
+export function isRuleGone(error: unknown): boolean {
+  return error instanceof CashflowFetchError && error.status === RULE_NOT_FOUND_STATUS && error.message === RULE_NOT_FOUND_DETAIL;
 }
 
 // The text for a failed preview: the server's fixed text when it sent one, otherwise the preview fallback.
