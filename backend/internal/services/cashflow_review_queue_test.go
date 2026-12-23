@@ -125,8 +125,9 @@ func TestCashflowReviewQueueSeedRemovalAddsRowToSummaryAndQueue(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CashflowReview before: %v", err)
 	}
-	if _, ok := cashflowQueueFind(before.Items, cashflowReviewTxID); ok || before.Total != 0 {
-		t.Fatalf("reviewed row with a seed category is in the queue: total = %d", before.Total)
+	// Not counted yet with no kind stays queued whatever its reviewed mark says (R9a).
+	if _, ok := cashflowQueueFind(before.Items, cashflowReviewTxID); !ok || before.Total != 1 {
+		t.Fatalf("not counted yet, reviewed, no kind: not queued, total = %d", before.Total)
 	}
 
 	if _, err := svc.DB.ExecContext(ctx, cashflowReviewDropSeed, seedName); err != nil {

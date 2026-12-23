@@ -53,8 +53,8 @@ func TestCashflowInReviewMembership(t *testing.T) {
 		{"flagged and unreviewed without override is in", cashflowReviewRow(reasonUncategorized, nil), true},
 		{"flagged with override but reviewed nil is in", cashflowReviewRow(reasonUncategorized, &cashflowOverride{}), true},
 		{"flagged with reviewed false is in", cashflowReviewRow(reasonBankTransfers, &cashflowOverride{Reviewed: cashflowReviewBool(false)}), true},
-		{"flagged and reviewed with no category is out", cashflowReviewRow(reasonExchange, &cashflowOverride{Reviewed: cashflowReviewBool(true)}), false},
-		{"flagged, reviewed, seed category is out", cashflowReviewRow(reasonExchange, &cashflowOverride{Category: "in-seed", Reviewed: cashflowReviewBool(true)}), false},
+		{"not counted yet with no kind stays in even when reviewed with no category", cashflowReviewRow(reasonExchange, &cashflowOverride{Reviewed: cashflowReviewBool(true)}), true},
+		{"not counted yet with no kind stays in when reviewed with seed category", cashflowReviewRow(reasonExchange, &cashflowOverride{Category: "in-seed", Reviewed: cashflowReviewBool(true)}), true},
 		{"flagged, reviewed, category not in seed is in", cashflowReviewRow(reasonExchange, &cashflowOverride{Category: "orphan", Reviewed: cashflowReviewBool(true)}), true},
 		{"unflagged unreviewed is never in", cashflowReviewRow("", nil), false},
 		{"unflagged with orphan category is never in", cashflowReviewRow("", &cashflowOverride{Category: "orphan"}), false},
@@ -83,7 +83,7 @@ func TestCashflowReviewCountsByReasonAndTotal(t *testing.T) {
 	wantByReason := map[string]int{
 		reasonBankTransfers:       0,
 		reasonUncategorized:       2,
-		reasonExchange:            1,
+		reasonExchange:            2,
 		reasonOwnAccountElsewhere: 1,
 	}
 	if len(got.ByReason) != len(wantByReason) {
@@ -188,8 +188,9 @@ func TestCashflowReviewSeedRemovalReturnsRowsToQueue(t *testing.T) {
 		d := cashflowLoadMust(t, svc)
 		return cashflowReviewCounts(d.classifyAll(), d.SeedCategories).Total
 	}
-	if got := inQueue(); got != 0 {
-		t.Fatalf("reviewed row with seed category: total = %d, want 0", got)
+	// Not counted yet with no kind: the reviewed mark does not take it out of the queue (R9a).
+	if got := inQueue(); got != 1 {
+		t.Fatalf("not counted yet, reviewed, no kind: total = %d, want 1", got)
 	}
 	if _, err := svc.DB.ExecContext(ctx, cashflowReviewDropSeed, seedName); err != nil {
 		t.Fatalf("drop seed category: %v", err)
