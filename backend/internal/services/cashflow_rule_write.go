@@ -292,37 +292,12 @@ func (s *Service) createCashflowRule(ctx context.Context, d CashflowRuleDraft, b
 	return s.writeCashflowRuleTx(ctx, d)
 }
 
-// runCashflowRuleTx runs apply under the write lock on one connection, and commits when it returns no error.
-// Everything apply judges is read after the lock, and its response is read before the commit, so nothing is
-// reloaded after a committed change.
-func runCashflowRuleTx[T any](s *Service, ctx context.Context, apply func(*sql.Conn) (T, error)) (T, error) {
-	var zero T
-	conn, err := s.DB.Conn(ctx)
-	if err != nil {
-		return zero, errors.New("open rule connection")
-	}
-	defer func() { _ = conn.Close() }()
-	if _, err := conn.ExecContext(ctx, cashflowBeginImmediateSQL); err != nil {
-		return zero, errors.New("begin rule write")
-	}
-	out, err := apply(conn)
-	if err != nil {
-		rollbackCashflowOverride(conn)
-		return zero, err
-	}
-	if _, err := conn.ExecContext(ctx, cashflowCommitSQL); err != nil {
-		rollbackCashflowOverride(conn)
-		return zero, errors.New("commit rule write")
-	}
-	return out, nil
-}
-
 // writeCashflowRuleTx takes the write lock first and stores a new rule.
 func (s *Service) writeCashflowRuleTx(ctx context.Context, d CashflowRuleDraft) (models.CashflowRuleCreated, error) {
 	// A client cancel mid-transaction would leave the lock held, so everything under it ignores cancellation.
 	ctx = context.WithoutCancel(ctx)
-	return runCashflowRuleTx(s, ctx, func(conn *sql.Conn) (models.CashflowRuleCreated, error) {
-		return s.applyCashflowRuleLocked(ctx, conn, d)
+	return runCashflowLockedWrite(s, ctx, func(lockCtx context.Context, conn *sql.Conn) (models.CashflowRuleCreated, error) {
+		return s.applyCashflowRuleLocked(lockCtx, conn, d)
 	})
 }
 
@@ -332,8 +307,8 @@ func (s *Service) writeCashflowRuleTx(ctx context.Context, d CashflowRuleDraft) 
 func (s *Service) UpdateCashflowRule(ctx context.Context, id string, e CashflowRuleEdit) (models.CashflowRuleCreated, error) {
 	// A client cancel mid-transaction would leave the lock held, so everything under it ignores cancellation.
 	ctx = context.WithoutCancel(ctx)
-	return runCashflowRuleTx(s, ctx, func(conn *sql.Conn) (models.CashflowRuleCreated, error) {
-		return s.applyCashflowRuleUpdateLocked(ctx, conn, id, e)
+	return runCashflowLockedWrite(s, ctx, func(lockCtx context.Context, conn *sql.Conn) (models.CashflowRuleCreated, error) {
+		return s.applyCashflowRuleUpdateLocked(lockCtx, conn, id, e)
 	})
 }
 
@@ -342,8 +317,8 @@ func (s *Service) UpdateCashflowRule(ctx context.Context, id string, e CashflowR
 func (s *Service) DeleteCashflowRule(ctx context.Context, id string, revision int) error {
 	// A client cancel mid-transaction would leave the lock held, so everything under it ignores cancellation.
 	ctx = context.WithoutCancel(ctx)
-	_, err := runCashflowRuleTx(s, ctx, func(conn *sql.Conn) (struct{}, error) {
-		locked := db.CashflowLockedConn{Ctx: ctx, Conn: conn}
+	_, err := runCashflowLockedWrite(s, ctx, func(lockCtx context.Context, conn *sql.Conn) (struct{}, error) {
+		locked := db.CashflowLockedConn{Ctx: lockCtx, Conn: conn}
 		stored, err := cashflowStoredRuleAt(locked, id, revision)
 		if err != nil {
 			return struct{}{}, err
