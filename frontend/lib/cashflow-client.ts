@@ -66,10 +66,11 @@ export function reviewUrl(reason?: ReviewReason, page?: number, pageSize?: numbe
   ]);
 }
 
-export function searchUrl(q: string, page?: number): string {
+export function searchUrl(q: string, page?: number, pageSize?: number): string {
   return buildUrl("/cashflow/search", [
     ["q", q],
     ["page", page],
+    ["page_size", pageSize],
   ]);
 }
 
@@ -110,8 +111,8 @@ export function fetchCashflowReview(reason?: ReviewReason, page?: number, pageSi
   return requestJson(reviewUrl(reason, page, pageSize), undefined, CASHFLOW_LOAD_FAILED_MESSAGE);
 }
 
-export function fetchCashflowSearch(q: string, page?: number): Promise<CashflowTransactionsPage> {
-  return requestJson(searchUrl(q, page), undefined, CASHFLOW_LOAD_FAILED_MESSAGE);
+export function fetchCashflowSearch(q: string, page?: number, pageSize?: number): Promise<CashflowTransactionsPage> {
+  return requestJson(searchUrl(q, page, pageSize), undefined, CASHFLOW_LOAD_FAILED_MESSAGE);
 }
 
 export function patchTransactionOverride(id: string, patch: OverridePatch): Promise<CashflowTransaction> {
