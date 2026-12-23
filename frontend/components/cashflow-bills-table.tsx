@@ -4,24 +4,24 @@ import { useState } from "react";
 import { sectionTitleId } from "@/components/cashflow-section";
 import { Money } from "@/components/money";
 import { BILLS_SHOWN, type BillRow, splitBills } from "@/lib/cashflow-bills";
-import { BODY_CELL_CLASS, CARD_SOLID_BG_CLASS, CELL_BORDER_CLASS, HEADER_CELL_CLASS, MUTED_TEXT_CLASS, STICKY_EDGE_CLASS } from "@/lib/cashflow-style";
+import { BODY_CELL_CLASS, CARD_SOLID_BG_CLASS, CELL_BORDER_CLASS, HEADER_CELL_CLASS, HOVER_BUTTON_CLASS, HOVER_CHIP_CLASS, HOVER_ROW_CLASS, MUTED_TEXT_CLASS, STICKY_EDGE_CLASS } from "@/lib/cashflow-style";
 
 const SECTION_NUMBER = 8;
 const CARD_HEADER = "Card";
 const DUE_HEADER = "Due";
 const TOTAL_HEADER = "Total";
 const MATCH_HEADER = "Match";
-const MATCH_TAG_CLASS = "inline-block rounded-full border border-white/25 px-2 py-0.5 text-xs text-white/75";
+const MATCH_TAG_CLASS = `inline-block rounded-full border border-white/25 px-2 py-0.5 text-xs text-white/75 ${HOVER_CHIP_CLASS}`;
 const OLDER_ROWS_ID = `cashflow-section-${SECTION_NUMBER}-older-bills`;
 const SHOW_OLDER_TEXT = "Show older";
 const SHOW_FEWER_TEXT = "Show fewer";
 // 44px is the minimum touch target.
 const TOGGLE_BUTTON_CLASS =
-  "min-h-11 rounded-full border border-white/20 bg-white/10 px-4 text-sm font-semibold text-white/80 transition hover:border-white/40 hover:text-white";
+  `min-h-11 rounded-full border border-white/20 bg-white/10 px-4 text-sm font-semibold text-white/80 transition ${HOVER_BUTTON_CLASS}`;
 
 function BillRowCells({ row }: { row: BillRow }) {
   return (
-    <tr>
+    <tr className={HOVER_ROW_CLASS}>
       <th
         scope="row"
         className={`${STICKY_EDGE_CLASS} ${CARD_SOLID_BG_CLASS} ${CELL_BORDER_CLASS} px-3 py-2 text-left font-normal whitespace-nowrap`}

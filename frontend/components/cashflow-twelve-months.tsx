@@ -2,7 +2,7 @@
 
 import { useId, useRef, useState } from "react";
 import { CLOSE_TEXT, formatMonthLong, SO_FAR_TEXT } from "@/lib/cashflow-format";
-import { CARD_SOLID_BG_CLASS, CELL_BORDER_CLASS, DETAIL_INDENT_CLASS, MUTED_TEXT_CLASS, STICKY_EDGE_CLASS } from "@/lib/cashflow-style";
+import { CARD_SOLID_BG_CLASS, CELL_BORDER_CLASS, DETAIL_INDENT_CLASS, HOVER_BUTTON_CLASS, HOVER_CELL_CLASS, HOVER_ROW_CLASS, MUTED_TEXT_CLASS, STICKY_EDGE_CLASS } from "@/lib/cashflow-style";
 import { detailRows, monthColumns, tableRows, type MonthColumn, type TableRow } from "@/lib/cashflow-twelve-months";
 import type { MonthSummary } from "@/lib/cashflow-types";
 import { useFocusReturn } from "@/lib/use-focus-return";
@@ -126,7 +126,7 @@ function MonthHeader({
         aria-controls={panelId}
         onClick={() => onTap(column.month)}
         className={`flex min-h-11 w-full flex-col items-center justify-center gap-0.5 rounded-xl border px-2 py-1 transition-colors ${
-          expanded ? "border-white/40 bg-white/15 text-white" : "border-transparent text-white/75 hover:bg-white/5"
+          expanded ? "border-white/40 bg-white/15 text-white" : `border-transparent text-white/75 ${HOVER_BUTTON_CLASS}`
         }`}
       >
         <span className="whitespace-nowrap">{column.label}</span>
@@ -140,7 +140,7 @@ function MonthHeader({
 function TwelveMonthRow({ row, columns }: { row: TableRow; columns: MonthColumn[] }) {
   const mutedClass = row.muted ? MUTED_TEXT_CLASS : "";
   return (
-    <tr>
+    <tr className={HOVER_ROW_CLASS}>
       <th
         scope="row"
         className={`${STICKY_EDGE_CLASS} ${CARD_SOLID_BG_CLASS} ${CELL_BORDER_CLASS} px-3 py-2 text-left font-normal whitespace-nowrap ${row.depth === 1 ? DETAIL_INDENT_CLASS : ""} ${mutedClass}`}
@@ -150,7 +150,7 @@ function TwelveMonthRow({ row, columns }: { row: TableRow; columns: MonthColumn[
       {row.cells.map((cell, index) => (
         <td
           key={columns[index].month}
-          className={`whitespace-nowrap ${CELL_BORDER_CLASS} px-3 py-2 text-right ${columns[index].current ? "italic" : ""} ${mutedClass}`}
+          className={`whitespace-nowrap ${CELL_BORDER_CLASS} px-3 py-2 text-right ${HOVER_CELL_CLASS} ${columns[index].current ? "italic" : ""} ${mutedClass}`}
         >
           {cell.money ? <Money>{cell.text}</Money> : cell.text}
         </td>
@@ -185,7 +185,7 @@ function PinnedPanel({
         <button
           type="button"
           onClick={onClose}
-          className="min-h-11 shrink-0 rounded-2xl border border-white/15 px-4 text-sm text-white/85"
+          className={`min-h-11 shrink-0 rounded-2xl border border-white/15 px-4 text-sm text-white/85 ${HOVER_BUTTON_CLASS}`}
         >
           {CLOSE_TEXT}
         </button>

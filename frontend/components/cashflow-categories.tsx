@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { biggestIncreases, categoryColumns, categoryRows, monthsUsedNote } from "@/lib/cashflow-categories";
-import { CARD_SOLID_BG_CLASS, CELL_BORDER_CLASS, HEADER_CELL_CLASS, MUTED_TEXT_CLASS, STICKY_EDGE_CLASS, TEXT_BUTTON_CLASS } from "@/lib/cashflow-style";
+import { CARD_SOLID_BG_CLASS, CELL_BORDER_CLASS, HEADER_CELL_CLASS, HOVER_CELL_CLASS, HOVER_CHIP_CLASS, HOVER_ROW_CLASS, MUTED_TEXT_CLASS, STICKY_EDGE_CLASS, TEXT_BUTTON_CLASS } from "@/lib/cashflow-style";
 import type { CategoriesReport } from "@/lib/cashflow-types";
 import type { DrilldownTarget, DrilldownTotals } from "@/lib/cashflow-drilldown";
 import { sectionTitleId } from "@/components/cashflow-section";
@@ -16,7 +16,7 @@ const CATEGORY_HEADER = "Category";
 const AVERAGE_HEADER = "Average";
 const LAST_MONTH_HEADER = "Last Month";
 const MUTED_NOTE_CLASS = `break-words text-sm ${MUTED_TEXT_CLASS}`;
-const NUMBER_CELL_CLASS = `whitespace-nowrap ${CELL_BORDER_CLASS} px-3 py-2 text-right`;
+const NUMBER_CELL_CLASS = `whitespace-nowrap ${CELL_BORDER_CLASS} px-3 py-2 text-right ${HOVER_CELL_CLASS}`;
 const LABEL_CELL_CLASS = `${STICKY_EDGE_CLASS} ${CARD_SOLID_BG_CLASS} ${CELL_BORDER_CLASS} px-3 py-2 text-left font-normal whitespace-nowrap`;
 
 export function CashflowCategories({ categories }: { categories: CategoriesReport }) {
@@ -59,7 +59,7 @@ export function CashflowCategories({ categories }: { categories: CategoriesRepor
           <h3 className="text-sm font-medium text-white/85">{INCREASES_TITLE}</h3>
           <ul className="flex min-w-0 flex-wrap gap-2">
             {increases.map((item) => (
-              <li key={item.category} className="min-w-0 break-words rounded-2xl border border-white/15 px-3 py-2 text-sm">
+              <li key={item.category} className={`min-w-0 break-words rounded-2xl border border-white/15 px-3 py-2 text-sm ${HOVER_CHIP_CLASS}`}>
                 <span className="font-medium">{item.category}</span>{" "}
                 <span className={MUTED_TEXT_CLASS}>
                   {item.amountMoney ? <Money>{item.amount}</Money> : item.amount}
@@ -93,7 +93,7 @@ export function CashflowCategories({ categories }: { categories: CategoriesRepor
           </thead>
           <tbody>
             {rows.map((row, categoryIndex) => (
-              <tr key={row.key}>
+              <tr key={row.key} className={HOVER_ROW_CLASS}>
                 <th scope="row" className={LABEL_CELL_CLASS}>
                   <button
                     type="button"

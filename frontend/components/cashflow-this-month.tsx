@@ -5,7 +5,7 @@ import { CashflowDrilldown } from "@/components/cashflow-drilldown";
 import { Money } from "@/components/money";
 import { sectionTitleId } from "@/components/cashflow-section";
 import type { DrilldownTarget, DrilldownTotals } from "@/lib/cashflow-drilldown";
-import { MUTED_TEXT_CLASS, TEXT_BUTTON_CLASS } from "@/lib/cashflow-style";
+import { HOVER_CELL_CLASS, HOVER_ROW_CLASS, MUTED_TEXT_CLASS, TEXT_BUTTON_CLASS } from "@/lib/cashflow-style";
 import { categoryRowsOf, cardsOf, monthsUsedNote, thisMonthHeading, usualHeader } from "@/lib/cashflow-this-month";
 import type { CategoriesReport, ThisMonth } from "@/lib/cashflow-types";
 
@@ -71,8 +71,8 @@ export function CashflowThisMonth({ thisMonth, categoriesReport }: { thisMonth: 
             </thead>
             <tbody>
               {categories.map((row, index) => (
-                <tr key={row.category} className="border-t border-white/10">
-                  <td className="break-words px-2 py-2 md:px-4 md:py-3">
+                <tr key={row.category} className={`border-t border-white/10 ${HOVER_ROW_CLASS}`}>
+                  <td className={`break-words px-2 py-2 md:px-4 md:py-3 ${HOVER_CELL_CLASS}`}>
                     <button
                       type="button"
                       onClick={() => openCategory(index)}
@@ -81,13 +81,13 @@ export function CashflowThisMonth({ thisMonth, categoriesReport }: { thisMonth: 
                       {row.category}
                     </button>
                   </td>
-                  <td className="whitespace-nowrap px-2 py-2 text-right text-sm tabular-nums md:px-4 md:py-3">
+                  <td className={`whitespace-nowrap px-2 py-2 text-right text-sm tabular-nums md:px-4 md:py-3 ${HOVER_CELL_CLASS}`}>
                     {row.currentMoney ? <Money>{row.current}</Money> : row.current}
                   </td>
-                  <td className="whitespace-nowrap px-2 py-2 text-right text-sm tabular-nums md:px-4 md:py-3">
+                  <td className={`whitespace-nowrap px-2 py-2 text-right text-sm tabular-nums md:px-4 md:py-3 ${HOVER_CELL_CLASS}`}>
                     {row.usualMoney ? <Money>{row.usual}</Money> : row.usual}
                   </td>
-                  <td className={`whitespace-nowrap px-2 py-2 text-right text-sm font-semibold tabular-nums md:px-4 md:py-3 ${row.tone}`}>
+                  <td className={`whitespace-nowrap px-2 py-2 text-right text-sm font-semibold tabular-nums md:px-4 md:py-3 ${row.tone} ${HOVER_CELL_CLASS}`}>
                     {row.delta}
                   </td>
                 </tr>
