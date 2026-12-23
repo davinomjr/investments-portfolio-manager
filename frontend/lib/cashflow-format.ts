@@ -75,10 +75,20 @@ export function formatThousands(cents: number | null): string {
   return `${signPrefix(tenths)}${whole}${DECIMAL_SEPARATOR}${decimal}k`;
 }
 
-function formatPercentTenths(tenths: number): string {
+function formatTenths(tenths: number): string {
   const magnitude = Math.abs(tenths);
   const whole = Math.floor(magnitude / 10);
-  return `${signPrefix(tenths)}${whole}${DECIMAL_SEPARATOR}${magnitude % 10}%`;
+  return `${signPrefix(tenths)}${whole}${DECIMAL_SEPARATOR}${magnitude % 10}`;
+}
+
+function formatPercentTenths(tenths: number): string {
+  return `${formatTenths(tenths)}%`;
+}
+
+// A plain number with one decimal: 4.26 → "4,3".
+export function formatDecimal(value: number | null): string {
+  if (!isDisplayable(value)) return NO_VALUE;
+  return formatTenths(roundHalfAway(value * 10));
 }
 
 // A ratio from 0 to 1, shown as a percentage with one decimal: 0.295 → "29,5%".

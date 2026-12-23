@@ -8,6 +8,8 @@ import { CashflowHeader } from "@/components/cashflow-header";
 import { CashflowWarnings } from "@/components/cashflow-warnings";
 import { CashflowSection } from "@/components/cashflow-section";
 import { CashflowThisMonth } from "@/components/cashflow-this-month";
+import { CashflowMonthReview } from "@/components/cashflow-month-review";
+import { pickerMonths } from "@/lib/cashflow-month-review";
 
 const STATUS_UNAUTHORIZED = 401;
 
@@ -41,6 +43,14 @@ export default async function CashflowPage() {
       <CashflowWarnings warnings={summary.warnings} investedUnreliable={summary.invested_unreliable} />
       <CashflowSection number={1} title="This Month So Far">
         <CashflowThisMonth thisMonth={summary.this_month} />
+      </CashflowSection>
+      <CashflowSection number={2} title="Month Review">
+        <CashflowMonthReview
+          monthKeys={pickerMonths(summary.month_review, summary.months)}
+          monthReview={summary.month_review}
+          outputs={{ average_monthly_spending_cents: summary.outputs.average_monthly_spending_cents, months_used: summary.outputs.months_used }}
+          liquidity={{ coverage_months: summary.liquidity.coverage_months, reserve_setting_cents: summary.liquidity.reserve_setting_cents }}
+        />
       </CashflowSection>
     </main>
   );
