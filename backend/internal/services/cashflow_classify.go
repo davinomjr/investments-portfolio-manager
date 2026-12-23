@@ -374,7 +374,9 @@ func cashflowRuleFor(in cashflowInput) (db.ResolvedCashflowRule, bool) {
 		if rule.Rule.Direction != "" && strings.ToUpper(string(rule.Rule.Direction)) != in.Row.Type {
 			continue
 		}
-		if !strings.Contains(folded, cashflowFold(rule.Rule.Match)) {
+		// An empty needle is contained in every description, so a rule without match text must not match.
+		needle := cashflowFold(rule.Rule.Match)
+		if strings.TrimSpace(needle) == "" || !strings.Contains(folded, needle) {
 			continue
 		}
 		return rule, true
