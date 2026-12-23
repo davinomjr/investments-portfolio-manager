@@ -79,7 +79,7 @@ func addReview(ctx context.Context, database *sql.DB, now time.Time) error {
 		{id: reviewIDReviewed, account: fakeAccBank, typ: debitType, category: catGenericTransfer, label: reviewReviewedLabel, day: 24, cents: -12000},
 		{id: reviewIDSub, account: fakeAccCard, typ: debitType, category: catBankFees, label: reviewSubMarker, day: reviewSubDay, cents: reviewSubCents},
 		{id: reviewIDBill, account: fakeAccBank, typ: debitType, category: catGenericTransfer, label: reviewBillMarker, day: reviewBillDay, cents: -reviewBillCents},
-		{id: reviewIDBillCard, account: fakeAccCard, typ: creditType, category: catCardPayment, label: reviewBillMarker, day: reviewBillDay, cents: reviewBillCents},
+		{id: reviewIDBillCard, account: fakeAccCard, typ: creditType, category: catCardPayment, label: reviewBillMarker, day: reviewBillDay, cents: -reviewBillCents},
 	}
 	for i := range reviewTransferCount {
 		rows = append(rows, reviewRow{

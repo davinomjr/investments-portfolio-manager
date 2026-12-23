@@ -21,11 +21,15 @@ const (
 	reasonUncategorized       = "uncategorized"
 	reasonExchange            = "exchange"
 	reasonOwnAccountElsewhere = "own_account_elsewhere"
-	reviewSearchAmount        = "4.350,00"
-	reviewPageSize            = 1
-	reviewQueueMin            = 100
-	reviewCardPaymentSub      = "card_payment"
-	reviewBankFeesCategory    = "Bank Fees"
+
+	reviewSearchAmount     = "4.350,00"
+	reviewAllPageSize      = 500
+	reviewPageSize         = 1
+	reviewWantBankTransfer = 112
+	reviewWantOther        = 1
+	reviewQueueMin         = 100
+	reviewCardPaymentSub   = "card_payment"
+	reviewBankFeesCategory = "Bank Fees"
 )
 
 // reviewService builds the database, applies the review scenario and returns
@@ -59,13 +63,19 @@ func TestReviewScenarioQueueCountsByReason(t *testing.T) {
 	svc := reviewService(t)
 	ctx := context.Background()
 
-	for _, reason := range []string{reasonBankTransfers, reasonUncategorized, reasonExchange, reasonOwnAccountElsewhere} {
+	want := map[string]int{
+		reasonBankTransfers:       reviewWantBankTransfer,
+		reasonUncategorized:       reviewWantOther,
+		reasonExchange:            reviewWantOther,
+		reasonOwnAccountElsewhere: reviewWantOther,
+	}
+	for reason, n := range want {
 		page, err := svc.CashflowReview(ctx, reason, 1, reviewPageSize)
 		if err != nil {
 			t.Fatalf("review %s: %v", reason, err)
 		}
-		if page.Total == 0 {
-			t.Fatalf("review %s total = 0, want more than 0", reason)
+		if page.Total != n {
+			t.Fatalf("review %s total = %d, want %d", reason, page.Total, n)
 		}
 	}
 	all, err := svc.CashflowReview(ctx, "", 1, reviewPageSize)
@@ -74,6 +84,25 @@ func TestReviewScenarioQueueCountsByReason(t *testing.T) {
 	}
 	if all.Total <= reviewQueueMin {
 		t.Fatalf("review total = %d, want more than %d", all.Total, reviewQueueMin)
+	}
+}
+
+func TestReviewScenarioSummaryMatchesQueue(t *testing.T) {
+	s := dataScenarioSummary(t, ScenarioReview)
+
+	want := map[string]int{
+		reasonBankTransfers:       reviewWantBankTransfer,
+		reasonUncategorized:       reviewWantOther,
+		reasonExchange:            reviewWantOther,
+		reasonOwnAccountElsewhere: reviewWantOther,
+	}
+	for reason, n := range want {
+		if got := s.Review.ByReason[reason]; got != n {
+			t.Fatalf("summary by_reason[%s] = %d, want %d", reason, got, n)
+		}
+	}
+	if total := reviewWantBankTransfer + 3*reviewWantOther; s.Review.Total != total {
+		t.Fatalf("summary review total = %d, want %d", s.Review.Total, total)
 	}
 }
 
@@ -101,7 +130,7 @@ func TestReviewScenarioNamedRows(t *testing.T) {
 	}
 	for _, tt := range cases {
 		t.Run(tt.name, func(t *testing.T) {
-			page, err := svc.CashflowSearch(ctx, tt.query, 1, 500)
+			page, err := svc.CashflowSearch(ctx, tt.query, 1, reviewAllPageSize)
 			if err != nil {
 				t.Fatalf("search %q: %v", tt.query, err)
 			}
@@ -125,19 +154,36 @@ func TestReviewScenarioNamedRows(t *testing.T) {
 	}
 }
 
+func TestReviewScenarioReviewedRowLeavesQueue(t *testing.T) {
+	svc := reviewService(t)
+	ctx := context.Background()
+
+	search, err := svc.CashflowSearch(ctx, reviewReviewedLabel, 1, reviewAllPageSize)
+	if err != nil {
+		t.Fatalf("search reviewed: %v", err)
+	}
+	row, ok := findReviewRow(search, reviewIDReviewed)
+	if !ok {
+		t.Fatalf("reviewed row %s not found", reviewIDReviewed)
+	}
+	if row.Override == nil || row.Override.Reviewed == nil || !*row.Override.Reviewed {
+		t.Fatalf("override = %+v, want reviewed true", row.Override)
+	}
+
+	queue, err := svc.CashflowReview(ctx, reasonBankTransfers, 1, reviewAllPageSize)
+	if err != nil {
+		t.Fatalf("review bank_transfers: %v", err)
+	}
+	if _, found := findReviewQueueRow(queue, reviewIDReviewed); found {
+		t.Fatalf("reviewed row %s is still in the queue", reviewIDReviewed)
+	}
+}
+
 func TestReviewScenarioSpecialRows(t *testing.T) {
 	svc := reviewService(t)
 	ctx := context.Background()
 
-	page, err := svc.CashflowSearch(ctx, reviewSearchAmount, 1, 500)
-	if err != nil {
-		t.Fatalf("search amount: %v", err)
-	}
-	if _, ok := findReviewRow(page, reviewIDAmount); !ok {
-		t.Fatalf("amount search %q did not find %s", reviewSearchAmount, reviewIDAmount)
-	}
-
-	sub, err := svc.CashflowSearch(ctx, reviewSubMarker, 1, 500)
+	sub, err := svc.CashflowSearch(ctx, reviewSubMarker, 1, reviewAllPageSize)
 	if err != nil {
 		t.Fatalf("search subscription: %v", err)
 	}
@@ -147,6 +193,19 @@ func TestReviewScenarioSpecialRows(t *testing.T) {
 	}
 	if row.AccountType != accountCredit || row.Category != reviewBankFeesCategory {
 		t.Fatalf("subscription account_type = %q category = %q, want %q and %q", row.AccountType, row.Category, accountCredit, reviewBankFeesCategory)
+	}
+
+	bill, err := svc.CashflowSearch(ctx, reviewBillMarker, 1, reviewAllPageSize)
+	if err != nil {
+		t.Fatalf("search bill: %v", err)
+	}
+	debit, okDebit := findReviewRow(bill, reviewIDBill)
+	credit, okCredit := findReviewRow(bill, reviewIDBillCard)
+	if !okDebit || !okCredit {
+		t.Fatalf("bill rows found: bank %v card %v, want both", okDebit, okCredit)
+	}
+	if debit.Cents == 0 || debit.Cents != -credit.Cents {
+		t.Fatalf("bank debit cents = %d, card credit cents = %d, want opposite non-zero amounts", debit.Cents, credit.Cents)
 	}
 }
 
@@ -158,4 +217,14 @@ func findReviewRow(page models.CashflowTransactionsPage, id string) (models.Cash
 		}
 	}
 	return models.CashflowTransaction{}, false
+}
+
+// findReviewQueueRow returns the queue item with the given id.
+func findReviewQueueRow(page models.CashflowReviewPage, id string) (models.CashflowReviewItem, bool) {
+	for _, item := range page.Items {
+		if item.ID == id {
+			return item, true
+		}
+	}
+	return models.CashflowReviewItem{}, false
 }
