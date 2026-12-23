@@ -31,7 +31,7 @@ const (
 	// The stored flag is 1 or NULL: un-reviewing removes the row's mark rather than storing 0.
 	cashflowReviewedStored = 1
 
-	cashflowCategoryKindsSQL  = `SELECT name, kind FROM cashflow_categories`
+	cashflowCategoryKindsSQL  = `SELECT name, kind FROM cashflow_category_kinds`
 	cashflowOverrideReadSQL   = `SELECT category, month_offset, kind, reviewed FROM transaction_overrides WHERE transaction_id = ?`
 	cashflowOverrideDeleteSQL = `DELETE FROM transaction_overrides WHERE transaction_id = ?`
 	cashflowOverrideUpsertSQL = `INSERT INTO transaction_overrides(transaction_id, category, updated_at, month_offset, kind, reviewed)

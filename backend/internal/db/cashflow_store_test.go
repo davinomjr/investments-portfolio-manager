@@ -96,6 +96,29 @@ func TestOwnerStateSurvivesRestartAndSeedReload(t *testing.T) {
 	}
 }
 
+func TestCashflowCategoryKindsHasOneRowPerNameSeedWins(t *testing.T) {
+	database := openMigrated(t)
+	if err := loadCashflowSeed(database, []byte(cashflowSeedFull)); err != nil {
+		t.Fatalf("loadCashflowSeed: %v", err)
+	}
+	for _, name := range []string{"Fake Owner Pantry", "Groceries", "Salary"} {
+		if err := InsertCashflowOwnerCategory(database, name, "2026-01-01T00:00:00Z"); err != nil {
+			t.Fatalf("InsertCashflowOwnerCategory %s: %v", name, err)
+		}
+	}
+
+	const kindsQuery = `SELECT name, kind FROM cashflow_category_kinds ORDER BY name`
+	want := "name=Fake Owner Pantry;kind=spending;\n" +
+		"name=Groceries;kind=spending;\n" +
+		"name=Salary;kind=income;\n"
+	if got := dumpRows(t, database, kindsQuery); got != want {
+		t.Errorf("cashflow_category_kinds = %q, want %q", got, want)
+	}
+	if got := cashflowCategoryDump(t, database); got != "name=Groceries;kind=spending;\nname=Salary;kind=income;\n" {
+		t.Errorf("seed table changed by owner inserts: %q", got)
+	}
+}
+
 func TestMigrateAddsOwnerStateToOldSchemaDB(t *testing.T) {
 	database := openMigrated(t)
 

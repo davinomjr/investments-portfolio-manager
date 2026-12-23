@@ -27,7 +27,7 @@ const (
 		WHERE a.item_id IN (%s)
 		ORDER BY t.date, t.id`
 	cashflowClassMapSQL  = `SELECT pluggy_category_id, class, owner_category FROM cashflow_category_map`
-	cashflowSeedNamesSQL = `SELECT name FROM cashflow_categories`
+	cashflowSeedNamesSQL = `SELECT name FROM cashflow_category_kinds`
 )
 
 // cashflowAccount summarises one in-scope account. Empty strings mean NULL or no transactions.

@@ -278,6 +278,13 @@ func Migrate(database *sql.DB) error {
 		);`,
 		// NULL = untyped. Read only when kind = 'move'.
 		`ALTER TABLE transaction_overrides ADD COLUMN move_type TEXT;`,
+		// Every reader of category names uses this view, so the seed's kind wins
+		// for a name in both tables. Owner categories are always spending.
+		`CREATE VIEW IF NOT EXISTS cashflow_category_kinds AS
+			SELECT name, kind FROM cashflow_categories
+			UNION ALL
+			SELECT name, 'spending' FROM cashflow_owner_categories
+			WHERE name NOT IN (SELECT name FROM cashflow_categories);`,
 	}
 	for _, stmt := range stmts {
 		if _, err := database.Exec(stmt); err != nil {

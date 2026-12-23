@@ -14,7 +14,7 @@ const (
 	cashflowOrphanOverridesSQL = `SELECT COUNT(*) FROM transaction_overrides o
 		WHERE NOT EXISTS (SELECT 1 FROM transactions t WHERE t.id = o.transaction_id)`
 	cashflowOverrideNotInSeedSQL = `SELECT COUNT(*) FROM transaction_overrides
-		WHERE category <> '' AND category NOT IN (SELECT name FROM cashflow_categories)`
+		WHERE category <> '' AND category NOT IN (SELECT name FROM cashflow_category_kinds)`
 )
 
 // cashflowCreditWindowDays bounds the recent-credit counts. Older credits are not looked at.

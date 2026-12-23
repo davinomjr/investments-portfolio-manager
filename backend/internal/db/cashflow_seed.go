@@ -21,7 +21,7 @@ const (
 	cashflowUpsertCategoryMapSQL = `INSERT INTO cashflow_category_map(pluggy_category_id, class, owner_category) VALUES(?, ?, ?) ON CONFLICT(pluggy_category_id) DO UPDATE SET class = excluded.class, owner_category = excluded.owner_category`
 	cashflowDeleteCategoriesSQL  = `DELETE FROM cashflow_categories WHERE name NOT IN (SELECT value FROM json_each(?))`
 	cashflowDeleteCategoryMapSQL = `DELETE FROM cashflow_category_map WHERE pluggy_category_id NOT IN (SELECT value FROM json_each(?))`
-	cashflowCountOrphanOverrides = `SELECT COUNT(*) FROM transaction_overrides WHERE category <> '' AND category NOT IN (SELECT name FROM cashflow_categories)`
+	cashflowCountOrphanOverrides = `SELECT COUNT(*) FROM transaction_overrides WHERE category <> '' AND category NOT IN (SELECT name FROM cashflow_category_kinds)`
 )
 
 //go:embed cashflow_seed.json
