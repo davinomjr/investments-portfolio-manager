@@ -370,8 +370,7 @@ func TestCashflowRuleManualEditsSurviveAndCountInNeither(t *testing.T) {
 	assertEdited("after delete")
 }
 
-// Deleting a rule that names a category which no longer exists works, and so does editing it only once the
-// shape is valid again.
+// A skipped rule names a category that no longer exists. Delete removes it without touching any row.
 func TestDeleteCashflowRuleSkippedRuleWorks(t *testing.T) {
 	svc, _ := cashflowWriteSetup(t)
 	if _, err := svc.DB.ExecContext(context.Background(), cashflowTestStoreRuleSQL,

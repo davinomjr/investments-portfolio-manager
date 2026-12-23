@@ -327,6 +327,8 @@ func (s *Service) writeCashflowRuleTx(ctx context.Context, d CashflowRuleDraft) 
 // revision goes up by one, and nothing is written unless the revision matches and the new shape is one the
 // form offers. A missing rule answers ErrCashflowRuleNotFound.
 func (s *Service) UpdateCashflowRule(ctx context.Context, id string, e CashflowRuleEdit) (models.CashflowRuleCreated, error) {
+	// A client cancel mid-transaction would leave the lock held, so everything under it ignores cancellation.
+	ctx = context.WithoutCancel(ctx)
 	return runCashflowRuleTx(s, ctx, func(conn *sql.Conn) (models.CashflowRuleCreated, error) {
 		return s.applyCashflowRuleUpdateLocked(ctx, conn, id, e)
 	})
@@ -335,6 +337,8 @@ func (s *Service) UpdateCashflowRule(ctx context.Context, id string, e CashflowR
 // DeleteCashflowRule removes a stored rule at the revision the client read, whatever its state. Rows it
 // decided go back to their classification without it; manual edits are left as they are.
 func (s *Service) DeleteCashflowRule(ctx context.Context, id string, revision int) error {
+	// A client cancel mid-transaction would leave the lock held, so everything under it ignores cancellation.
+	ctx = context.WithoutCancel(ctx)
 	_, err := runCashflowRuleTx(s, ctx, func(conn *sql.Conn) (struct{}, error) {
 		locked := db.CashflowLockedConn{Ctx: ctx, Conn: conn}
 		stored, err := cashflowStoredRuleAt(locked, id, revision)
@@ -384,6 +388,14 @@ func (s *Service) applyCashflowRuleUpdateLocked(ctx context.Context, conn *sql.C
 	if d.Match != stored.Match && piimask.Description(d.Match) != d.Match {
 		return models.CashflowRuleCreated{}, errRuleInvalid
 	}
+	// The stored rule is judged before anything is written, so a rule the form cannot show never gets a category.
+	before, err := s.loadCashflowOn(ctx, conn)
+	if err != nil {
+		return models.CashflowRuleCreated{}, err
+	}
+	if !db.CashflowStoredRuleEditable(stored, cashflowRuleKinds(before)) {
+		return models.CashflowRuleCreated{}, errRuleInvalid
+	}
 	if err := s.cashflowRuleApplyNewCategory(locked, &d); err != nil {
 		return models.CashflowRuleCreated{}, err
 	}
@@ -392,9 +404,6 @@ func (s *Service) applyCashflowRuleUpdateLocked(ctx context.Context, conn *sql.C
 		return models.CashflowRuleCreated{}, err
 	}
 	kinds := cashflowRuleKinds(data)
-	if !db.CashflowStoredRuleEditable(stored, kinds) {
-		return models.CashflowRuleCreated{}, errRuleInvalid
-	}
 	fields := config.RuleFields{
 		ID: id, Match: d.Match, AccountType: d.AccountType, Direction: d.Direction, Class: d.Class,
 		Category: d.Category, MoveType: d.MoveType, HasClass: d.ClassSet, HasCategory: d.CategorySet,
