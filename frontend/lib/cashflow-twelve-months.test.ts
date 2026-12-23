@@ -139,7 +139,7 @@ describe("detailRows", () => {
       "RSU",
       "Other Income",
       "Spending",
-      "Surplus",
+      "Net",
       "Invested",
       "Into Liquidity",
       "Left In Accounts",

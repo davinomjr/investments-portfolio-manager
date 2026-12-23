@@ -20,7 +20,7 @@ const NO_FULL_MONTHS_TEXT = "No full months yet.";
 const NO_DATA_TEXT = "No data for this month.";
 const MONTH_SELECT_ID = "cashflow-month-review-month";
 const INCOME_TITLE = "Income";
-const SPLIT_TITLE = "Where The Surplus Went";
+const SPLIT_TITLE = "Where The Money Went";
 const MONTH_LABEL = "Month";
 
 type CashflowMonthReviewProps = {
