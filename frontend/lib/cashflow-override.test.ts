@@ -5,9 +5,13 @@ import {
   NATURAL_KIND,
   REVIEW_ACTION,
   buildOverridePatch,
+  canSaveOverride,
+  categoryHint,
   categoryOptions,
+  categoryRequired,
   formFromRow,
   monthOffsetOptions,
+  preselectedCategory,
   reviewActionFor,
   type OverrideForm,
   type ReviewAction,
@@ -171,5 +175,38 @@ describe("buildOverridePatch", () => {
   it("Mark Unreviewed sends reviewed:false", () => {
     const r = row({ override: { category: "", month_offset: null, kind: OVERRIDE_KIND.SPENDING, reviewed: true } });
     expect(patch(r, formFor(r), REVIEW_ACTION.MARK_UNREVIEWED)).toEqual({ reviewed: false });
+  });
+});
+
+describe("save gate", () => {
+  it("requires a category only for spending and income", () => {
+    expect(categoryRequired(OVERRIDE_KIND.SPENDING, "")).toBe(true);
+    expect(categoryRequired(OVERRIDE_KIND.INCOME, "")).toBe(true);
+    expect(categoryRequired(OVERRIDE_KIND.MOVE, "")).toBe(false);
+    expect(categoryRequired(OVERRIDE_KIND.INVESTMENT_INCOME, "")).toBe(false);
+    expect(categoryRequired(NATURAL_KIND, OVERRIDE_KIND.INCOME)).toBe(true);
+    expect(categoryRequired(NATURAL_KIND, "")).toBe(false);
+  });
+
+  it("preselects the first valid category when the current one does not fit", () => {
+    const r = row();
+    expect(preselectedCategory(formFor(r, { kind: OVERRIDE_KIND.INCOME, category: "fake-spend-b" }), "", CATEGORIES)).toBe("fake-income-a");
+    expect(preselectedCategory(formFor(r, { kind: OVERRIDE_KIND.SPENDING, category: "fake-spend-b" }), "", CATEGORIES)).toBe("fake-spend-b");
+    expect(preselectedCategory(formFor(r, { kind: OVERRIDE_KIND.MOVE, category: "x" }), "", CATEGORIES)).toBe("");
+  });
+
+  it("blocks save and shows a hint when a required category is missing", () => {
+    const r = row();
+    const blocked = formFor(r, { kind: OVERRIDE_KIND.SPENDING, category: "" });
+    expect(canSaveOverride(r, blocked, CATEGORIES)).toBe(false);
+    expect(categoryHint(r, blocked, CATEGORIES)).not.toBeNull();
+    const valid = formFor(r, { kind: OVERRIDE_KIND.SPENDING, category: "fake-spend-a" });
+    expect(canSaveOverride(r, valid, CATEGORIES)).toBe(true);
+    expect(categoryHint(r, valid, CATEGORIES)).toBeNull();
+  });
+
+  it("allows save for kinds without categories", () => {
+    const r = row();
+    expect(canSaveOverride(r, formFor(r, { kind: OVERRIDE_KIND.MOVE, category: "" }), CATEGORIES)).toBe(true);
   });
 });

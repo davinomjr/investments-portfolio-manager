@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { CashflowSidePanel } from "@/components/cashflow-side-panel";
+import { CashflowOverridePanel } from "@/components/cashflow-override-panel";
+import { useCashflowOverrides } from "@/components/cashflow-override-context";
 import { Money } from "@/components/money";
 import { fetchCashflowTransactions } from "@/lib/cashflow-client";
 import {
@@ -35,18 +37,14 @@ function errorText(error: unknown): string {
 }
 
 // Mounted once per target, so a new target gets a fresh key and fresh state.
-export function CashflowDrilldown({
-  target,
-  onClose,
-  onSelect,
-}: {
-  target: DrilldownTarget;
-  onClose: () => void;
-  onSelect?: (item: CashflowTransaction) => void;
-}) {
+export function CashflowDrilldown({ target, onClose }: { target: DrilldownTarget; onClose: () => void }) {
   const [state, setState] = useState<LoadState>(INITIAL_STATE);
+  const [editing, setEditing] = useState<CashflowTransaction | null>(null);
+  const { refreshVersion } = useCashflowOverrides();
   const { category, month, throughDay } = target;
 
+  // The list state stays mounted while the form replaces the list, so Back returns to it as it was.
+  // A save bumps refreshVersion, which reloads the first page here.
   useEffect(() => {
     let cancelled = false;
     fetchCashflowTransactions({ month, category, bucket: DRILLDOWN_BUCKET, throughDay, page: 1, pageSize: DRILLDOWN_PAGE_SIZE })
@@ -59,7 +57,7 @@ export function CashflowDrilldown({
     return () => {
       cancelled = true;
     };
-  }, [month, category, throughDay]);
+  }, [month, category, throughDay, refreshVersion]);
 
   function loadMore() {
     if (state.loadingMore) return;
@@ -80,11 +78,15 @@ export function CashflowDrilldown({
       });
   }
 
+  if (editing !== null) {
+    return <CashflowOverridePanel row={editing} onClose={onClose} onBack={() => setEditing(null)} />;
+  }
+
   const header = drilldownHeader(target);
   const more = moreText(state.total, state.items.length);
   const rows: DrilldownRow[] = state.items.map((item) => ({
     ...drilldownRow(item),
-    onSelect: onSelect ? () => onSelect(item) : undefined,
+    onSelect: () => setEditing(item),
   }));
 
   return (

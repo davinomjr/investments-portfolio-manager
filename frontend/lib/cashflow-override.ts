@@ -77,6 +77,32 @@ export function reviewActionFor(row: CashflowTransaction): ReviewAction {
   return row.override?.reviewed === true ? REVIEW_ACTION.MARK_UNREVIEWED : REVIEW_ACTION.MARK_REVIEWED;
 }
 
+// Spending and income need a category from the list for that kind. Move and investment take none.
+export function categoryRequired(kind: KindChoice, naturalKind: NaturalKind): boolean {
+  const resolved = kind === NATURAL_KIND ? naturalKind : kind;
+  return resolved === OVERRIDE_KIND.SPENDING || resolved === OVERRIDE_KIND.INCOME;
+}
+
+// The category to show when the current one does not fit the kind: the first valid one, or "".
+export function preselectedCategory(form: OverrideForm, naturalKind: NaturalKind, categories: OverrideCategories): string {
+  const options = categoryOptions(form.kind, naturalKind, categories);
+  if (options.includes(form.category)) return form.category;
+  return options[0] ?? "";
+}
+
+// Save is enabled when nothing needs a category, or the chosen one is valid for the kind.
+// A form with no changes is always savable: Save then only closes.
+export function canSaveOverride(row: CashflowTransaction, form: OverrideForm, categories: OverrideCategories): boolean {
+  if (!categoryRequired(form.kind, row.natural_kind)) return true;
+  return categoryOptions(form.kind, row.natural_kind, categories).includes(form.category);
+}
+
+// Hint text under the form when Save is blocked, or null when it is not.
+export function categoryHint(row: CashflowTransaction, form: OverrideForm, categories: OverrideCategories): string | null {
+  if (canSaveOverride(row, form, categories)) return null;
+  return "Choose a category for this kind to save.";
+}
+
 // Only changed fields are sent. Writing a field marks the row reviewed on the server, so Save
 // sends no reviewed key; the review actions send it explicitly.
 //

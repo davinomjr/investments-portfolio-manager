@@ -17,6 +17,7 @@ import { CashflowCommitted } from "@/components/cashflow-committed";
 import { CashflowBills } from "@/components/cashflow-bills";
 import { CashflowMoves } from "@/components/cashflow-moves";
 import { CashflowReview } from "@/components/cashflow-review";
+import { CashflowOverrideProvider } from "@/components/cashflow-override-context";
 import { REVIEW_SECTION_NUMBER, REVIEW_SECTION_TITLE } from "@/lib/cashflow-review";
 
 const STATUS_UNAUTHORIZED = 401;
@@ -45,6 +46,7 @@ export default async function CashflowPage() {
   }
 
   return (
+    <CashflowOverrideProvider categories={summary.override_categories}>
     <main className="mx-auto flex min-h-screen max-w-7xl flex-col gap-6 px-4 py-8 md:gap-8 md:px-10 md:py-10">
       <CashflowHeader status={summary.status} now={new Date()} review={summary.review} />
       <CashflowBanner status={summary.status} />
@@ -80,5 +82,6 @@ export default async function CashflowPage() {
         <CashflowMoves moves={summary.moves} />
       </CashflowSection>
     </main>
+    </CashflowOverrideProvider>
   );
 }

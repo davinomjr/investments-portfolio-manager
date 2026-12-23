@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { sectionTitleId } from "@/components/cashflow-section";
+import { CashflowOverridePanel } from "@/components/cashflow-override-panel";
+import { useCashflowOverrides } from "@/components/cashflow-override-context";
 import { Money } from "@/components/money";
 import { moreText } from "@/lib/cashflow-drilldown";
 import { fetchCashflowReview } from "@/lib/cashflow-client";
@@ -58,17 +60,11 @@ function errorText(error: unknown): string {
 // Tabs and the queue for one tab. A new refreshVersion, or any change in the counts,
 // reloads the pages already loaded in place, so the rows stay on screen meanwhile.
 // The queue is keyed by tab only, so a tab change starts from a fresh first load.
-export function CashflowReview({
-  review,
-  refreshVersion = 0,
-  onSelect,
-}: {
-  review: Review;
-  refreshVersion?: number;
-  onSelect?: (item: CashflowReviewItem) => void;
-}) {
+export function CashflowReview({ review }: { review: Review }) {
   const [tab, setTab] = useState<ReviewTab>(REVIEW_TAB_ALL);
+  const [selected, setSelected] = useState<CashflowReviewItem | null>(null);
   const groupRef = useRef<HTMLDivElement>(null);
+  const { refreshVersion } = useCashflowOverrides();
   const tabs = reviewTabs(review);
   const refreshKey = `${refreshVersion}|${JSON.stringify(review)}`;
 
@@ -93,7 +89,8 @@ export function CashflowReview({
           </button>
         ))}
       </div>
-      <ReviewQueue key={tab} tab={tab} refreshKey={refreshKey} onSelect={onSelect} onFocusLost={focusActiveTab} />
+      <ReviewQueue key={tab} tab={tab} refreshKey={refreshKey} onSelect={setSelected} onFocusLost={focusActiveTab} />
+      {selected !== null ? <CashflowOverridePanel row={selected} onClose={() => setSelected(null)} /> : null}
     </>
   );
 }

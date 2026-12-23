@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { CashflowSidePanel } from "@/components/cashflow-side-panel";
+import { CashflowOverridePanel } from "@/components/cashflow-override-panel";
+import { useCashflowOverrides } from "@/components/cashflow-override-context";
 import { Money } from "@/components/money";
 import { moreText } from "@/lib/cashflow-drilldown";
 import { fetchCashflowSearch } from "@/lib/cashflow-client";
@@ -30,18 +32,13 @@ function errorText(error: unknown): string {
 
 // Mounted once per submitted query (the parent keys it by query), so a new search
 // starts from a fresh state and responses for the old query are dropped.
-export function CashflowSearchResults({
-  query,
-  onClose,
-  onSelect,
-}: {
-  query: string;
-  onClose: () => void;
-  onSelect?: (item: CashflowTransaction) => void;
-}) {
+export function CashflowSearchResults({ query, onClose }: { query: string; onClose: () => void }) {
   const [state, setState] = useState<LoadState>(INITIAL_STATE);
+  const [editing, setEditing] = useState<CashflowTransaction | null>(null);
   const mounted = useRef(true);
+  const { refreshVersion } = useCashflowOverrides();
 
+  // A save bumps refreshVersion, which reloads the first page; the list stays on screen meanwhile.
   useEffect(() => {
     mounted.current = true;
     let cancelled = false;
@@ -56,7 +53,7 @@ export function CashflowSearchResults({
       cancelled = true;
       mounted.current = false;
     };
-  }, [query]);
+  }, [query, refreshVersion]);
 
   function loadMore() {
     if (state.loadingMore) return;
@@ -80,9 +77,13 @@ export function CashflowSearchResults({
   }
 
   const more = moreText(state.total, state.items.length);
-  const rows: { view: SearchRowView; onSelect?: () => void }[] = state.items.map((item) => ({
+  if (editing !== null) {
+    return <CashflowOverridePanel row={editing} onClose={onClose} onBack={() => setEditing(null)} />;
+  }
+
+  const rows: { view: SearchRowView; onSelect: () => void }[] = state.items.map((item) => ({
     view: searchRowView(item),
-    onSelect: onSelect ? () => onSelect(item) : undefined,
+    onSelect: () => setEditing(item),
   }));
 
   return (
@@ -124,13 +125,9 @@ export function CashflowSearchResults({
                     <td className={`whitespace-nowrap tabular-nums ${CELL_CLASS}`}>{view.date}</td>
                     <td className={`break-words ${CELL_CLASS}`}>{view.account}</td>
                     <td className={`break-words ${CELL_CLASS}`}>
-                      {select ? (
-                        <button type="button" onClick={select} className={TEXT_BUTTON_CLASS}>
-                          {view.description}
-                        </button>
-                      ) : (
-                        view.description
-                      )}
+                      <button type="button" onClick={select} className={TEXT_BUTTON_CLASS}>
+                        {view.description}
+                      </button>
                       {view.tags.map((tag) => (
                         <span key={tag} className={`ml-2 inline-block ${TAG_CLASS}`}>
                           {tag}
