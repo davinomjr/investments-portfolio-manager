@@ -2,13 +2,21 @@ package httpapi
 
 import (
 	"bytes"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
+	"unicode"
+
+	"golang.org/x/text/runes"
+	"golang.org/x/text/transform"
+	"golang.org/x/text/unicode/norm"
 
 	"investments-portfolio-manager/backend/internal/config"
 	"investments-portfolio-manager/backend/internal/models"
@@ -179,18 +187,104 @@ func (f *rulesFlow) syncNewRow(r e2eTx) {
 	f.e.sync()
 }
 
+// rulesFlowPercentRun matches a run of percent-encoded bytes, so a multi-byte character decodes whole.
+var (
+	rulesFlowPercentRun = regexp.MustCompile(`(?:%[0-9A-Fa-f]{2})+`)
+	rulesFlowJSONEscape = regexp.MustCompile(`\\(u[0-9A-Fa-f]{4}|.)`)
+)
+
+// rulesFlowPercentDecode undoes percent-encoding and form '+' spacing; a bad run is left as it is.
+func rulesFlowPercentDecode(s string) string {
+	s = strings.ReplaceAll(s, "+", " ")
+	return rulesFlowPercentRun.ReplaceAllStringFunc(s, func(run string) string {
+		b, err := hex.DecodeString(strings.ReplaceAll(run, "%", ""))
+		if err != nil {
+			return run
+		}
+		return string(b)
+	})
+}
+
+// rulesFlowJSONDecode undoes JSON string escapes, \uXXXX included.
+func rulesFlowJSONDecode(s string) string {
+	return rulesFlowJSONEscape.ReplaceAllStringFunc(s, func(m string) string {
+		if len(m) == 6 && m[1] == 'u' {
+			r, err := strconv.ParseUint(m[2:], 16, 32)
+			if err != nil {
+				return m
+			}
+			return string(rune(r))
+		}
+		switch m[1] {
+		case 'n':
+			return "\n"
+		case 't':
+			return "\t"
+		case 'r':
+			return "\r"
+		}
+		return m[1:]
+	})
+}
+
+// rulesFlowFold lower-cases text and removes accents, so a re-cased or accented copy matches the needle.
+func rulesFlowFold(s string) string {
+	out, _, err := transform.String(transform.Chain(norm.NFD, runes.Remove(runes.In(unicode.Mn)), norm.NFC), strings.ToLower(s))
+	if err != nil {
+		return strings.ToLower(s)
+	}
+	return out
+}
+
+// rulesFlowForms is every form a text can take on the way out: itself, then its percent- and JSON-decoded
+// forms, three levels deep, each folded. Duplicates are dropped.
+func rulesFlowForms(text string) []string {
+	seen := map[string]bool{}
+	var out []string
+	frontier := []string{text}
+	for depth := 0; depth <= 3 && len(frontier) > 0; depth++ {
+		var next []string
+		for _, s := range frontier {
+			f := rulesFlowFold(s)
+			if seen[f] {
+				continue
+			}
+			seen[f] = true
+			out = append(out, f)
+			next = append(next, rulesFlowPercentDecode(s), rulesFlowJSONDecode(s))
+		}
+		frontier = next
+	}
+	return out
+}
+
+// rulesFlowHit reports whether any needle is in any form of text. It never returns the text itself.
+func rulesFlowHit(text string, needles []string) bool {
+	forms := rulesFlowForms(text)
+	for _, n := range needles {
+		fn := rulesFlowFold(n)
+		for _, f := range forms {
+			if strings.Contains(f, fn) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // scanNeedles fails when a needle is in a request URL, a log line, an error body, a job detail, or an
-// unauthenticated or non-rule response. It also checks the scan sees match text in an authenticated rule response.
+// unauthenticated or non-rule response, in any form rulesFlowHit reads. It also checks the scan sees match
+// text in an authenticated rule response.
 func (f *rulesFlow) scanNeedles(t *testing.T) {
 	t.Helper()
 	needles := []string{rulesFlowMatch, rulesFlowCategory}
 	sawMatch := false
 	for _, c := range f.calls {
 		for _, n := range needles {
-			if strings.Contains(c.url, n) {
+			if rulesFlowHit(c.url, []string{n}) {
 				t.Fatalf("%s %s: request URL carries a needle", c.method, c.url)
 			}
-			if !strings.Contains(c.respBody, n) {
+			if !rulesFlowHit(c.respBody, []string{n}) {
 				continue
 			}
 			switch {
@@ -211,8 +305,8 @@ func (f *rulesFlow) scanNeedles(t *testing.T) {
 	}
 	logText := f.logs.String()
 	for _, n := range needles {
-		if strings.Contains(logText, n) {
-			t.Fatalf("a log line carries a needle: %s", logText)
+		if rulesFlowHit(logText, []string{n}) {
+			t.Fatalf("a log line carries a needle")
 		}
 	}
 	rows, err := f.e.db.Query(rulesFlowJobDetailSQL)
@@ -225,10 +319,8 @@ func (f *rulesFlow) scanNeedles(t *testing.T) {
 		if err := rows.Scan(&detail); err != nil {
 			t.Fatalf("scan job detail: %v", err)
 		}
-		for _, n := range needles {
-			if strings.Contains(detail, n) {
-				t.Fatalf("a job detail carries a needle")
-			}
+		if rulesFlowHit(detail, needles) {
+			t.Fatalf("a job detail carries a needle")
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -254,6 +346,16 @@ func TestCashflowRulesFlowSyncCategorizeEditDelete(t *testing.T) {
 	}
 	if beforeRows[rulesFlowStartID].Override == nil || beforeRows[rulesFlowStartID].Category != rulesFlowUncategorized {
 		t.Fatalf("start row = %+v, want an Uncategorized row with a manual edit", beforeRows[rulesFlowStartID])
+	}
+	// Before any rule exists, the similar and unrelated rows are in To Review; the reviewed start row is not.
+	reviewBefore := f.reviewIDs()
+	for _, id := range []string{rulesFlowSimilarA, rulesFlowSimilarB, rulesFlowUnrelatedID} {
+		if !reviewBefore[id] {
+			t.Fatalf("row %s is not in To Review before the rule exists", id)
+		}
+	}
+	if reviewBefore[rulesFlowStartID] {
+		t.Fatalf("reviewed start row is in To Review before the rule exists")
 	}
 
 	// Categorize one Uncategorized row with a new category; the rule covers the similar rows too.
@@ -396,4 +498,145 @@ func TestCashflowRulesFlowRefusalsCarryNoNeedles(t *testing.T) {
 	if n := f.count(rulesFlowRuleCountSQL); n != 1 {
 		t.Fatalf("refused requests changed the rule count to %d, want 1", n)
 	}
+}
+
+// rulesFlowPlantForms is one needle written the ways a leak could take: re-cased, accented, percent-encoded
+// (once and twice, with UTF-8 bytes too), form-spaced, and JSON-escaped.
+func rulesFlowPlantForms(n string) map[string]string {
+	return map[string]string{
+		"raw":            n,
+		"lower":          strings.ToLower(n),
+		"accent":         strings.Replace(n, "E", "É", 1),
+		"percent":        strings.ReplaceAll(n, " ", "%20"),
+		"double percent": strings.ReplaceAll(n, " ", "%2520"),
+		"percent utf8":   strings.ReplaceAll(strings.Replace(n, "E", "%C3%89", 1), " ", "%20"),
+		"plus":           strings.ReplaceAll(n, " ", "+"),
+		"json unicode":   fmt.Sprintf(`\u%04x`, n[0]) + n[1:],
+	}
+}
+
+// TestCashflowRulesFlowMatcherFindsEveryForm plants each needle form bare, in a URL and in a JSON body, and
+// checks the matcher finds it; clean text is not flagged.
+func TestCashflowRulesFlowMatcherFindsEveryForm(t *testing.T) {
+	for _, needle := range []string{rulesFlowMatch, rulesFlowCategory} {
+		for name, form := range rulesFlowPlantForms(needle) {
+			for where, text := range map[string]string{
+				"bare":      form,
+				"url":       "/cashflow/rules?q=" + form,
+				"json body": `{"memo":"` + form + `"}`,
+			} {
+				if !rulesFlowHit(text, []string{needle}) {
+					t.Errorf("%s form %q in %s was not found", needle, name, where)
+				}
+			}
+		}
+	}
+	for _, clean := range []string{"unrelated bakery", "FAKE NEEDLE", "/cashflow/rules/r-0a0aff"} {
+		if rulesFlowHit(clean, []string{rulesFlowMatch}) {
+			t.Errorf("clean text %q was flagged", clean)
+		}
+	}
+}
+
+// rulesFlowRefuse makes the database refuse every insert into table until the returned func runs.
+func rulesFlowRefuse(t *testing.T, f *rulesFlow, table string) func() {
+	t.Helper()
+	name := "rules_flow_refuse_" + table
+	if _, err := f.e.db.Exec(fmt.Sprintf(`CREATE TRIGGER %s BEFORE INSERT ON %s BEGIN SELECT RAISE(ABORT, 'refused'); END`, name, table)); err != nil {
+		t.Fatalf("refuse %s: %v", table, err)
+	}
+	return func() {
+		if _, err := f.e.db.Exec(`DROP TRIGGER ` + name); err != nil {
+			t.Fatalf("drop refusal on %s: %v", table, err)
+		}
+	}
+}
+
+// rulesFlowHide renames a table away until the returned func renames it back.
+func rulesFlowHide(t *testing.T, f *rulesFlow, table string) func() {
+	t.Helper()
+	if _, err := f.e.db.Exec(fmt.Sprintf(`ALTER TABLE %s RENAME TO %s_off`, table, table)); err != nil {
+		t.Fatalf("hide %s: %v", table, err)
+	}
+	return func() {
+		if _, err := f.e.db.Exec(fmt.Sprintf(`ALTER TABLE %s_off RENAME TO %s`, table, table)); err != nil {
+			t.Fatalf("restore %s: %v", table, err)
+		}
+	}
+}
+
+// rulesFlowSyncFails runs a sync that the database refuses to write, and fails when the job does not fail.
+func (f *rulesFlow) rulesFlowSyncFails(r e2eTx) {
+	f.t.Helper()
+	undo := rulesFlowRefuse(f.t, f, "transactions")
+	defer undo()
+	f.e.rows = append(f.e.rows, r)
+	f.e.fake.SetTransactions(rulesFlowBankID, f.e.pluggyBodies()...)
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, e2ePathSync, nil)
+	addAuthCookie(f.t, req)
+	f.e.h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusAccepted {
+		f.t.Fatalf("trigger status = %d, want 202: %s", rec.Code, rec.Body.String())
+	}
+	job := mustDecodeJSON[models.ImportJobResponse](f.t, rec.Body)
+	deadline := time.Now().Add(e2ePollTimeout)
+	for {
+		var status, detail string
+		if err := f.e.db.QueryRow(e2eJobSQL, job.ID).Scan(&status, &detail); err != nil {
+			f.t.Fatalf("load job %d: %v", job.ID, err)
+		}
+		if status == "failed" {
+			return
+		}
+		if status != e2eJobRunning {
+			f.t.Fatalf("job %d status = %q, want failed", job.ID, status)
+		}
+		if time.Now().After(deadline) {
+			f.t.Fatalf("job %d still running after %s", job.ID, e2ePollTimeout)
+		}
+		time.Sleep(e2ePollEvery)
+	}
+}
+
+// TestCashflowRulesFlowFailuresCarryNoNeedles forces a 500 on rule save, preview, category delete and a failed
+// sync with a rule stored. Each must log its line, and the scan then covers the failure bodies, logs and job details.
+func TestCashflowRulesFlowFailuresCarryNoNeedles(t *testing.T) {
+	f := newRulesFlow(t)
+	seed := f.seedCategory()
+	created := mustDecodeJSON[models.CashflowRuleCreated](t, f.want(http.MethodPost, rulesFlowRulesPath, cashflowRuleCreateJSON(t, map[string]any{
+		"match": rulesFlowMatch, "account_type": "BANK", "result": map[string]any{}, "new_category": rulesFlowCategory,
+	}), http.StatusCreated).Body)
+	if created.Rule.ID == "" {
+		t.Fatalf("rule was not stored")
+	}
+	saveBody := cashflowRuleCreateJSON(t, map[string]any{"match": rulesFlowMatch, "account_type": "BANK", "result": map[string]any{"category": seed}})
+	previewBody := cashflowRuleCreateJSON(t, map[string]any{"match": rulesFlowMatch, "account_type": "BANK", "result": map[string]any{"category": seed}})
+
+	undo := rulesFlowRefuse(t, f, "cashflow_rules")
+	f.want(http.MethodPost, rulesFlowRulesPath, saveBody, http.StatusInternalServerError)
+	undo()
+	if !strings.Contains(f.logs.String(), "cashflow: rule save failed") {
+		t.Fatalf("rule save 500 logged no line")
+	}
+
+	undo = rulesFlowHide(t, f, "cashflow_rules")
+	f.want(http.MethodPost, rulesFlowPreviewPath, previewBody, http.StatusInternalServerError)
+	undo()
+	if !strings.Contains(f.logs.String(), "cashflow: rule preview failed") {
+		t.Fatalf("preview 500 logged no line")
+	}
+
+	undo = rulesFlowHide(t, f, "cashflow_owner_categories")
+	f.want(http.MethodDelete, rulesFlowCategoryPath, cashflowRuleCreateJSON(t, map[string]any{"name": rulesFlowCategory}), http.StatusInternalServerError)
+	undo()
+	if !strings.Contains(f.logs.String(), "cashflow: category delete failed") {
+		t.Fatalf("category delete 500 logged no line")
+	}
+
+	f.rulesFlowSyncFails(e2eTx{id: rulesFlowLaterID, desc: testfixture.Description(rulesFlowMatch + " later"), typ: e2eTxDebit, cents: -1500, date: f.e.m1.AddDate(0, 0, 5)})
+	if n := f.count(rulesFlowRuleCountSQL); n != 1 {
+		t.Fatalf("rules = %d after the failures, want the one stored rule", n)
+	}
+	f.scanNeedles(t)
 }
