@@ -27,9 +27,10 @@ export function hasManualEdit(row: CashflowTransaction): boolean {
   return override !== null && (override.kind !== null || override.category !== "");
 }
 
-// True when a rule decided what the row shows and the owner has not edited its kind or category.
+// True when a rule decided what the row shows. The server sends rule_id only for a rule-decided row,
+// so a stored category that no longer exists does not hide the notice.
 export function decidedByRule(row: CashflowTransaction): boolean {
-  return row.rule_id !== null && row.rule_id !== "" && !hasManualEdit(row);
+  return row.rule_id !== null && row.rule_id !== "";
 }
 
 // The words for what the rule set: a category, or the move, investment income or exchange it chose.

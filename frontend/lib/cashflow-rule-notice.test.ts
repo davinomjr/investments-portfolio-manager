@@ -49,8 +49,9 @@ describe("decidedByRule", () => {
   it.each([
     { name: "rule with no edit", patch: {}, decided: true },
     { name: "rule with a month offset", patch: { override: override({ month_offset: -1 }) }, decided: true },
-    { name: "rule with a manual kind", patch: { override: override({ kind: OVERRIDE_KIND.SPENDING }) }, decided: false },
-    { name: "rule with a manual category", patch: { override: override({ category: "fake-spend-b" }) }, decided: false },
+    { name: "rule with a manual kind", patch: { override: override({ kind: OVERRIDE_KIND.SPENDING }), rule_id: null }, decided: false },
+    { name: "rule with a manual category", patch: { override: override({ category: "fake-spend-b" }), rule_id: null }, decided: false },
+    { name: "stored category that no longer exists", patch: { override: override({ category: "fake-vanished" }) }, decided: true },
     { name: "no rule", patch: { rule_id: null, rule_match: null }, decided: false },
     { name: "empty rule id", patch: { rule_id: "" }, decided: false },
   ])("$name", ({ patch, decided }) => {
@@ -99,12 +100,17 @@ describe("ruleNoticeText", () => {
     },
     {
       name: "manual kind never shows the notice",
-      changes: { override: override({ kind: OVERRIDE_KIND.SPENDING, category: "fake-spend-b" }) },
+      changes: { override: override({ kind: OVERRIDE_KIND.SPENDING, category: "fake-spend-b" }), rule_id: null },
       text: null,
     },
     {
+      name: "stored category that no longer exists still shows the rule",
+      changes: { override: override({ category: "fake-vanished" }) },
+      text: "Set by rule: FAKE SUBSCRIPTION → fake-subscriptions",
+    },
+    {
       name: "manual category never shows the notice",
-      changes: { override: override({ category: "fake-spend-b" }) },
+      changes: { override: override({ category: "fake-spend-b" }), rule_id: null },
       text: null,
     },
     {
