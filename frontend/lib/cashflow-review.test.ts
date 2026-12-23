@@ -6,6 +6,8 @@ import {
   reviewPillText,
   reviewReasonFor,
   reviewRowView,
+  mergeReviewItems,
+  reloadPages,
   reviewTabs,
 } from "./cashflow-review";
 import { moreText } from "./cashflow-drilldown";
@@ -95,6 +97,43 @@ describe("reviewRowView", () => {
     const view = reviewRowView(item({ effective_date: "", date: "2026-02-28", reason: REVIEW_REASON.EXCHANGE }));
     expect(view.date).toBe("2026-02-28");
     expect(view.reasonLabel).toBe(REVIEW_REASON_LABEL.exchange);
+  });
+});
+
+describe("reviewRowView with differing dates", () => {
+  it("shows the effective date, not the posted date, when they differ", () => {
+    const view = reviewRowView(item({ date: "2026-03-02", effective_date: "2026-03-05" }));
+    expect(view.date).toBe("2026-03-05");
+  });
+});
+
+describe("mergeReviewItems", () => {
+  it("appends new ids and keeps the first copy of a repeated id", () => {
+    const existing = [{ id: "a", text: "first" }, { id: "b", text: "first" }];
+    const incoming = [{ id: "b", text: "second" }, { id: "c", text: "second" }];
+    expect(mergeReviewItems(existing, incoming)).toEqual([
+      { id: "a", text: "first" },
+      { id: "b", text: "first" },
+      { id: "c", text: "second" },
+    ]);
+  });
+
+  it("does not change the existing list", () => {
+    const existing = [{ id: "a" }];
+    mergeReviewItems(existing, [{ id: "a" }, { id: "b" }]);
+    expect(existing).toEqual([{ id: "a" }]);
+  });
+
+  it("returns the incoming items when nothing is loaded yet", () => {
+    expect(mergeReviewItems([], [{ id: "x" }])).toEqual([{ id: "x" }]);
+  });
+});
+
+describe("reloadPages", () => {
+  it("reloads page 1 before anything is loaded, and every loaded page after", () => {
+    expect(reloadPages(0)).toEqual([1]);
+    expect(reloadPages(1)).toEqual([1]);
+    expect(reloadPages(3)).toEqual([1, 2, 3]);
   });
 });
 

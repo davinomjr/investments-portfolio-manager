@@ -15,6 +15,8 @@ export const REVIEW_LABEL = {
   EMPTY: "Nothing to review",
   LOADING: "Loading items…",
   LOAD_FAILED: "Could not load items to review.",
+  RETRY: "Retry",
+  MORE_LOADING: "Loading more…",
   AMOUNT_HEADER: "Amount (Cash Effect)",
   DATE_HEADER: "Date",
   ACCOUNT_HEADER: "Account",
@@ -62,6 +64,26 @@ export function reviewReasonFor(tab: ReviewTab): ReviewReason | undefined {
 // The header pill text, or null when nothing is waiting so the pill is not drawn.
 export function reviewPillText(total: number): string | null {
   return total > 0 ? `${total}${REVIEW_LABEL.PILL_SUFFIX}` : null;
+}
+
+// Appends the incoming items whose ids are not listed yet. The first copy of an id wins, so
+// a row that shifted between two page loads is shown once.
+export function mergeReviewItems<T extends { id: string }>(existing: T[], incoming: T[]): T[] {
+  const seen = new Set(existing.map((item) => item.id));
+  const merged = [...existing];
+  for (const item of incoming) {
+    if (seen.has(item.id)) continue;
+    seen.add(item.id);
+    merged.push(item);
+  }
+  return merged;
+}
+
+// The pages to fetch to rebuild what is on screen: page 1 through the last loaded page,
+// and page 1 alone before anything is loaded.
+export function reloadPages(loadedPages: number): number[] {
+  const count = Math.max(1, loadedPages);
+  return Array.from({ length: count }, (_, index) => index + 1);
 }
 
 export type ReviewRowView = {

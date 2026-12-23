@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { sectionTitleId } from "@/components/cashflow-section";
 import { Money } from "@/components/money";
 import { moreText } from "@/lib/cashflow-drilldown";
@@ -10,6 +10,8 @@ import {
   REVIEW_PAGE_SIZE,
   REVIEW_SECTION_NUMBER,
   REVIEW_TAB_ALL,
+  mergeReviewItems,
+  reloadPages,
   reviewReasonFor,
   reviewRowView,
   reviewTabs,
@@ -29,10 +31,14 @@ const LEFT_CELL_CLASS = `whitespace-nowrap ${CELL_BORDER_CLASS} px-3 py-2 text-l
 const STICKY_CELL_CLASS = `${STICKY_EDGE_CLASS} ${CARD_SOLID_BG_CLASS} ${CELL_BORDER_CLASS} px-3 py-2 text-left whitespace-nowrap`;
 const STATE_TEXT_CLASS = `break-words text-sm ${MUTED_TEXT_CLASS}`;
 const ERROR_TEXT_CLASS = "break-words text-sm text-rose-300";
+const RETRY_BUTTON_CLASS =
+  "rounded-full border border-white/25 px-3 py-1 text-sm text-white/85 hover:border-white/45 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white";
+const MORE_BUTTON_CLASS = `${TEXT_BUTTON_CLASS} self-start text-sm ${MUTED_TEXT_CLASS} aria-disabled:cursor-wait aria-disabled:opacity-60`;
 
 type QueueState = {
   items: CashflowReviewItem[];
   total: number;
+  // Pages loaded so far; 0 until the first load succeeds.
   page: number;
   status: "loading" | "ready" | "error";
   loadingMore: boolean;
@@ -45,22 +51,30 @@ function errorText(error: unknown): string {
   return error instanceof Error && error.message !== "" ? error.message : REVIEW_LABEL.LOAD_FAILED;
 }
 
-// The section's tabs and queue. The queue is keyed by the tab and the summary, so a new
-// override save (which changes the summary) remounts it and fetches the queue again.
+// Tabs and the queue for one tab. A new refreshVersion, or any change in the counts,
+// reloads the pages already loaded in place, so the rows stay on screen meanwhile.
+// The queue is keyed by tab only, so a tab change starts from a fresh first load.
 export function CashflowReview({
   review,
+  refreshVersion = 0,
   onSelect,
 }: {
   review: Review;
+  refreshVersion?: number;
   onSelect?: (item: CashflowReviewItem) => void;
 }) {
   const [tab, setTab] = useState<ReviewTab>(REVIEW_TAB_ALL);
+  const groupRef = useRef<HTMLDivElement>(null);
   const tabs = reviewTabs(review);
-  const queueKey = `${tab}|${JSON.stringify(review)}`;
+  const refreshKey = `${refreshVersion}|${JSON.stringify(review)}`;
+
+  function focusActiveTab() {
+    groupRef.current?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus();
+  }
 
   return (
     <>
-      <div role="group" aria-label={REVIEW_LABEL.TAB_GROUP} className="flex min-w-0 flex-wrap gap-2">
+      <div ref={groupRef} role="group" aria-label={REVIEW_LABEL.TAB_GROUP} className="flex min-w-0 flex-wrap gap-2">
         {tabs.map((item) => (
           <button
             key={item.tab}
@@ -74,40 +88,83 @@ export function CashflowReview({
           </button>
         ))}
       </div>
-      <ReviewQueue key={queueKey} tab={tab} onSelect={onSelect} />
+      <ReviewQueue key={tab} tab={tab} refreshKey={refreshKey} onSelect={onSelect} onFocusLost={focusActiveTab} />
     </>
   );
 }
 
-function ReviewQueue({ tab, onSelect }: { tab: ReviewTab; onSelect?: (item: CashflowReviewItem) => void }) {
+function ReviewQueue({
+  tab,
+  refreshKey,
+  onSelect,
+  onFocusLost,
+}: {
+  tab: ReviewTab;
+  refreshKey: string;
+  onSelect?: (item: CashflowReviewItem) => void;
+  onFocusLost: () => void;
+}) {
   const [state, setState] = useState<QueueState>(INITIAL_QUEUE);
+  const [attempt, setAttempt] = useState(0);
+  const containerRef = useRef<HTMLDivElement>(null);
+  // Mirrors state.page for the fetch effect, which must not re-run when it changes.
+  const loadedPages = useRef(0);
+  // Set when a reload starts with focus inside the queue, so a focused row that the
+  // reload removed hands focus back to the active tab.
+  const focusInQueue = useRef(false);
   const reason = reviewReasonFor(tab);
 
   useEffect(() => {
     let cancelled = false;
-    fetchCashflowReview(reason, 1, REVIEW_PAGE_SIZE)
-      .then((page) => {
-        if (!cancelled) setState({ items: page.items, total: page.total, page: page.page, status: "ready", loadingMore: false, error: null });
+    const pages = reloadPages(loadedPages.current);
+    focusInQueue.current = containerRef.current?.contains(document.activeElement) ?? false;
+    Promise.all(pages.map((page) => fetchCashflowReview(reason, page, REVIEW_PAGE_SIZE)))
+      .then((results) => {
+        if (cancelled) return;
+        let items: CashflowReviewItem[] = [];
+        for (const result of results) items = mergeReviewItems(items, result.items);
+        const last = results[results.length - 1];
+        loadedPages.current = pages.length;
+        setState({ items, total: last.total, page: pages.length, status: "ready", loadingMore: false, error: null });
       })
       .catch((error: unknown) => {
-        if (!cancelled) setState({ ...INITIAL_QUEUE, status: "error", error: errorText(error) });
+        if (cancelled) return;
+        setState((previous) =>
+          previous.page === 0
+            ? { ...INITIAL_QUEUE, status: "error", error: errorText(error) }
+            : { ...previous, loadingMore: false, error: errorText(error) },
+        );
       });
     return () => {
       cancelled = true;
     };
-  }, [reason]);
+  }, [reason, refreshKey, attempt]);
+
+  useEffect(() => {
+    if (!focusInQueue.current) return;
+    focusInQueue.current = false;
+    const active = document.activeElement;
+    if (active === null || active === document.body) onFocusLost();
+  }, [state, onFocusLost]);
+
+  function retry() {
+    focusInQueue.current = true;
+    setState((previous) => (previous.page === 0 ? INITIAL_QUEUE : { ...previous, error: null }));
+    setAttempt((value) => value + 1);
+  }
 
   function loadMore() {
-    if (state.loadingMore) return;
-    const nextPage = state.page + 1;
+    if (state.loadingMore || state.status !== "ready") return;
+    const nextPage = loadedPages.current + 1;
     setState((previous) => ({ ...previous, loadingMore: true, error: null }));
     fetchCashflowReview(reason, nextPage, REVIEW_PAGE_SIZE)
       .then((page) => {
+        loadedPages.current = nextPage;
         setState((previous) => ({
           ...previous,
-          items: [...previous.items, ...page.items],
+          items: mergeReviewItems(previous.items, page.items),
           total: page.total,
-          page: page.page,
+          page: nextPage,
           loadingMore: false,
         }));
       })
@@ -118,22 +175,22 @@ function ReviewQueue({ tab, onSelect }: { tab: ReviewTab; onSelect?: (item: Cash
 
   const more = moreText(state.total, state.items.length);
   const rows = state.items.map((item) => ({ view: reviewRowView(item), item }));
+  const statusText = state.status === "loading" ? REVIEW_LABEL.LOADING : state.status === "ready" && rows.length === 0 ? REVIEW_LABEL.EMPTY : "";
 
   return (
-    <div className="flex min-w-0 flex-col gap-3">
-      {state.status === "loading" ? (
-        <p role="status" className={STATE_TEXT_CLASS}>
-          {REVIEW_LABEL.LOADING}
-        </p>
-      ) : null}
+    <div ref={containerRef} className="flex min-w-0 flex-col gap-3">
+      <p role="status" className={STATE_TEXT_CLASS}>
+        {statusText}
+      </p>
 
-      {state.status === "error" ? (
-        <p role="alert" className={ERROR_TEXT_CLASS}>
-          {state.error}
-        </p>
+      {state.error !== null ? (
+        <div role="alert" className="flex min-w-0 flex-wrap items-center gap-3">
+          <p className={ERROR_TEXT_CLASS}>{state.error}</p>
+          <button type="button" onClick={retry} className={RETRY_BUTTON_CLASS}>
+            {REVIEW_LABEL.RETRY}
+          </button>
+        </div>
       ) : null}
-
-      {state.status === "ready" && rows.length === 0 ? <p className={STATE_TEXT_CLASS}>{REVIEW_LABEL.EMPTY}</p> : null}
 
       {rows.length > 0 ? (
         <>
@@ -166,14 +223,9 @@ function ReviewQueue({ tab, onSelect }: { tab: ReviewTab; onSelect?: (item: Cash
             </table>
           </div>
           {more !== null ? (
-            <button type="button" onClick={loadMore} disabled={state.loadingMore} className={`${TEXT_BUTTON_CLASS} self-start text-sm ${MUTED_TEXT_CLASS}`}>
-              {state.loadingMore ? REVIEW_LABEL.LOADING : more}
+            <button type="button" aria-disabled={state.loadingMore} onClick={loadMore} className={MORE_BUTTON_CLASS}>
+              {state.loadingMore ? REVIEW_LABEL.MORE_LOADING : more}
             </button>
-          ) : null}
-          {state.error !== null && state.status === "ready" ? (
-            <p role="alert" className={ERROR_TEXT_CLASS}>
-              {state.error}
-            </p>
           ) : null}
         </>
       ) : null}
