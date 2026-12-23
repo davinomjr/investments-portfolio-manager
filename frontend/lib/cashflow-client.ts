@@ -1,0 +1,135 @@
+import {
+  CASHFLOW_LOAD_FAILED_MESSAGE,
+  CASHFLOW_SAVE_FAILED_MESSAGE,
+  CashflowFetchError,
+  STATUS_UNAUTHORIZED,
+} from "./cashflow-messages";
+import type {
+  CashflowReviewPage,
+  CashflowSummary,
+  CashflowTransaction,
+  CashflowTransactionsPage,
+  OverrideKind,
+  ReviewReason,
+} from "./cashflow-types";
+
+export const API_BASE = (process.env.NEXT_PUBLIC_BASE_PATH ?? "") + (process.env.NEXT_PUBLIC_API_BASE_URL ?? "/api");
+
+// Status of a request that never got a response, such as a dropped connection.
+const STATUS_NO_RESPONSE = 0;
+
+// The override PATCH body. An absent key is unchanged, null clears the field.
+export type OverridePatch = {
+  category?: string | null;
+  kind?: OverrideKind | null;
+  month_offset?: number | null;
+  reviewed?: boolean;
+};
+
+export type TransactionFilter = {
+  month?: string;
+  category?: string;
+  bucket?: string;
+  // Keeps rows effective on or before this day of the month (1-31).
+  throughDay?: number;
+  page?: number;
+  pageSize?: number;
+};
+
+type QueryValue = string | number | undefined;
+
+// Undefined values are dropped, so an absent option never reaches the URL.
+function buildUrl(path: string, params: [string, QueryValue][]): string {
+  const query = new URLSearchParams();
+  for (const [key, value] of params) {
+    if (value !== undefined) query.set(key, String(value));
+  }
+  const qs = query.toString();
+  return qs === "" ? `${API_BASE}${path}` : `${API_BASE}${path}?${qs}`;
+}
+
+export function transactionsUrl(filter: TransactionFilter = {}): string {
+  return buildUrl("/cashflow/transactions", [
+    ["month", filter.month],
+    ["category", filter.category],
+    ["bucket", filter.bucket],
+    ["through_day", filter.throughDay],
+    ["page", filter.page],
+    ["page_size", filter.pageSize],
+  ]);
+}
+
+export function reviewUrl(reason?: ReviewReason, page?: number, pageSize?: number): string {
+  return buildUrl("/cashflow/review", [
+    ["reason", reason],
+    ["page", page],
+    ["page_size", pageSize],
+  ]);
+}
+
+export function searchUrl(q: string, page?: number, pageSize?: number): string {
+  return buildUrl("/cashflow/search", [
+    ["q", q],
+    ["page", page],
+    ["page_size", pageSize],
+  ]);
+}
+
+// The summary the page renders from, re-read by the client after a save. Same base as the other
+// client calls, so the cookie and basePath match.
+export function fetchCashflowSummaryClient(): Promise<CashflowSummary> {
+  return requestJson<CashflowSummary>(`${API_BASE}/cashflow/summary`, undefined, CASHFLOW_LOAD_FAILED_MESSAGE);
+}
+
+export function overrideUrl(id: string): string {
+  return `${API_BASE}/transactions/${encodeURIComponent(id)}/override`;
+}
+
+// Every failure becomes a CashflowFetchError: a 401 keeps its sign-in text, another non-2xx
+// carries the API's detail, and a missing response or a body that is not JSON gets the fallback.
+// The raw SyntaxError or TypeError never reaches the caller.
+async function requestJson<T>(url: string, init: RequestInit | undefined, fallback: string): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(url, init);
+  } catch {
+    throw new CashflowFetchError(STATUS_NO_RESPONSE, fallback);
+  }
+  if (!response.ok) {
+    if (response.status === STATUS_UNAUTHORIZED) {
+      throw new CashflowFetchError(response.status);
+    }
+    const payload: unknown = await response.json().catch(() => null);
+    const detail = (payload as { detail?: unknown } | null)?.detail;
+    throw new CashflowFetchError(response.status, typeof detail === "string" && detail !== "" ? detail : fallback);
+  }
+  try {
+    return (await response.json()) as T;
+  } catch {
+    throw new CashflowFetchError(response.status, fallback);
+  }
+}
+
+export function fetchCashflowTransactions(filter: TransactionFilter = {}): Promise<CashflowTransactionsPage> {
+  return requestJson(transactionsUrl(filter), undefined, CASHFLOW_LOAD_FAILED_MESSAGE);
+}
+
+export function fetchCashflowReview(reason?: ReviewReason, page?: number, pageSize?: number): Promise<CashflowReviewPage> {
+  return requestJson(reviewUrl(reason, page, pageSize), undefined, CASHFLOW_LOAD_FAILED_MESSAGE);
+}
+
+export function fetchCashflowSearch(q: string, page?: number, pageSize?: number): Promise<CashflowTransactionsPage> {
+  return requestJson(searchUrl(q, page, pageSize), undefined, CASHFLOW_LOAD_FAILED_MESSAGE);
+}
+
+export function patchTransactionOverride(id: string, patch: OverridePatch): Promise<CashflowTransaction> {
+  return requestJson<CashflowTransaction>(
+    overrideUrl(id),
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(patch),
+    },
+    CASHFLOW_SAVE_FAILED_MESSAGE,
+  );
+}

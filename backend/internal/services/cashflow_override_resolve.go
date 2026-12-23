@@ -23,6 +23,16 @@ func cashflowResolveOverride(cur cashflowOverrideState, p cashflowOverridePatch,
 	if err != nil {
 		return cashflowOverrideState{}, false, err
 	}
+	// Marking a row reviewed drops a stored category its resulting kind does not take, so the
+	// row can leave the queue. The kind and the month offset stay.
+	if p.Reviewed.Set && !p.Reviewed.Null && p.Reviewed.Value && cashflowStoredCategoryUnfit(fields, ctx) {
+		fields.Category = ""
+		if fields.Kind != nil {
+			if err := cashflowKindNeedsCategory(*fields.Kind, ctx); err != nil {
+				return cashflowOverrideState{}, false, err
+			}
+		}
+	}
 
 	notCounted := ctx.NaturalKind == ""
 	noKind := fields.Kind == nil
@@ -53,6 +63,26 @@ func cashflowResolveOverride(cur cashflowOverrideState, p cashflowOverridePatch,
 
 	remove := res.Category == "" && res.MonthOffset == nil && res.Kind == nil && res.Reviewed == nil
 	return res, remove, nil
+}
+
+// cashflowStoredCategoryUnfit reports a seed-known category that the row's resulting kind does not
+// take. A category no seed kind knows is left alone, as the review queue leaves it.
+func cashflowStoredCategoryUnfit(fields cashflowOverrideFields, ctx cashflowOverrideContext) bool {
+	category := fields.Category
+	if category == "" || (!ctx.SpendingCategories[category] && !ctx.IncomeCategories[category]) {
+		return false
+	}
+	kind := ctx.NaturalKind
+	if fields.Kind != nil {
+		kind = *fields.Kind
+	}
+	switch kind {
+	case kindSpending:
+		return !ctx.SpendingCategories[category]
+	case kindIncome:
+		return !ctx.IncomeCategories[category]
+	}
+	return true
 }
 
 // writeSetsField reports whether the patch sets a value. Clearing a field is not an edit that implies reviewed; the row stays in the queue.

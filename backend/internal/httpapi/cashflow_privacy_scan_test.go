@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -152,6 +153,40 @@ func privScanNeedles() []privScanNeedle {
 	return needles
 }
 
+// The rule match strings are written in a different case and accent from the
+// stored descriptions, so each rule applies through the folding and the exact
+// configured text stays out of every response. Each rule decides one fixture row.
+const (
+	privScanRuleAlpha = "FAKE GROCÉRIES"
+	privScanRuleBeta  = "Fake HISTÓRY anchor"
+	privScanRuleIDA   = "privscan_alpha"
+	privScanRuleIDB   = "privscan_beta"
+)
+
+// privScanRules: alpha moves the groceries row to Subscriptions; beta flags the
+// history anchor as a generic transfer, so it also lands in To Review.
+func privScanRules() []config.CashflowRule {
+	return []config.CashflowRule{
+		{ID: privScanRuleIDA, Match: privScanRuleAlpha, AccountType: config.RuleAccountBank,
+			Direction: config.RuleDirectionDebit, Category: "Subscriptions"},
+		{ID: privScanRuleIDB, Match: privScanRuleBeta, AccountType: config.RuleAccountBank,
+			Direction: config.RuleDirectionDebit, Class: "generic_transfer"},
+	}
+}
+
+// privScanRuleNeedles are the exact configured match strings, checked by
+// substring over every sample.
+func privScanRuleNeedles() []privScanNeedle {
+	var out []privScanNeedle
+	for _, s := range []string{privScanRuleAlpha, privScanRuleBeta} {
+		text := s
+		out = append(out, privScanNeedle{label: "needle " + text, match: func(in string) bool {
+			return strings.Contains(in, text)
+		}})
+	}
+	return out
+}
+
 // privScanHits returns the labels of every needle that matches text. The
 // text itself is never returned, so a failure cannot echo a secret.
 func privScanHits(text string, needles []privScanNeedle) []string {
@@ -229,12 +264,19 @@ func privScanSetup(t *testing.T) *e2eFixture {
 			ConnectedISPBs:     []string{privScanConnectedISPB},
 		},
 	}
+	cfg.Cashflow.Rules = privScanRules()
 	database := newTestDB(t)
 	// Startup runs this before serving, and it is what writes cashflow_meta.
 	if _, err := db.ResetHistoryOnSourceChange(database, cfg.Cashflow.SourceComplete(), cfg.Cashflow.SourceFingerprint()); err != nil {
 		t.Fatalf("source fingerprint: %v", err)
 	}
-	e := &e2eFixture{t: t, db: database, fake: fake, h: New(services.New(database, cfg), cfg), cur: cur}
+	resolved, err := db.ResolveCashflowRules(database, cfg.Cashflow.Rules)
+	if err != nil {
+		t.Fatalf("resolve rules: %v", err)
+	}
+	svc := services.New(database, cfg)
+	svc.CashflowRules = resolved
+	e := &e2eFixture{t: t, db: database, fake: fake, h: New(svc, cfg), cur: cur}
 	for _, m := range []struct{ cat, class, owner string }{
 		{e2eSalaryCat, e2eSalaryClass, ""},
 		{e2eGroceriesCat, e2eSpendingClass, e2eGroceriesName},
@@ -404,10 +446,19 @@ func TestCashflowPrivacyScanWholeFeatureThroughHTTP(t *testing.T) {
 	get("import job latest", privScanLatestPath)
 	get("accounts", privScanAccountsPath)
 
-	get("summary", e2ePathSummary)
+	summaryBody := get("summary", e2ePathSummary)
+	summary := mustDecodeJSON[models.CashflowSummary](t, bytes.NewBufferString(summaryBody))
+	wantRules := []models.CashflowRuleCounts{
+		{ID: privScanRuleIDA, Applied: 1, Changed: 1},
+		{ID: privScanRuleIDB, Applied: 1, Changed: 1},
+	}
+	if !slices.Equal(summary.Rules, wantRules) {
+		t.Fatalf("summary rules = %+v, want %+v", summary.Rules, wantRules)
+	}
 
 	// Every bucket, every page. The ids collected here must be the fixture ids.
 	seen := map[string]bool{}
+	ruleIDs := map[string]*string{}
 	for _, bucket := range privScanBuckets {
 		for page := 1; ; page++ {
 			path := fmt.Sprintf("%s?bucket=%s&page_size=%s&page=%d", e2ePathTransactions, bucket, privScanAllPageSize, page)
@@ -415,6 +466,7 @@ func TestCashflowPrivacyScanWholeFeatureThroughHTTP(t *testing.T) {
 			pageData := mustDecodeJSON[models.CashflowTransactionsPage](t, bytes.NewBufferString(body))
 			for _, item := range pageData.Items {
 				seen[item.ID] = true
+				ruleIDs[item.ID] = item.RuleID
 			}
 			if len(pageData.Items) == 0 || page*pageData.PageSize >= pageData.Total {
 				break
@@ -429,6 +481,15 @@ func TestCashflowPrivacyScanWholeFeatureThroughHTTP(t *testing.T) {
 	if len(seen) != len(privScanFixtureIDs) {
 		t.Errorf("transactions across buckets = %d ids, want %d fixture ids", len(seen), len(privScanFixtureIDs))
 	}
+	wantTxRule := map[string]string{
+		privScanTxGroceries: privScanRuleIDA,
+		privScanTxAnchor:    privScanRuleIDB,
+	}
+	for id, want := range wantTxRule {
+		if got := ruleIDs[id]; got == nil || *got != want {
+			t.Errorf("transaction %s rule_id = %v, want %q", id, got, want)
+		}
+	}
 
 	get("transactions all pages", e2ePathTransactions+"?page_size="+privScanSmallPage)
 	get("transactions page 2", e2ePathTransactions+"?page_size="+privScanSmallPage+"&page=2")
@@ -436,6 +497,17 @@ func TestCashflowPrivacyScanWholeFeatureThroughHTTP(t *testing.T) {
 		get("review "+reason, e2ePathReview+"?reason="+reason+"&page_size="+privScanSmallPage)
 	}
 	get("review all", e2ePathReview+"?page_size="+privScanSmallPage)
+	reviewBody := get("review bank_transfers full", e2ePathReview+"?reason="+privScanReasonBank+"&page_size="+privScanAllPageSize)
+	reviewPage := mustDecodeJSON[models.CashflowReviewPage](t, bytes.NewBufferString(reviewBody))
+	reviewRule := (*string)(nil)
+	for _, item := range reviewPage.Items {
+		if item.ID == privScanTxAnchor {
+			reviewRule = item.RuleID
+		}
+	}
+	if reviewRule == nil || *reviewRule != privScanRuleIDB {
+		t.Errorf("review row %s rule_id = %v, want %q", privScanTxAnchor, reviewRule, privScanRuleIDB)
+	}
 
 	// The needle values as queries: they must match nothing and echo nothing.
 	for name, q := range map[string]string{
@@ -451,6 +523,17 @@ func TestCashflowPrivacyScanWholeFeatureThroughHTTP(t *testing.T) {
 			t.Fatalf("%s: status 500", name)
 		}
 		capture(name, rec.Body.String())
+	}
+	searchBody := get("search groceries rule", privScanSearchPath+privScanSearchTerm)
+	searchPage := mustDecodeJSON[models.CashflowTransactionsPage](t, bytes.NewBufferString(searchBody))
+	searchRule := (*string)(nil)
+	for _, item := range searchPage.Items {
+		if item.ID == privScanTxGroceries {
+			searchRule = item.RuleID
+		}
+	}
+	if searchRule == nil || *searchRule != privScanRuleIDA {
+		t.Errorf("search row %s rule_id = %v, want %q", privScanTxGroceries, searchRule, privScanRuleIDA)
 	}
 
 	// Override success, then a 404 and a set of 400 bodies.
@@ -566,7 +649,7 @@ func TestCashflowPrivacyScanWholeFeatureThroughHTTP(t *testing.T) {
 	}
 
 	// Scan everything. A hit names where and which needle, never the value.
-	needles := privScanNeedles()
+	needles := append(privScanNeedles(), privScanRuleNeedles()...)
 	scanned := 0
 	for _, s := range samples {
 		if s.text != "" {

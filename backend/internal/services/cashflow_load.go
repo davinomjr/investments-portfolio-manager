@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"fmt"
 	"strings"
+
+	"investments-portfolio-manager/backend/internal/db"
 )
 
 // The IN list is the only part that varies, so it is filled in with placeholders at query time.
@@ -42,6 +44,10 @@ type cashflowData struct {
 	Classes        map[string]cashflowClassEntry
 	Markers        []string
 	SeedCategories map[string]bool
+	// Seed categories of kind income, copied into every classifier input.
+	IncomeCategories   map[string]bool
+	SpendingCategories map[string]bool
+	Rules              []db.ResolvedCashflowRule
 }
 
 type cashflowClassified struct {
@@ -61,7 +67,11 @@ func (s *Service) loadCashflow(ctx context.Context) (cashflowData, error) {
 	if err != nil {
 		return cashflowData{}, err
 	}
-	data := cashflowData{Today: today, Classes: classes, Markers: s.Config.Cashflow.LiquidityMarkers, SeedCategories: seed}
+	spending, income, err := s.loadCashflowCategoryKinds(ctx)
+	if err != nil {
+		return cashflowData{}, err
+	}
+	data := cashflowData{Today: today, Classes: classes, Markers: s.Config.Cashflow.LiquidityMarkers, SeedCategories: seed, IncomeCategories: income, SpendingCategories: spending, Rules: s.CashflowRules}
 
 	items := s.Config.PluggyItemIDs
 	if len(items) == 0 {
@@ -206,6 +216,10 @@ func (s *Service) loadCashflowInputs(ctx context.Context, placeholders string, a
 			Classes:     data.Classes,
 			Markers:     data.Markers,
 			Today:       data.Today,
+			Rules:       data.Rules,
+			// Seed kinds for the rule override fit check.
+			SpendingCategories: data.SpendingCategories,
+			IncomeCategories:   data.IncomeCategories,
 		})
 	}
 	if err := rows.Err(); err != nil {
@@ -229,6 +243,8 @@ func (d cashflowData) classifyAll() []cashflowClassified {
 // category. An empty seed (hand-built data, or a database with no seed rows) means no seed
 // check, so nothing changes; without this an empty table would drop every override.
 func (d cashflowData) effectiveInput(in cashflowInput) cashflowInput {
+	in.IncomeCategories = d.IncomeCategories
+	in.SpendingCategories = d.SpendingCategories
 	if len(d.SeedCategories) == 0 || in.Override == nil || in.Override.Category == "" || d.SeedCategories[in.Override.Category] {
 		return in
 	}

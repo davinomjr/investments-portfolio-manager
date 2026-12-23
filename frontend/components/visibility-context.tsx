@@ -14,6 +14,8 @@ const VisibilityContext = createContext<VisibilityContextType>({
 });
 
 const STORAGE_KEY = "portfolio-values-visible";
+// Read by the CSS rule that masks <Money> amounts for server-rendered markup.
+export const VALUES_HIDDEN_ATTRIBUTE = "data-values-hidden";
 
 export function VisibilityProvider({ children }: { children: ReactNode }) {
   const [visible, setVisible] = useState(true);
@@ -22,6 +24,12 @@ export function VisibilityProvider({ children }: { children: ReactNode }) {
     const stored = localStorage.getItem(STORAGE_KEY);
     if (stored !== null) setVisible(stored === "true");
   }, []);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    if (visible) root.removeAttribute(VALUES_HIDDEN_ATTRIBUTE);
+    else root.setAttribute(VALUES_HIDDEN_ATTRIBUTE, "");
+  }, [visible]);
 
   function toggle() {
     const next = !visible;

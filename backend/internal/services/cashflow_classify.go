@@ -4,11 +4,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
 
-	"golang.org/x/text/runes"
-	"golang.org/x/text/transform"
-	"golang.org/x/text/unicode/norm"
+	"investments-portfolio-manager/backend/internal/db"
+	"investments-portfolio-manager/backend/internal/textfold"
 )
 
 type cashflowBucket string
@@ -110,6 +108,23 @@ type cashflowInput struct {
 	Classes     map[string]cashflowClassEntry
 	Markers     []string
 	Today       string // BRT YYYY-MM-DD
+	// Seed categories of kind income. An override category in this set replaces a source income category.
+	IncomeCategories map[string]bool
+	// Seed categories of kind spending. Without a kind override, a spending row keeps its stored category only when it is in this set.
+	SpendingCategories map[string]bool
+	// Resolved description rules, first match wins. Empty means no rules.
+	Rules []db.ResolvedCashflowRule
+	// Set only while a rule decides the row: the rule's class entry replaces the seed entry.
+	ruleEntry *cashflowClassEntry
+}
+
+// seedEntry is the row's class entry: the rule's when a rule decides it, else the seed's.
+func (in cashflowInput) seedEntry() (cashflowClassEntry, bool) {
+	if in.ruleEntry != nil {
+		return *in.ruleEntry, true
+	}
+	entry, ok := in.Classes[in.Row.PluggyCategoryID]
+	return entry, ok
 }
 
 type cashflowResult struct {
@@ -117,12 +132,40 @@ type cashflowResult struct {
 	Sub, Category, ReviewReason   string
 	EffectiveMonth, EffectiveDate string // YYYY-MM, YYYY-MM-DD
 	Cents                         int64
+	// RuleID is the applied rule's id, empty when no rule decided the row.
+	RuleID string
 }
 
 // classifyCashflow is pure: the clock is Input.Today and nothing is logged.
 // Each amount is rounded to cents before any summing, and a CREDIT (card)
 // account flips the stored sign so the result is the cash effect on the owner.
+// The first matching rule may decide the row; the override category is kept only
+// when it fits the bucket that result lands in.
 func classifyCashflow(in cashflowInput) cashflowResult {
+	rule, ok := cashflowRuleFor(in)
+	if !ok {
+		return classifyCashflowNoRule(in)
+	}
+	ruled := in
+	ruled.Rules = nil
+	entry := cashflowRuledEntry(in, rule)
+	ruled.ruleEntry = &entry
+	if in.Override != nil && in.Override.Category != "" {
+		o := *in.Override
+		o.Category = ""
+		ruled.Override = &o
+	}
+	res := classifyCashflowNoRule(ruled)
+	res.RuleID = rule.Rule.ID
+	if o := in.Override; o != nil && o.Category != "" && cashflowCategoryFits(in, string(res.Bucket), o.Category) {
+		res.Category = o.Category
+	}
+	return res
+}
+
+// classifyCashflowNoRule classifies a row with no rule applied: the seed class and
+// mapped category decide, and the override category is used as the step allows.
+func classifyCashflowNoRule(in cashflowInput) cashflowResult {
 	amount := in.Row.Amount
 	if in.Row.AmountAccountCurrency != nil {
 		amount = *in.Row.AmountAccountCurrency
@@ -138,16 +181,16 @@ func classifyCashflow(in cashflowInput) cashflowResult {
 	// Order matters: a future pending row stays committed even under a kind override.
 	if in.Today != "" && in.Row.Status == txStatusPending && in.Row.Date > in.Today {
 		res.Bucket = bucketCommitted
-		res.Category = cashflowCategoryFor(in)
+		res.Category = cashflowCategoryFor(in, "")
 		return res
 	}
 	if in.Override != nil && in.Override.Kind != nil {
 		switch *in.Override.Kind {
 		case kindSpending:
-			res.Bucket, res.Category = bucketSpending, cashflowCategoryFor(in)
+			res.Bucket, res.Category = bucketSpending, cashflowCategoryFor(in, kindSpending)
 			return res
 		case kindIncome:
-			res.Bucket, res.Category = bucketIncome, cashflowCategoryFor(in)
+			res.Bucket, res.Category = bucketIncome, cashflowCategoryFor(in, kindIncome)
 			return res
 		case kindMove:
 			res.Bucket, res.Sub = bucketMove, subOtherManual
@@ -164,6 +207,9 @@ func classifyCashflow(in cashflowInput) cashflowResult {
 	if in.AccountType == accountTypeBank && in.Row.Type == txTypeCredit {
 		if category, ok := cashflowSourceCategory(in.Row.SourceClass); ok {
 			res.Bucket, res.Category = bucketIncome, category
+			if in.Override != nil && in.IncomeCategories[in.Override.Category] {
+				res.Category = in.Override.Category
+			}
 			return res
 		}
 	}
@@ -192,14 +238,14 @@ func classifyCashflow(in cashflowInput) cashflowResult {
 // Card rows skip the bank rules. A card purchase is spending whatever its class;
 // a card payment is a move, and any other credit (refund, chargeback) reduces spending.
 func cashflowCardRule(in cashflowInput, res *cashflowResult) {
-	entry, mapped := in.Classes[in.Row.PluggyCategoryID]
+	entry, mapped := in.seedEntry()
 	if in.Row.Type == txTypeCredit && mapped && (entry.Class == classCardPayment || entry.Class == classCashTransfer) {
 		res.Bucket, res.Sub = bucketMove, subCardPayment
 		return
 	}
 	res.Bucket = bucketSpending
 	if mapped && entry.Class == classSpending && entry.Category != "" {
-		res.Category = cashflowCategoryFor(in)
+		res.Category = cashflowCategoryFor(in, kindSpending)
 		return
 	}
 	res.Category = cashflowOverrideOrUncategorized(in)
@@ -207,17 +253,41 @@ func cashflowCardRule(in cashflowInput, res *cashflowResult) {
 }
 
 // A row whose class supplies no category (transfers, card purchases, refunds) can only
-// take the owner's override or fall back to Uncategorized.
+// take the owner's usable override or fall back to Uncategorized.
 func cashflowOverrideOrUncategorized(in cashflowInput) string {
-	if in.Override != nil && in.Override.Category != "" {
-		return in.Override.Category
+	if category, ok := cashflowOverrideCategory(in, kindSpending); ok {
+		return category
 	}
 	return categoryUncategorized
 }
 
+// cashflowOverrideCategory is the stored category when the classifier may use it under the
+// kind it gives the row; kind "" is a committed row, which takes either kind's category. A kind
+// override keeps its category. Otherwise the category must fit the kind when seed kinds are
+// loaded; a category no seed kind knows is left to the review queue, so it is used here.
+func cashflowOverrideCategory(in cashflowInput, kind string) (string, bool) {
+	o := in.Override
+	if o == nil || o.Category == "" {
+		return "", false
+	}
+	if o.Kind != nil || kind == "" {
+		return o.Category, true
+	}
+	if len(in.SpendingCategories) == 0 && len(in.IncomeCategories) == 0 {
+		return o.Category, true
+	}
+	if !in.SpendingCategories[o.Category] && !in.IncomeCategories[o.Category] {
+		return o.Category, true
+	}
+	if cashflowCategoryFits(in, kind, o.Category) {
+		return o.Category, true
+	}
+	return "", false
+}
+
 // cashflowBankClassRule applies only to BANK rows. Class rules must win over the own-transfer flag.
 func cashflowBankClassRule(in cashflowInput, cents int64) (cashflowBucket, string, bool) {
-	entry, ok := in.Classes[in.Row.PluggyCategoryID]
+	entry, ok := in.seedEntry()
 	if !ok {
 		return "", "", false
 	}
@@ -253,7 +323,7 @@ func cashflowInvestmentSub(cents int64) string {
 // cashflowBankRemainderRule runs after the class rules, so card payments, investment
 // moves and sweeps keep their bucket even when the row is between own accounts.
 func cashflowBankRemainderRule(in cashflowInput, res *cashflowResult) bool {
-	entry, mapped := in.Classes[in.Row.PluggyCategoryID]
+	entry, mapped := in.seedEntry()
 	switch in.Row.SourceClass {
 	case sourceOwnConnected:
 		res.Bucket, res.Sub = bucketMove, subOwnTransfer
@@ -279,14 +349,100 @@ func cashflowBankRemainderRule(in cashflowInput, res *cashflowResult) bool {
 		return true
 	case classIncome:
 		if in.Row.Type == txTypeCredit && entry.Category != "" {
-			res.Bucket, res.Category = bucketIncome, cashflowCategoryFor(in)
+			res.Bucket, res.Category = bucketIncome, cashflowCategoryFor(in, kindIncome)
 			return true
 		}
 	case classSpending:
 		if entry.Category != "" {
-			res.Bucket, res.Category = bucketSpending, cashflowCategoryFor(in)
+			res.Bucket, res.Category = bucketSpending, cashflowCategoryFor(in, kindSpending)
 			return true
 		}
+	}
+	return false
+}
+
+// cashflowRuleFor returns the rule that decides a row, if one may.
+func cashflowRuleFor(in cashflowInput) (db.ResolvedCashflowRule, bool) {
+	if len(in.Rules) == 0 || cashflowRuleExcluded(in) {
+		return db.ResolvedCashflowRule{}, false
+	}
+	folded := cashflowFold(in.Row.Description)
+	for _, rule := range in.Rules {
+		if string(rule.Rule.AccountType) != in.AccountType {
+			continue
+		}
+		if rule.Rule.Direction != "" && strings.ToUpper(string(rule.Rule.Direction)) != in.Row.Type {
+			continue
+		}
+		if !strings.Contains(folded, cashflowFold(rule.Rule.Match)) {
+			continue
+		}
+		return rule, true
+	}
+	return db.ResolvedCashflowRule{}, false
+}
+
+// cashflowRuleExcluded holds the rows no rule may touch: committed rows, kind overrides,
+// bank income sources, provider-W debits and own-account rows.
+func cashflowRuleExcluded(in cashflowInput) bool {
+	if in.Today != "" && in.Row.Status == txStatusPending && in.Row.Date > in.Today {
+		return true
+	}
+	if in.Override != nil && in.Override.Kind != nil {
+		switch *in.Override.Kind {
+		case kindSpending, kindIncome, kindMove, kindInvestmentIncome:
+			return true
+		}
+	}
+	if in.AccountType != accountTypeBank {
+		return false
+	}
+	if _, ok := cashflowSourceCategory(in.Row.SourceClass); ok && in.Row.Type == txTypeCredit {
+		return true
+	}
+	if in.Row.Type == txTypeDebit && in.Row.SourceClass == sourceProviderOut {
+		return true
+	}
+	return cashflowOwnAccountRow(in)
+}
+
+// cashflowRuledEntry is the class entry a rule gives the row. The seed category is kept only
+// when it fits the rule's class; a rule category replaces it.
+func cashflowRuledEntry(in cashflowInput, rule db.ResolvedCashflowRule) cashflowClassEntry {
+	seed, _ := in.seedEntry()
+	entry := cashflowClassEntry{Class: rule.Class, Category: seed.Category}
+	switch {
+	case rule.Category != "":
+		entry.Category = rule.Category
+	case !cashflowCategoryFits(in, rule.Class, seed.Category):
+		entry.Category = ""
+	}
+	return entry
+}
+
+// cashflowCategoryFits reports whether category is in the seed kind that kind names.
+// Kinds without categories (transfers, moves) never fit. Bucket names equal class names
+// for spending and income, so a result bucket can be passed as kind.
+func cashflowCategoryFits(in cashflowInput, kind, category string) bool {
+	switch kind {
+	case classSpending:
+		return in.SpendingCategories[category]
+	case classIncome:
+		return in.IncomeCategories[category]
+	}
+	return false
+}
+
+// cashflowOwnAccountRow reports an own-account row: an own-connected or own-elsewhere source,
+// the own-transfer flag, or the same-person class. Rules skip every such row, including one a
+// class step would decide, so no rule can pull a row out of an own-account step.
+func cashflowOwnAccountRow(in cashflowInput) bool {
+	entry, mapped := in.seedEntry()
+	switch in.Row.SourceClass {
+	case sourceOwnConnected, sourceOwnElsewhere:
+		return true
+	case "":
+		return in.Row.OwnTransfer || (mapped && entry.Class == classSamePersonTransfer)
 	}
 	return false
 }
@@ -305,19 +461,15 @@ func cashflowHasMarker(description string, markers []string) bool {
 
 // cashflowFold lowercases and strips diacritics so "Aplicação" matches "aplicacao".
 func cashflowFold(s string) string {
-	folded, _, err := transform.String(transform.Chain(norm.NFD, runes.Remove(runes.In(unicode.Mn)), norm.NFC), strings.ToLower(s))
-	if err != nil {
-		return strings.ToLower(s)
-	}
-	return folded
+	return textfold.Fold(s)
 }
 
 // Only spending and income classes supply a category; any other class falls back to Uncategorized.
-func cashflowCategoryFor(in cashflowInput) string {
-	if in.Override != nil && in.Override.Category != "" {
-		return in.Override.Category
+func cashflowCategoryFor(in cashflowInput, kind string) string {
+	if category, ok := cashflowOverrideCategory(in, kind); ok {
+		return category
 	}
-	if entry, ok := in.Classes[in.Row.PluggyCategoryID]; ok && (entry.Class == classSpending || entry.Class == classIncome) && entry.Category != "" {
+	if entry, ok := in.seedEntry(); ok && (entry.Class == classSpending || entry.Class == classIncome) && entry.Category != "" {
 		return entry.Category
 	}
 	return categoryUncategorized

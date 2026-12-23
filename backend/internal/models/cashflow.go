@@ -185,7 +185,16 @@ const (
 	CashflowWarningCreditsWithoutSource     CashflowWarningCode = "credits_without_source"
 	CashflowWarningAccountNeverCompleted    CashflowWarningCode = "account_never_completed"
 	CashflowWarningUnparsedDates            CashflowWarningCode = "unparsed_dates"
+	CashflowWarningRuleUnmatched            CashflowWarningCode = "rule_unmatched"
+	CashflowWarningRuleUnchanged            CashflowWarningCode = "rule_unchanged"
 )
+
+// CashflowRuleCounts reports one description rule over all months. It carries the rule id only.
+type CashflowRuleCounts struct {
+	ID      string `json:"id"`
+	Applied int    `json:"applied"`
+	Changed int    `json:"changed"`
+}
 
 // CashflowObservability counts data the classifier could not place cleanly. All counts are
 // zero when nothing is wrong; Accounts is never null.
@@ -230,6 +239,15 @@ type CashflowSummary struct {
 	Warnings           []CashflowWarning              `json:"warnings"`
 	InvestedUnreliable bool                           `json:"invested_unreliable"`
 	Observability      CashflowObservability          `json:"observability"`
+	OverrideCategories CashflowOverrideCategories     `json:"override_categories"`
+	Rules              []CashflowRuleCounts           `json:"rules"`
+}
+
+// CashflowOverrideCategories lists the seeded category names an owner override can pick, by
+// kind. Both lists are sorted by name and never nil; "Uncategorized" is never listed.
+type CashflowOverrideCategories struct {
+	Spending []string `json:"spending"`
+	Income   []string `json:"income"`
 }
 
 // CashflowMoves holds, for each month in Months, the centavos that only moved.

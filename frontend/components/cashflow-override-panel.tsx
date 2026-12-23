@@ -1,0 +1,253 @@
+"use client";
+
+import { useId, useState, type ReactNode } from "react";
+import { CashflowSidePanel } from "@/components/cashflow-side-panel";
+import { Money } from "@/components/money";
+import { useCashflowOverrides } from "@/components/cashflow-override-context";
+import { CASHFLOW_SAVE_FAILED_MESSAGE } from "@/lib/cashflow-messages";
+import { patchTransactionOverride } from "@/lib/cashflow-client";
+import { formatBrl } from "@/lib/cashflow-format";
+import {
+  NATURAL_KIND,
+  REVIEW_ACTION,
+  buildOverridePatch,
+  canSaveOverride,
+  categoryHint,
+  categoryOptions,
+  categoryRequired,
+  formFromRow,
+  monthOffsetOptions,
+  formWithKind,
+  reviewActionFor,
+  type KindChoice,
+  type OverrideForm,
+} from "@/lib/cashflow-override";
+import { HOVER_AMBER_BUTTON_CLASS, HOVER_BUTTON_CLASS, MUTED_TEXT_CLASS, TEXT_BUTTON_CLASS } from "@/lib/cashflow-style";
+import { OVERRIDE_KIND, type CashflowTransaction } from "@/lib/cashflow-types";
+
+const PANEL_TITLE = "Edit transaction";
+const BACK_LABEL = "Back to list";
+const CANCEL_LABEL = "Cancel";
+const SAVE_LABEL = "Save";
+const MARK_REVIEWED_LABEL = "Mark Reviewed";
+const MARK_UNREVIEWED_LABEL = "Mark Unreviewed";
+const NOTE_TEXT = "An override changes only what is set and survives re-syncs.";
+const NO_CATEGORY_TEXT = "No category for this kind.";
+const CHOOSE_CATEGORY_TEXT = "Choose a category";
+const DEFAULT_CATEGORY_TEXT = "Default for this bucket";
+const KIND_LABEL: Record<KindChoice, string> = {
+  [NATURAL_KIND]: "Natural (from the bucket)",
+  [OVERRIDE_KIND.SPENDING]: "Spending",
+  [OVERRIDE_KIND.INCOME]: "Income",
+  [OVERRIDE_KIND.MOVE]: "Move",
+  [OVERRIDE_KIND.INVESTMENT_INCOME]: "Investment income",
+};
+const KIND_CHOICES: KindChoice[] = [
+  NATURAL_KIND,
+  OVERRIDE_KIND.SPENDING,
+  OVERRIDE_KIND.INCOME,
+  OVERRIDE_KIND.MOVE,
+  OVERRIDE_KIND.INVESTMENT_INCOME,
+];
+
+const FIELD_LABEL_CLASS = "block text-xs uppercase tracking-[0.2em] text-white/60";
+const CONTROL_CLASS =
+  "mt-1 w-full min-w-0 rounded-xl border border-white/20 bg-white/5 px-3 py-2 text-sm text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-white disabled:opacity-60 [color-scheme:dark]";
+const BUTTON_BASE_CLASS =
+  "rounded-2xl border px-4 py-2 text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-white disabled:cursor-not-allowed disabled:opacity-50";
+const BUTTON_SECONDARY_CLASS = `${BUTTON_BASE_CLASS} border-white/20 ${HOVER_BUTTON_CLASS}`;
+const BUTTON_PRIMARY_CLASS = `${BUTTON_BASE_CLASS} border-amber-300/60 bg-amber-300/15 text-amber-100 ${HOVER_AMBER_BUTTON_CLASS}`;
+const ERROR_TEXT_CLASS = "break-words text-sm text-rose-300";
+const HINT_TEXT_CLASS = `break-words text-sm ${MUTED_TEXT_CLASS}`;
+
+function errorText(error: unknown): string {
+  return error instanceof Error && error.message !== "" ? error.message : CASHFLOW_SAVE_FAILED_MESSAGE;
+}
+
+// The owner's edit form for one row. It owns the form state, so drill-down and search keep their
+// own list state while it is open. Back and Cancel return to the list; a successful save does too.
+export function CashflowOverridePanel({
+  row,
+  onClose,
+  onBack,
+}: {
+  row: CashflowTransaction;
+  onClose: () => void;
+  // Set when the panel sits over a list: Back and a finished save return to that list.
+  onBack?: () => void;
+}) {
+  const { categories, saved } = useCashflowOverrides();
+  const [form, setForm] = useState<OverrideForm>(() => formFromRow(row));
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const idBase = useId();
+  // The panel's own exits: Back, Cancel, the X and Escape. The save path calls done directly.
+  const done = onBack ?? onClose;
+  const leave = () => {
+    if (!saving) done();
+  };
+  const closeGuarded = () => {
+    if (!saving) onClose();
+  };
+  const options = categoryOptions(form.kind, row.natural_kind, categories);
+  const canSave = canSaveOverride(row, form, categories) && !saving;
+  const hint = categoryHint(row, form, categories);
+  const reviewAction = reviewActionFor(row, categories);
+  const reviewLabel = reviewAction === REVIEW_ACTION.MARK_UNREVIEWED ? MARK_UNREVIEWED_LABEL : MARK_REVIEWED_LABEL;
+
+  function changeKind(kind: KindChoice) {
+    setForm(formWithKind(row, form, kind, categories));
+  }
+
+  async function submit(action: (typeof REVIEW_ACTION)[keyof typeof REVIEW_ACTION]) {
+    if (!canSave) return;
+    const patch = buildOverridePatch(row, form, action, categories);
+    if (Object.keys(patch).length === 0) {
+      done();
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      await patchTransactionOverride(row.id, patch);
+      saved();
+      done();
+    } catch (failure) {
+      setError(errorText(failure));
+      setSaving(false);
+    }
+  }
+
+  const monthId = `${idBase}-month`;
+  const kindId = `${idBase}-kind`;
+  const categoryId = `${idBase}-category`;
+  const hintId = `${idBase}-hint`;
+
+  const footer: ReactNode = (
+    <div className="flex flex-col gap-3">
+      {error !== null ? (
+        <p role="alert" className={ERROR_TEXT_CLASS}>
+          {error}
+        </p>
+      ) : null}
+      {hint !== null ? (
+        <p id={hintId} className={HINT_TEXT_CLASS}>
+          {hint}
+        </p>
+      ) : null}
+      <div className="flex flex-wrap justify-end gap-2">
+        <button type="button" onClick={leave} disabled={saving} className={BUTTON_SECONDARY_CLASS}>
+          {CANCEL_LABEL}
+        </button>
+        <button type="button" onClick={() => submit(reviewAction)} disabled={!canSave} aria-describedby={hint !== null ? hintId : undefined} className={BUTTON_SECONDARY_CLASS}>
+          {reviewLabel}
+        </button>
+        <button type="button" onClick={() => submit(REVIEW_ACTION.SAVE)} disabled={!canSave} aria-describedby={hint !== null ? hintId : undefined} className={BUTTON_PRIMARY_CLASS}>
+          {SAVE_LABEL}
+        </button>
+      </div>
+    </div>
+  );
+
+  return (
+    <CashflowSidePanel title={PANEL_TITLE} onClose={closeGuarded} closeDisabled={saving} footer={footer}>
+      {onBack ? (
+        <button type="button" onClick={leave} disabled={saving} className={`mb-4 ${TEXT_BUTTON_CLASS} text-sm ${MUTED_TEXT_CLASS}`}>
+          {BACK_LABEL}
+        </button>
+      ) : null}
+
+      <dl className="grid grid-cols-2 gap-3">
+        <div className="min-w-0 rounded-2xl border border-white/10 bg-white/5 p-3">
+          <dt className={FIELD_LABEL_CLASS}>Date</dt>
+          <dd className="tabular-nums">{row.date}</dd>
+        </div>
+        <div className="min-w-0 rounded-2xl border border-white/10 bg-white/5 p-3">
+          <dt className={FIELD_LABEL_CLASS}>Amount</dt>
+          <dd className="tabular-nums">
+            <Money>{formatBrl(row.cents)}</Money>
+          </dd>
+        </div>
+        <div className="col-span-2 min-w-0 rounded-2xl border border-white/10 bg-white/5 p-3">
+          <dt className={FIELD_LABEL_CLASS}>Description</dt>
+          <dd className="break-words">{row.description}</dd>
+        </div>
+        <div className="col-span-2 min-w-0 rounded-2xl border border-white/10 bg-white/5 p-3">
+          <dt className={FIELD_LABEL_CLASS}>Account</dt>
+          <dd className="break-words">{row.account}</dd>
+        </div>
+      </dl>
+
+      <div className="mt-5 flex flex-col gap-4">
+        <div>
+          <label htmlFor={kindId} className={FIELD_LABEL_CLASS}>
+            Kind
+          </label>
+          <select
+            id={kindId}
+            value={form.kind}
+            disabled={saving}
+            onChange={(event) => changeKind(event.target.value as KindChoice)}
+            className={CONTROL_CLASS}
+          >
+            {KIND_CHOICES.map((kind) => (
+              <option key={kind} value={kind} className="bg-[#1e2130]">
+                {KIND_LABEL[kind]}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div>
+          <label htmlFor={categoryId} className={FIELD_LABEL_CLASS}>
+            Category
+          </label>
+          <select
+            id={categoryId}
+            value={options.includes(form.category) ? form.category : ""}
+            disabled={saving || options.length === 0}
+            onChange={(event) => setForm({ ...form, category: event.target.value })}
+            aria-describedby={hint !== null ? hintId : undefined}
+            className={CONTROL_CLASS}
+          >
+            {options.length === 0 ? (
+              <option value="">{NO_CATEGORY_TEXT}</option>
+            ) : (
+              <>
+                <option value="" disabled>
+                  {categoryRequired(form.kind) ? CHOOSE_CATEGORY_TEXT : DEFAULT_CATEGORY_TEXT}
+                </option>
+                {options.map((name) => (
+                  <option key={name} value={name} className="bg-[#1e2130]">
+                    {name}
+                  </option>
+                ))}
+              </>
+            )}
+          </select>
+        </div>
+
+        <div>
+          <label htmlFor={monthId} className={FIELD_LABEL_CLASS}>
+            Counts in Month
+          </label>
+          <select
+            id={monthId}
+            value={String(form.monthOffset)}
+            disabled={saving}
+            onChange={(event) => setForm({ ...form, monthOffset: Number(event.target.value) })}
+            className={CONTROL_CLASS}
+          >
+            {monthOffsetOptions(row.date).map((option) => (
+              <option key={option.offset} value={String(option.offset)} className="bg-[#1e2130]">
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <p className={`text-sm ${MUTED_TEXT_CLASS}`}>{NOTE_TEXT}</p>
+      </div>
+    </CashflowSidePanel>
+  );
+}

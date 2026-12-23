@@ -1,3 +1,15 @@
+import { CASHFLOW_LOAD_FAILED_MESSAGE, CashflowFetchError } from "./cashflow-messages";
+import type { CashflowSummary } from "./cashflow-types";
+
+export type { CashflowSummary } from "./cashflow-types";
+export {
+  CASHFLOW_LOAD_FAILED_MESSAGE,
+  CASHFLOW_NOT_SIGNED_IN_MESSAGE,
+  CASHFLOW_UNAVAILABLE_MESSAGE,
+  CashflowFetchError,
+  cashflowErrorMessage,
+} from "./cashflow-messages";
+
 export type Position = {
   ticker: string;
   company_name?: string;
@@ -230,6 +242,19 @@ export async function removePosition(ticker: string): Promise<void> {
   if (!response.ok && response.status !== 204) {
     const payload = await response.json().catch(() => ({}));
     throw new Error(payload.detail ?? "Failed to remove position.");
+  }
+}
+
+export async function fetchCashflowSummary(): Promise<CashflowSummary> {
+  const response = await serverFetch("/cashflow/summary");
+  if (!response.ok) {
+    throw new CashflowFetchError(response.status);
+  }
+  // A non-JSON body makes response.json() throw a SyntaxError whose message can quote the body.
+  try {
+    return await response.json();
+  } catch {
+    throw new CashflowFetchError(response.status, CASHFLOW_LOAD_FAILED_MESSAGE);
   }
 }
 

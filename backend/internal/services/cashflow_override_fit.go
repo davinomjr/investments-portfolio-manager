@@ -21,8 +21,11 @@ type cashflowOverridePatch struct {
 // when not counted yet. MappedCategory is the cashflowCategoryFor fallback: the
 // owner category only for spending and income seed classes, otherwise "".
 type cashflowOverrideContext struct {
-	NaturalKind        string
-	MappedCategory     string
+	NaturalKind    string
+	MappedCategory string
+	// KindCategory is the category the classifier shows under an explicit spending or income
+	// kind with no owner category. Kind rows take no rule, so it is the seed mapping.
+	KindCategory       string
 	SpendingCategories map[string]bool
 	IncomeCategories   map[string]bool
 }
@@ -119,20 +122,28 @@ func cashflowApplyOverrideFields(cur cashflowOverrideFields, p cashflowOverrideP
 		}
 	}
 
-	// An explicit spending or income kind with no category must fall back to the
-	// seed mapping, and that mapping must fit the kind.
 	if out.Kind != nil && out.Category == "" {
-		switch *out.Kind {
-		case kindSpending:
-			if ctx.MappedCategory == "" || !ctx.SpendingCategories[ctx.MappedCategory] {
-				return cashflowOverrideFields{}, errOverrideNeedsCategory
-			}
-		case kindIncome:
-			if ctx.MappedCategory == "" || !ctx.IncomeCategories[ctx.MappedCategory] {
-				return cashflowOverrideFields{}, errOverrideNeedsCategory
-			}
+		if err := cashflowKindNeedsCategory(*out.Kind, ctx); err != nil {
+			return cashflowOverrideFields{}, err
 		}
 	}
 
 	return out, nil
+}
+
+// cashflowKindNeedsCategory checks an explicit spending or income kind with no category. That kind
+// takes the rule-aware mapped category: it must fit the kind and be the category the classifier
+// shows under that kind. Other kinds need no category.
+func cashflowKindNeedsCategory(kind string, ctx cashflowOverrideContext) error {
+	switch kind {
+	case kindSpending:
+		if ctx.MappedCategory == "" || !ctx.SpendingCategories[ctx.MappedCategory] || ctx.KindCategory != ctx.MappedCategory {
+			return errOverrideNeedsCategory
+		}
+	case kindIncome:
+		if ctx.MappedCategory == "" || !ctx.IncomeCategories[ctx.MappedCategory] || ctx.KindCategory != ctx.MappedCategory {
+			return errOverrideNeedsCategory
+		}
+	}
+	return nil
 }

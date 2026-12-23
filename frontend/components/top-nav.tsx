@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useVisibility } from "@/components/visibility-context";
-import { Home, Building2, ChartCandlestick } from "lucide-react";
+import { NAV_ITEMS } from "@/lib/nav-items";
 
 function RefreshIcon({ className = "" }: { className?: string }) {
   return (
@@ -16,12 +16,6 @@ function RefreshIcon({ className = "" }: { className?: string }) {
 
 // Personal site the portfolio lives under (davinomjr.com/investments).
 const HOME_SITE_URL = "https://davinomjr.com";
-
-const ITEMS = [
-  { href: "/", label: "Portfolio", Icon: Home },
-  { href: "/fiis", label: "FIIs", Icon: Building2 },
-  { href: "/simulator", label: "Simulator", Icon: ChartCandlestick },
-] as const;
 
 export function TopNav() {
   const pathname = usePathname();
@@ -82,7 +76,7 @@ export function TopNav() {
               Portfolio Manager
             </span>
             <span className="h-4 w-px bg-white/15" />
-            {ITEMS.map((item) => {
+            {NAV_ITEMS.map((item) => {
               const active = pathname === item.href;
               const pending = pendingHref === item.href && !active;
               return (
