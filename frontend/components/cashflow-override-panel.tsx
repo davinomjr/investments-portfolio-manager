@@ -6,7 +6,7 @@ import { Money } from "@/components/money";
 import { useCashflowOverrides } from "@/components/cashflow-override-context";
 import { CASHFLOW_SAVE_FAILED_MESSAGE } from "@/lib/cashflow-messages";
 import { patchTransactionOverride } from "@/lib/cashflow-client";
-import { drilldownRow } from "@/lib/cashflow-drilldown";
+import { formatBrl } from "@/lib/cashflow-format";
 import {
   NATURAL_KIND,
   REVIEW_ACTION,
@@ -14,9 +14,10 @@ import {
   canSaveOverride,
   categoryHint,
   categoryOptions,
+  categoryRequired,
   formFromRow,
   monthOffsetOptions,
-  preselectedCategory,
+  formWithKind,
   reviewActionFor,
   type KindChoice,
   type OverrideForm,
@@ -33,6 +34,7 @@ const MARK_UNREVIEWED_LABEL = "Mark Unreviewed";
 const NOTE_TEXT = "An override changes only what is set and survives re-syncs.";
 const NO_CATEGORY_TEXT = "No category for this kind.";
 const CHOOSE_CATEGORY_TEXT = "Choose a category";
+const DEFAULT_CATEGORY_TEXT = "Default for this bucket";
 const KIND_LABEL: Record<KindChoice, string> = {
   [NATURAL_KIND]: "Natural (from the bucket)",
   [OVERRIDE_KIND.SPENDING]: "Spending",
@@ -79,17 +81,22 @@ export function CashflowOverridePanel({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const idBase = useId();
+  // The panel's own exits: Back, Cancel, the X and Escape. The save path calls done directly.
   const done = onBack ?? onClose;
+  const leave = () => {
+    if (!saving) done();
+  };
+  const closeGuarded = () => {
+    if (!saving) onClose();
+  };
   const options = categoryOptions(form.kind, row.natural_kind, categories);
   const canSave = canSaveOverride(row, form, categories) && !saving;
   const hint = categoryHint(row, form, categories);
   const reviewAction = reviewActionFor(row);
   const reviewLabel = reviewAction === REVIEW_ACTION.MARK_UNREVIEWED ? MARK_UNREVIEWED_LABEL : MARK_REVIEWED_LABEL;
-  const view = drilldownRow(row);
 
   function changeKind(kind: KindChoice) {
-    const next = { ...form, kind };
-    setForm({ ...next, category: preselectedCategory(next, row.natural_kind, categories) });
+    setForm(formWithKind(row, form, kind, categories));
   }
 
   async function submit(action: (typeof REVIEW_ACTION)[keyof typeof REVIEW_ACTION]) {
@@ -129,7 +136,7 @@ export function CashflowOverridePanel({
         </p>
       ) : null}
       <div className="flex flex-wrap justify-end gap-2">
-        <button type="button" onClick={done} disabled={saving} className={BUTTON_SECONDARY_CLASS}>
+        <button type="button" onClick={leave} disabled={saving} className={BUTTON_SECONDARY_CLASS}>
           {CANCEL_LABEL}
         </button>
         <button type="button" onClick={() => submit(reviewAction)} disabled={!canSave} aria-describedby={hint !== null ? hintId : undefined} className={BUTTON_SECONDARY_CLASS}>
@@ -143,9 +150,9 @@ export function CashflowOverridePanel({
   );
 
   return (
-    <CashflowSidePanel title={PANEL_TITLE} onClose={onClose} footer={footer}>
+    <CashflowSidePanel title={PANEL_TITLE} onClose={closeGuarded} closeDisabled={saving} footer={footer}>
       {onBack ? (
-        <button type="button" onClick={onBack} className={`mb-4 ${TEXT_BUTTON_CLASS} text-sm ${MUTED_TEXT_CLASS}`}>
+        <button type="button" onClick={leave} disabled={saving} className={`mb-4 ${TEXT_BUTTON_CLASS} text-sm ${MUTED_TEXT_CLASS}`}>
           {BACK_LABEL}
         </button>
       ) : null}
@@ -153,21 +160,21 @@ export function CashflowOverridePanel({
       <dl className="grid grid-cols-2 gap-3">
         <div className="min-w-0 rounded-2xl border border-white/10 bg-white/5 p-3">
           <dt className={FIELD_LABEL_CLASS}>Date</dt>
-          <dd className="tabular-nums">{view.date}</dd>
+          <dd className="tabular-nums">{row.date}</dd>
         </div>
         <div className="min-w-0 rounded-2xl border border-white/10 bg-white/5 p-3">
           <dt className={FIELD_LABEL_CLASS}>Amount</dt>
           <dd className="tabular-nums">
-            <Money>{view.amountText}</Money>
+            <Money>{formatBrl(row.cents)}</Money>
           </dd>
         </div>
         <div className="col-span-2 min-w-0 rounded-2xl border border-white/10 bg-white/5 p-3">
           <dt className={FIELD_LABEL_CLASS}>Description</dt>
-          <dd className="break-words">{view.description}</dd>
+          <dd className="break-words">{row.description}</dd>
         </div>
         <div className="col-span-2 min-w-0 rounded-2xl border border-white/10 bg-white/5 p-3">
           <dt className={FIELD_LABEL_CLASS}>Account</dt>
-          <dd className="break-words">{view.account}</dd>
+          <dd className="break-words">{row.account}</dd>
         </div>
       </dl>
 
@@ -202,7 +209,7 @@ export function CashflowOverridePanel({
             ) : (
               <>
                 <option value="" disabled>
-                  {CHOOSE_CATEGORY_TEXT}
+                  {categoryRequired(form.kind) ? CHOOSE_CATEGORY_TEXT : DEFAULT_CATEGORY_TEXT}
                 </option>
                 {options.map((name) => (
                   <option key={name} value={name} className="bg-[#1e2130]">

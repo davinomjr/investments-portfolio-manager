@@ -9,12 +9,13 @@ import { moreText } from "@/lib/cashflow-drilldown";
 import { fetchCashflowSearch } from "@/lib/cashflow-client";
 import { SEARCH_LABEL, SEARCH_PAGE_SIZE, searchRowView, type SearchRowView } from "@/lib/cashflow-search";
 import { MUTED_TEXT_CLASS, TEXT_BUTTON_CLASS } from "@/lib/cashflow-style";
-import { REVIEW_LABEL } from "@/lib/cashflow-review";
+import { REVIEW_LABEL, mergeReviewItems, reloadPages } from "@/lib/cashflow-review";
 import type { CashflowTransaction } from "@/lib/cashflow-types";
 
 type LoadState = {
   items: CashflowTransaction[];
   total: number;
+  // Pages loaded so far; 0 until the first load succeeds.
   page: number;
   status: "loading" | "ready" | "error";
   loadingMore: boolean;
@@ -25,48 +26,71 @@ const INITIAL_STATE: LoadState = { items: [], total: 0, page: 0, status: "loadin
 const TAG_CLASS = "rounded-full border border-white/20 px-2 py-0.5 text-xs text-white/75";
 const CELL_CLASS = "border-t border-white/10 px-2 py-2 align-top";
 const HEAD_CLASS = "px-2 py-2 font-medium";
+const RETRY_BUTTON_CLASS =
+  "rounded-full border border-white/25 px-3 py-1 text-sm text-white/85 hover:border-white/45 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white";
+const RETRY_LABEL = "Retry";
 
 function errorText(error: unknown): string {
   return error instanceof Error && error.message !== "" ? error.message : SEARCH_LABEL.LOAD_FAILED;
 }
 
-// Mounted once per submitted query (the parent keys it by query), so a new search
-// starts from a fresh state and responses for the old query are dropped.
+// Mounted once per submitted query (the parent keys it by query), so a new search starts from
+// a fresh state. A save bumps refreshVersion and reloads the pages already loaded; a failed
+// reload keeps the rows with a Retry.
 export function CashflowSearchResults({ query, onClose }: { query: string; onClose: () => void }) {
   const [state, setState] = useState<LoadState>(INITIAL_STATE);
   const [editing, setEditing] = useState<CashflowTransaction | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  // Mirrors state.page for the fetch effect, which must not re-run when it changes.
+  const loadedPages = useRef(0);
   const mounted = useRef(true);
   const { refreshVersion } = useCashflowOverrides();
 
-  // A save bumps refreshVersion, which reloads the first page; the list stays on screen meanwhile.
   useEffect(() => {
     mounted.current = true;
     let cancelled = false;
-    fetchCashflowSearch(query, 1, SEARCH_PAGE_SIZE)
-      .then((page) => {
-        if (!cancelled) setState({ items: page.items, total: page.total, page: page.page, status: "ready", loadingMore: false, error: null });
+    const pages = reloadPages(loadedPages.current);
+    Promise.all(pages.map((page) => fetchCashflowSearch(query, page, SEARCH_PAGE_SIZE)))
+      .then((results) => {
+        if (cancelled) return;
+        let items: CashflowTransaction[] = [];
+        for (const result of results) items = mergeReviewItems(items, result.items);
+        const last = results[results.length - 1];
+        loadedPages.current = pages.length;
+        setState({ items, total: last.total, page: pages.length, status: "ready", loadingMore: false, error: null });
       })
       .catch((error: unknown) => {
-        if (!cancelled) setState({ ...INITIAL_STATE, status: "error", error: errorText(error) });
+        if (cancelled) return;
+        setState((previous) =>
+          previous.page === 0
+            ? { ...INITIAL_STATE, status: "error", error: errorText(error) }
+            : { ...previous, loadingMore: false, error: errorText(error) },
+        );
       });
     return () => {
       cancelled = true;
       mounted.current = false;
     };
-  }, [query, refreshVersion]);
+  }, [query, refreshVersion, attempt]);
+
+  function retry() {
+    setState((previous) => (previous.page === 0 ? INITIAL_STATE : { ...previous, error: null }));
+    setAttempt((value) => value + 1);
+  }
 
   function loadMore() {
-    if (state.loadingMore) return;
-    const nextPage = state.page + 1;
+    if (state.loadingMore || state.status !== "ready") return;
+    const nextPage = loadedPages.current + 1;
     setState((previous) => ({ ...previous, loadingMore: true, error: null }));
     fetchCashflowSearch(query, nextPage, SEARCH_PAGE_SIZE)
       .then((page) => {
         if (!mounted.current) return;
+        loadedPages.current = nextPage;
         setState((previous) => ({
           ...previous,
-          items: [...previous.items, ...page.items],
+          items: mergeReviewItems(previous.items, page.items),
           total: page.total,
-          page: page.page,
+          page: nextPage,
           loadingMore: false,
         }));
       })
@@ -76,11 +100,11 @@ export function CashflowSearchResults({ query, onClose }: { query: string; onClo
       });
   }
 
-  const more = moreText(state.total, state.items.length);
   if (editing !== null) {
     return <CashflowOverridePanel row={editing} onClose={onClose} onBack={() => setEditing(null)} />;
   }
 
+  const more = moreText(state.total, state.items.length);
   const rows: { view: SearchRowView; onSelect: () => void }[] = state.items.map((item) => ({
     view: searchRowView(item),
     onSelect: () => setEditing(item),
@@ -97,10 +121,13 @@ export function CashflowSearchResults({ query, onClose }: { query: string; onClo
           </p>
         ) : null}
 
-        {state.status === "error" ? (
-          <p role="alert" className="break-words text-sm text-rose-300">
-            {state.error}
-          </p>
+        {state.error !== null ? (
+          <div role="alert" className="mb-3 flex min-w-0 flex-wrap items-center gap-3">
+            <p className="break-words text-sm text-rose-300">{state.error}</p>
+            <button type="button" onClick={retry} className={RETRY_BUTTON_CLASS}>
+              {RETRY_LABEL}
+            </button>
+          </div>
         ) : null}
 
         {state.status === "ready" && rows.length === 0 ? (
@@ -143,12 +170,6 @@ export function CashflowSearchResults({ query, onClose }: { query: string; onClo
               </tbody>
             </table>
           </div>
-        ) : null}
-
-        {state.error !== null && state.status === "ready" ? (
-          <p role="alert" className="mt-3 break-words text-sm text-rose-300">
-            {state.error}
-          </p>
         ) : null}
 
         {more !== null ? (

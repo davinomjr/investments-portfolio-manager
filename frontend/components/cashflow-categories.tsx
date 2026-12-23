@@ -4,7 +4,7 @@ import { useState } from "react";
 import { biggestIncreases, categoryColumns, categoryRows, monthsUsedNote } from "@/lib/cashflow-categories";
 import { CARD_SOLID_BG_CLASS, CELL_BORDER_CLASS, HEADER_CELL_CLASS, MUTED_TEXT_CLASS, STICKY_EDGE_CLASS, TEXT_BUTTON_CLASS } from "@/lib/cashflow-style";
 import type { CategoriesReport } from "@/lib/cashflow-types";
-import type { DrilldownTarget } from "@/lib/cashflow-drilldown";
+import type { DrilldownTarget, DrilldownTotals } from "@/lib/cashflow-drilldown";
 import { sectionTitleId } from "@/components/cashflow-section";
 import { CashflowDrilldown } from "@/components/cashflow-drilldown";
 import { Money } from "@/components/money";
@@ -36,13 +36,18 @@ export function CashflowCategories({ categories }: { categories: CategoriesRepor
     const source = categories.categories[categoryIndex];
     const cell = source.months.find((item) => item.month === month);
     if (cell === undefined) return;
-    setTarget({
-      category: source.category,
-      month,
-      monthTotalCents: cell.cents,
-      averageCents: source.average_cents,
+    setTarget({ category: source.category, month });
+  }
+
+  // Read from the current props on every render, so a refreshed summary updates an open header.
+  function totalsFor(open: DrilldownTarget): DrilldownTotals {
+    const source = categories.categories.find((item) => item.category === open.category);
+    const cell = source?.months.find((item) => item.month === open.month);
+    return {
+      monthTotalCents: cell?.cents ?? 0,
+      averageCents: source?.average_cents ?? null,
       monthsUsed: categories.months_used,
-    });
+    };
   }
 
   return (
@@ -118,7 +123,7 @@ export function CashflowCategories({ categories }: { categories: CategoriesRepor
       </div>
 
       {target !== null ? (
-        <CashflowDrilldown key={`${target.month}|${target.category}`} target={target} onClose={() => setTarget(null)} />
+        <CashflowDrilldown key={`${target.month}|${target.category}`} target={target} totals={totalsFor(target)} onClose={() => setTarget(null)} />
       ) : null}
     </>
   );

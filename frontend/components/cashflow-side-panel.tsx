@@ -17,10 +17,13 @@ export function CashflowSidePanel({
   onClose,
   children,
   footer,
+  closeDisabled = false,
 }: {
   title: string;
   onClose: () => void;
   children: ReactNode;
+  // Set while an action is in flight: the X is disabled and Escape is ignored by the caller.
+  closeDisabled?: boolean;
   // Pinned below the scrolling body, so its buttons stay reachable on short screens.
   footer?: ReactNode;
 }) {
@@ -95,6 +98,7 @@ export function CashflowSidePanel({
           <button
             type="button"
             onClick={onClose}
+            disabled={closeDisabled}
             aria-label={CLOSE_LABEL}
             className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/20 text-white/80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
           >

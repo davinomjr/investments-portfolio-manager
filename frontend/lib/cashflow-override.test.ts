@@ -10,9 +10,10 @@ import {
   categoryOptions,
   categoryRequired,
   formFromRow,
+  formWithKind,
   monthOffsetOptions,
-  preselectedCategory,
   reviewActionFor,
+  type KindChoice,
   type OverrideForm,
   type ReviewAction,
 } from "./cashflow-override";
@@ -179,20 +180,12 @@ describe("buildOverridePatch", () => {
 });
 
 describe("save gate", () => {
-  it("requires a category only for spending and income", () => {
-    expect(categoryRequired(OVERRIDE_KIND.SPENDING, "")).toBe(true);
-    expect(categoryRequired(OVERRIDE_KIND.INCOME, "")).toBe(true);
-    expect(categoryRequired(OVERRIDE_KIND.MOVE, "")).toBe(false);
-    expect(categoryRequired(OVERRIDE_KIND.INVESTMENT_INCOME, "")).toBe(false);
-    expect(categoryRequired(NATURAL_KIND, OVERRIDE_KIND.INCOME)).toBe(true);
-    expect(categoryRequired(NATURAL_KIND, "")).toBe(false);
-  });
-
-  it("preselects the first valid category when the current one does not fit", () => {
-    const r = row();
-    expect(preselectedCategory(formFor(r, { kind: OVERRIDE_KIND.INCOME, category: "fake-spend-b" }), "", CATEGORIES)).toBe("fake-income-a");
-    expect(preselectedCategory(formFor(r, { kind: OVERRIDE_KIND.SPENDING, category: "fake-spend-b" }), "", CATEGORIES)).toBe("fake-spend-b");
-    expect(preselectedCategory(formFor(r, { kind: OVERRIDE_KIND.MOVE, category: "x" }), "", CATEGORIES)).toBe("");
+  it("requires a category only for explicit spending and income", () => {
+    expect(categoryRequired(OVERRIDE_KIND.SPENDING)).toBe(true);
+    expect(categoryRequired(OVERRIDE_KIND.INCOME)).toBe(true);
+    expect(categoryRequired(OVERRIDE_KIND.MOVE)).toBe(false);
+    expect(categoryRequired(OVERRIDE_KIND.INVESTMENT_INCOME)).toBe(false);
+    expect(categoryRequired(NATURAL_KIND)).toBe(false);
   });
 
   it("blocks save and shows a hint when a required category is missing", () => {
@@ -208,5 +201,75 @@ describe("save gate", () => {
   it("allows save for kinds without categories", () => {
     const r = row();
     expect(canSaveOverride(r, formFor(r, { kind: OVERRIDE_KIND.MOVE, category: "" }), CATEGORIES)).toBe(true);
+  });
+
+  it("allows Natural with no category, so the seed mapping applies", () => {
+    const r = row({ override: { category: "", month_offset: null, kind: OVERRIDE_KIND.INCOME, reviewed: true } });
+    expect(canSaveOverride(r, formFor(r, { kind: NATURAL_KIND, category: "" }), CATEGORIES)).toBe(true);
+  });
+
+  it("keeps Uncategorized rows savable for all three review and month actions", () => {
+    const r = row({ category: "Uncategorized", natural_kind: OVERRIDE_KIND.SPENDING });
+    const form = formFor(r, {});
+    expect(canSaveOverride(r, form, CATEGORIES)).toBe(true);
+    expect(buildOverridePatch(r, form, REVIEW_ACTION.MARK_REVIEWED, CATEGORIES)).toEqual({ reviewed: true });
+    expect(canSaveOverride(r, formFor(r, { monthOffset: 1 }), CATEGORIES)).toBe(true);
+    const reviewed = row({ category: "Uncategorized", override: { category: "", month_offset: null, kind: null, reviewed: true } });
+    expect(canSaveOverride(reviewed, formFor(reviewed, {}), CATEGORIES)).toBe(true);
+    expect(buildOverridePatch(reviewed, formFor(reviewed, {}), REVIEW_ACTION.MARK_UNREVIEWED, CATEGORIES)).toEqual({ reviewed: false });
+  });
+
+  it("keeps Mark Reviewed enabled on a not-counted row", () => {
+    const r = row({ natural_kind: "", category: "Uncategorized" });
+    expect(canSaveOverride(r, formFor(r, {}), CATEGORIES)).toBe(true);
+  });
+});
+
+describe("formWithKind", () => {
+  it("restores the stored category when the kind returns to the initial one", () => {
+    const r = row({ category: "fake-spend-a" });
+    const next = formWithKind(r, formFor(r, { kind: OVERRIDE_KIND.MOVE, category: "" }), NATURAL_KIND, CATEGORIES);
+    expect(next).toEqual({ kind: NATURAL_KIND, category: "fake-spend-a", monthOffset: 0 });
+  });
+
+  it("leaves the category empty when the current one does not fit the new kind", () => {
+    const r = row({ category: "fake-spend-a" });
+    expect(formWithKind(r, formFor(r), OVERRIDE_KIND.INCOME, CATEGORIES).category).toBe("");
+    expect(formWithKind(r, formFor(r), OVERRIDE_KIND.SPENDING, CATEGORIES).category).toBe("fake-spend-a");
+  });
+
+  it("clears the category on Natural", () => {
+    const r = row({ override: { category: "fake-spend-a", month_offset: null, kind: OVERRIDE_KIND.SPENDING, reviewed: null } });
+    expect(formWithKind(r, formFor(r, { kind: OVERRIDE_KIND.INCOME }), NATURAL_KIND, CATEGORIES).category).toBe("");
+  });
+
+  it("gives an empty patch for every kind sequence that ends at the initial kind", () => {
+    const kinds: KindChoice[] = [NATURAL_KIND, OVERRIDE_KIND.SPENDING, OVERRIDE_KIND.INCOME, OVERRIDE_KIND.MOVE, OVERRIDE_KIND.INVESTMENT_INCOME];
+    const rows = [
+      row(),
+      row({ category: "Uncategorized", natural_kind: "" }),
+      row({ category: "fake-spend-b", override: { category: "fake-spend-b", month_offset: null, kind: OVERRIDE_KIND.SPENDING, reviewed: null } }),
+      row({ category: "fake-income-a", natural_kind: OVERRIDE_KIND.INCOME, override: { category: "", month_offset: null, kind: OVERRIDE_KIND.INCOME, reviewed: true } }),
+    ];
+    let checked = 0;
+    for (const r of rows) {
+      const initial = formFromRow(r);
+      // Every sequence of up to four kind picks: 5 + 25 + 125 + 625 cases per row.
+      for (let length = 0; length <= 4; length++) {
+        const total = kinds.length ** length;
+        for (let code = 0; code < total; code++) {
+          let form = initial;
+          let remaining = code;
+          for (let step = 0; step < length; step++) {
+            form = formWithKind(r, form, kinds[remaining % kinds.length], CATEGORIES);
+            remaining = Math.floor(remaining / kinds.length);
+          }
+          form = formWithKind(r, form, initial.kind, CATEGORIES);
+          expect(buildOverridePatch(r, form, REVIEW_ACTION.SAVE, CATEGORIES)).toEqual({});
+          checked++;
+        }
+      }
+    }
+    expect(checked).toBe(4 * 781);
   });
 });

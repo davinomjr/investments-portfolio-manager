@@ -4,7 +4,7 @@ import { useState } from "react";
 import { CashflowDrilldown } from "@/components/cashflow-drilldown";
 import { Money } from "@/components/money";
 import { sectionTitleId } from "@/components/cashflow-section";
-import type { DrilldownTarget } from "@/lib/cashflow-drilldown";
+import type { DrilldownTarget, DrilldownTotals } from "@/lib/cashflow-drilldown";
 import { MUTED_TEXT_CLASS, TEXT_BUTTON_CLASS } from "@/lib/cashflow-style";
 import { categoryRowsOf, cardsOf, monthsUsedNote, thisMonthHeading, usualHeader } from "@/lib/cashflow-this-month";
 import type { CategoriesReport, ThisMonth } from "@/lib/cashflow-types";
@@ -20,16 +20,18 @@ export function CashflowThisMonth({ thisMonth, categoriesReport }: { thisMonth: 
 
   // The header total stops at today, so the list is cut to the same day.
   function openCategory(index: number) {
-    const row = thisMonth.categories[index];
-    const average = categoriesReport.categories.find((item) => item.category === row.category);
-    setTarget({
-      category: row.category,
-      month: thisMonth.month,
-      monthTotalCents: row.current_cents,
+    setTarget({ category: thisMonth.categories[index].category, month: thisMonth.month, throughDay: thisMonth.day });
+  }
+
+  // Read from the current props on every render, so a refreshed summary updates an open header.
+  function totalsFor(open: DrilldownTarget): DrilldownTotals {
+    const row = thisMonth.categories.find((item) => item.category === open.category);
+    const average = categoriesReport.categories.find((item) => item.category === open.category);
+    return {
+      monthTotalCents: row?.current_cents ?? 0,
       averageCents: average?.average_cents ?? null,
       monthsUsed: categoriesReport.months_used,
-      throughDay: thisMonth.day,
-    });
+    };
   }
 
   return (
@@ -96,7 +98,7 @@ export function CashflowThisMonth({ thisMonth, categoriesReport }: { thisMonth: 
       )}
 
       {target !== null ? (
-        <CashflowDrilldown key={`${target.month}|${target.category}`} target={target} onClose={() => setTarget(null)} />
+        <CashflowDrilldown key={`${target.month}|${target.category}`} target={target} totals={totalsFor(target)} onClose={() => setTarget(null)} />
       ) : null}
     </div>
   );

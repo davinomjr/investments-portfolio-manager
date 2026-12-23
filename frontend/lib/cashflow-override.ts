@@ -77,23 +77,28 @@ export function reviewActionFor(row: CashflowTransaction): ReviewAction {
   return row.override?.reviewed === true ? REVIEW_ACTION.MARK_UNREVIEWED : REVIEW_ACTION.MARK_REVIEWED;
 }
 
-// Spending and income need a category from the list for that kind. Move and investment take none.
-export function categoryRequired(kind: KindChoice, naturalKind: NaturalKind): boolean {
-  const resolved = kind === NATURAL_KIND ? naturalKind : kind;
-  return resolved === OVERRIDE_KIND.SPENDING || resolved === OVERRIDE_KIND.INCOME;
+// An explicit spending or income kind needs a category from the list. Natural does not: the seed
+// mapping applies, and Move and investment income take none.
+export function categoryRequired(kind: KindChoice): boolean {
+  return kind === OVERRIDE_KIND.SPENDING || kind === OVERRIDE_KIND.INCOME;
 }
 
-// The category to show when the current one does not fit the kind: the first valid one, or "".
-export function preselectedCategory(form: OverrideForm, naturalKind: NaturalKind, categories: OverrideCategories): string {
-  const options = categoryOptions(form.kind, naturalKind, categories);
-  if (options.includes(form.category)) return form.category;
-  return options[0] ?? "";
+// The form after the owner picks a kind. Back on the initial kind restores the stored category.
+// Any other kind keeps the category only when it fits; Natural clears it, so Save sends null.
+export function formWithKind(row: CashflowTransaction, form: OverrideForm, kind: KindChoice, categories: OverrideCategories): OverrideForm {
+  const initial = formFromRow(row);
+  if (kind === initial.kind) return { ...form, kind, category: initial.category };
+  if (kind === NATURAL_KIND) return { ...form, kind, category: "" };
+  const fits = categoryOptions(kind, row.natural_kind, categories).includes(form.category);
+  return { ...form, kind, category: fits ? form.category : "" };
 }
 
-// Save is enabled when nothing needs a category, or the chosen one is valid for the kind.
-// A form with no changes is always savable: Save then only closes.
+// Save is blocked only when the patch would set a kind or category that Save cannot send
+// validly. A month-only change, a review action or Natural never needs a category.
 export function canSaveOverride(row: CashflowTransaction, form: OverrideForm, categories: OverrideCategories): boolean {
-  if (!categoryRequired(form.kind, row.natural_kind)) return true;
+  const patch = buildOverridePatch(row, form, REVIEW_ACTION.SAVE, categories);
+  if (patch.kind === undefined && patch.category === undefined) return true;
+  if (!categoryRequired(form.kind)) return true;
   return categoryOptions(form.kind, row.natural_kind, categories).includes(form.category);
 }
 
