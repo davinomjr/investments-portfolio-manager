@@ -280,6 +280,8 @@ func Migrate(database *sql.DB) error {
 		`ALTER TABLE transaction_overrides ADD COLUMN move_type TEXT;`,
 		// Every reader of category names uses this view, so the seed's kind wins
 		// for a name in both tables. Owner categories are always spending.
+		// CREATE VIEW IF NOT EXISTS keeps the old definition, so a change here
+		// needs DROP VIEW before CREATE VIEW.
 		`CREATE VIEW IF NOT EXISTS cashflow_category_kinds AS
 			SELECT name, kind FROM cashflow_categories
 			UNION ALL

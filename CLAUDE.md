@@ -172,6 +172,7 @@ Managed automatically by Go migrations in `internal/db/db.go`. Tables:
 | `cashflow_categories` | Seed categories (name, kind spending or income), loaded from the embedded seed file; the loader replaces these rows on every start |
 | `cashflow_category_map` | One row per Pluggy category id: its class from a closed set and, for spending and income, the owner category |
 | `cashflow_owner_categories` | Categories the owner creates (name, created_at); always spending; the seed loader never touches them |
+| `cashflow_category_kinds` | View over seed and owner categories, one row per name (seed kind wins); every reader of category names uses it, never the two tables directly |
 | `cashflow_rules` | Owner description rules: position (higher wins), match, account type, direction, class, category, move type, revision; listed by position, then id |
 | `cashflow_meta` | Key/value store for cash flow bookkeeping (a hash of the source configuration, never identifiers) |
 
