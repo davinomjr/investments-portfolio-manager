@@ -90,7 +90,7 @@ func newRulesFlow(t *testing.T) *rulesFlow {
 	}
 	e.h = New(services.New(e.db, cfg), cfg)
 	e.sync()
-	// The first sync stamps a recent history start, which leaves no past month full; move it back as the end-to-end test does.
+	// The first sync stamps a recent history start, which leaves no past month full; move it back so past months count as full.
 	if _, err := e.db.Exec(e2eStampHistorySQL, e2eHistoryStamp, rulesFlowBankID); err != nil {
 		t.Fatalf("set history_first_complete_at: %v", err)
 	}
