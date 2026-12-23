@@ -7,6 +7,7 @@ import {
   formatMonthLong,
   formatMonthName,
   formatMonthShort,
+  shortLabel,
   formatPercentValue,
   formatRatio,
   formatThousands,
@@ -168,6 +169,15 @@ describe("formatMonthName", () => {
 
   it.each(["2026-13", "", null])("invalid input %j shows no value", (input) => {
     expect(formatMonthName(input)).toBe(NO_VALUE);
+  });
+});
+
+describe("shortLabel", () => {
+  it.each([
+    ["2025-12", "Dec 25"],
+    ["2026-01", "Jan 26"],
+  ])("labels %s as %s", (input, want) => {
+    expect(shortLabel(input)).toBe(want);
   });
 });
 

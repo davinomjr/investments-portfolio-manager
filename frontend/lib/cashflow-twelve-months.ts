@@ -1,4 +1,4 @@
-import { formatBrl, formatMonthShort, formatRatio, formatThousands } from "./cashflow-format";
+import { formatBrl, formatRatio, formatThousands, shortLabel } from "./cashflow-format";
 import type { MonthSummary } from "./cashflow-types";
 
 export const TWELVE_MONTH_ROW = {
@@ -49,9 +49,6 @@ const ROW_DEFINITIONS: RowDefinition[] = [
   { key: TWELVE_MONTH_ROW.INVESTMENT_INCOME, label: "Investment Income", depth: DEPTH.TOP, muted: true, kind: KIND.MONEY, read: (m) => m.investment_income_cents },
 ];
 
-const SHORT_YEAR_START = 2;
-const SHORT_YEAR_END = 4;
-
 export type MonthColumn = {
   month: string;
   label: string;
@@ -74,11 +71,6 @@ export type DetailRow = {
   muted: boolean;
   value: string;
 };
-
-// "2026-11" → "Nov 26".
-function shortLabel(month: string): string {
-  return `${formatMonthShort(month)} ${month.slice(SHORT_YEAR_START, SHORT_YEAR_END)}`;
-}
 
 function coverageNoteOf(month: MonthSummary): string | null {
   if (month.accounts_covered >= month.accounts_in_scope) return null;
