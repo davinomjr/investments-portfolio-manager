@@ -21,7 +21,7 @@ const (
 )
 
 const (
-	categoryUncategorized = "Uncategorized"
+	categoryUncategorized = db.UncategorizedCategory
 	subOwnTransfer        = "own_transfer"
 	subOtherManual        = "other_manual"
 	subCardPayment        = classCardPayment

@@ -589,13 +589,12 @@ func isASCIIDigit(c byte) bool {
 }
 
 // The masks live in piimask so the cash flow name check uses the same rules.
-var (
-	maskCPFLikeDigits = piimask.CPFLikeDigits
-	maskPaddedCPFRuns = piimask.PaddedCPFRuns
-)
+func maskCPFLikeDigits(s string) string { return piimask.CPFLikeDigits(s) }
+
+func maskPaddedCPFRuns(s string) string { return piimask.PaddedCPFRuns(s) }
 
 // maskDescriptionPII applies both masks. The passes never touch the same digit
 // run, so their order does not matter, and running it twice changes nothing.
 func maskDescriptionPII(s string) string {
-	return maskCPFLikeDigits(maskPaddedCPFRuns(s))
+	return piimask.Description(s)
 }

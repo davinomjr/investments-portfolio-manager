@@ -99,6 +99,44 @@ func TestValidateNewCashflowCategoryName(t *testing.T) {
 	}
 }
 
+func TestValidateNewCashflowCategoryNameLengthAndSpacing(t *testing.T) {
+	database := openMigrated(t)
+	cases := []struct {
+		name        string
+		want        string
+		wantInvalid bool
+	}{
+		{name: strings.Repeat("é", 30), want: strings.Repeat("é", 30)},
+		{name: strings.Repeat("é", 31), wantInvalid: true},
+		{name: "Fake\u00a0Pets", wantInvalid: true},
+		{name: "Fake\u2028Pets", wantInvalid: true},
+		{name: "Fake\u3000Pets", wantInvalid: true},
+		{name: "\u00a0Fake Pets\u00a0", want: "Fake Pets"},
+		{name: "Fake  Pets", wantInvalid: true},
+		{name: "Fake   Pets", wantInvalid: true},
+		{name: "Fake Pets", want: "Fake Pets"},
+		{name: "\u0301", wantInvalid: true},
+		{name: " \u0303\u0308 ", wantInvalid: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := ValidateNewCashflowCategoryName(database, tc.name)
+			if tc.wantInvalid {
+				if !errors.Is(err, ErrInvalidCashflowCategoryName) {
+					t.Fatalf("err = %v, want invalid", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("err = %v", err)
+			}
+			if got != tc.want {
+				t.Fatalf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestInsertNewCashflowOwnerCategoryStoresTrimmedName(t *testing.T) {
 	database := openMigrated(t)
 	tx, err := database.Begin()

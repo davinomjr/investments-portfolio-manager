@@ -12,9 +12,11 @@ import (
 	"investments-portfolio-manager/backend/internal/textfold"
 )
 
+// UncategorizedCategory is the label for rows no rule or override names. No owner category may take it.
+const UncategorizedCategory = "Uncategorized"
+
 const (
 	cashflowCategoryNameMaxRunes = 30
-	cashflowUncategorizedName    = "Uncategorized"
 	cashflowListCategoryNamesSQL = `SELECT name FROM cashflow_category_kinds ORDER BY name`
 	cashflowListCategoryNamesErr = "list cashflow category names"
 )
@@ -32,8 +34,8 @@ func (e *CashflowCategoryTakenError) Error() string {
 	return "category already exists"
 }
 
-// checkCashflowCategoryName applies the rules that need no database. Control and format characters are
-// refused because they make two names look alike; internal spaces are kept, as the fold does not collapse them.
+// checkCashflowCategoryName applies the rules that need no database. Only a single ASCII space may sit inside
+// a name: other spaces and control or format characters would make two names look alike.
 func checkCashflowCategoryName(name string) (string, error) {
 	trimmed := strings.TrimSpace(name)
 	if !utf8.ValidString(trimmed) {
@@ -43,15 +45,19 @@ func checkCashflowCategoryName(name string) (string, error) {
 		return "", ErrInvalidCashflowCategoryName
 	}
 	for _, r := range trimmed {
-		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || (unicode.IsSpace(r) && r != ' ') {
 			return "", ErrInvalidCashflowCategoryName
 		}
+	}
+	if strings.Contains(trimmed, "  ") {
+		return "", ErrInvalidCashflowCategoryName
 	}
 	// A masked name would show something other than what was typed, and it must not carry tax IDs.
 	if piimask.Description(trimmed) != trimmed {
 		return "", ErrInvalidCashflowCategoryName
 	}
-	if textfold.Fold(trimmed) == textfold.Fold(cashflowUncategorizedName) {
+	folded := textfold.Fold(trimmed)
+	if folded == "" || folded == textfold.Fold(UncategorizedCategory) {
 		return "", ErrInvalidCashflowCategoryName
 	}
 	return trimmed, nil
