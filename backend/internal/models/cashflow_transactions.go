@@ -3,14 +3,17 @@ package models
 // CashflowTransaction is one stored row with its classification. Cents is the cash effect
 // on the owner (a card account's stored sign is already flipped).
 type CashflowTransaction struct {
-	ID             string                       `json:"id"`
-	AccountID      string                       `json:"account_id"`
-	Account        string                       `json:"account"`
-	AccountType    string                       `json:"account_type"`
-	Date           string                       `json:"date"`
-	Description    string                       `json:"description"`
-	Cents          int64                        `json:"cents"`
-	Bucket         string                       `json:"bucket"`
+	ID          string `json:"id"`
+	AccountID   string `json:"account_id"`
+	Account     string `json:"account"`
+	AccountType string `json:"account_type"`
+	Date        string `json:"date"`
+	Description string `json:"description"`
+	Cents       int64  `json:"cents"`
+	Bucket      string `json:"bucket"`
+	// NaturalKind is the row's kind without the owner's override or the committed hold-out:
+	// spending, income, move, investment_income, or "" when not counted yet.
+	NaturalKind    string                       `json:"natural_kind"`
 	Sub            string                       `json:"sub"`
 	Category       string                       `json:"category"`
 	ReviewReason   string                       `json:"review_reason"`

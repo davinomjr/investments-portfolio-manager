@@ -1,6 +1,14 @@
+import { CASHFLOW_LOAD_FAILED_MESSAGE, CashflowFetchError } from "./cashflow-messages";
 import type { CashflowSummary } from "./cashflow-types";
 
 export type { CashflowSummary } from "./cashflow-types";
+export {
+  CASHFLOW_LOAD_FAILED_MESSAGE,
+  CASHFLOW_NOT_SIGNED_IN_MESSAGE,
+  CASHFLOW_UNAVAILABLE_MESSAGE,
+  CashflowFetchError,
+  cashflowErrorMessage,
+} from "./cashflow-messages";
 
 export type Position = {
   ticker: string;
@@ -288,29 +296,6 @@ export async function removePosition(ticker: string): Promise<void> {
   if (!response.ok && response.status !== 204) {
     const payload = await response.json().catch(() => ({}));
     throw new Error(payload.detail ?? "Failed to remove position.");
-  }
-}
-
-// Messages are fixed per status so a backend error body never reaches the page.
-export const CASHFLOW_UNAVAILABLE_MESSAGE = "Cash flow is unavailable right now.";
-export const CASHFLOW_NOT_SIGNED_IN_MESSAGE = "Not signed in.";
-export const CASHFLOW_LOAD_FAILED_MESSAGE = "Could not load cash flow.";
-const STATUS_INTERNAL_ERROR = 500;
-const STATUS_UNAUTHORIZED = 401;
-
-export function cashflowErrorMessage(status: number): string {
-  if (status === STATUS_INTERNAL_ERROR) return CASHFLOW_UNAVAILABLE_MESSAGE;
-  if (status === STATUS_UNAUTHORIZED) return CASHFLOW_NOT_SIGNED_IN_MESSAGE;
-  return CASHFLOW_LOAD_FAILED_MESSAGE;
-}
-
-export class CashflowFetchError extends Error {
-  readonly status: number;
-
-  constructor(status: number, message: string = cashflowErrorMessage(status)) {
-    super(message);
-    this.name = "CashflowFetchError";
-    this.status = status;
   }
 }
 

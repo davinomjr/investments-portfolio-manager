@@ -42,6 +42,8 @@ type cashflowData struct {
 	Classes        map[string]cashflowClassEntry
 	Markers        []string
 	SeedCategories map[string]bool
+	// Seed categories of kind income, copied into every classifier input.
+	IncomeCategories map[string]bool
 }
 
 type cashflowClassified struct {
@@ -61,7 +63,11 @@ func (s *Service) loadCashflow(ctx context.Context) (cashflowData, error) {
 	if err != nil {
 		return cashflowData{}, err
 	}
-	data := cashflowData{Today: today, Classes: classes, Markers: s.Config.Cashflow.LiquidityMarkers, SeedCategories: seed}
+	_, income, err := s.loadCashflowCategoryKinds(ctx)
+	if err != nil {
+		return cashflowData{}, err
+	}
+	data := cashflowData{Today: today, Classes: classes, Markers: s.Config.Cashflow.LiquidityMarkers, SeedCategories: seed, IncomeCategories: income}
 
 	items := s.Config.PluggyItemIDs
 	if len(items) == 0 {
@@ -229,6 +235,7 @@ func (d cashflowData) classifyAll() []cashflowClassified {
 // category. An empty seed (hand-built data, or a database with no seed rows) means no seed
 // check, so nothing changes; without this an empty table would drop every override.
 func (d cashflowData) effectiveInput(in cashflowInput) cashflowInput {
+	in.IncomeCategories = d.IncomeCategories
 	if len(d.SeedCategories) == 0 || in.Override == nil || in.Override.Category == "" || d.SeedCategories[in.Override.Category] {
 		return in
 	}

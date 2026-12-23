@@ -110,6 +110,8 @@ type cashflowInput struct {
 	Classes     map[string]cashflowClassEntry
 	Markers     []string
 	Today       string // BRT YYYY-MM-DD
+	// Seed categories of kind income. An override category in this set replaces a source income category.
+	IncomeCategories map[string]bool
 }
 
 type cashflowResult struct {
@@ -164,6 +166,9 @@ func classifyCashflow(in cashflowInput) cashflowResult {
 	if in.AccountType == accountTypeBank && in.Row.Type == txTypeCredit {
 		if category, ok := cashflowSourceCategory(in.Row.SourceClass); ok {
 			res.Bucket, res.Category = bucketIncome, category
+			if in.Override != nil && in.IncomeCategories[in.Override.Category] {
+				res.Category = in.Override.Category
+			}
 			return res
 		}
 	}

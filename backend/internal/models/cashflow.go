@@ -230,6 +230,14 @@ type CashflowSummary struct {
 	Warnings           []CashflowWarning              `json:"warnings"`
 	InvestedUnreliable bool                           `json:"invested_unreliable"`
 	Observability      CashflowObservability          `json:"observability"`
+	OverrideCategories CashflowOverrideCategories     `json:"override_categories"`
+}
+
+// CashflowOverrideCategories lists the seeded category names an owner override can pick, by
+// kind. Both lists are sorted by name and never nil; "Uncategorized" is never listed.
+type CashflowOverrideCategories struct {
+	Spending []string `json:"spending"`
+	Income   []string `json:"income"`
 }
 
 // CashflowMoves holds, for each month in Months, the centavos that only moved.
