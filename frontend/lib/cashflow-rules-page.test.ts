@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { RULES_PAGE_LABEL, ruleCardView, ruleCountText, ruleMatchLine, ruleResultText, ruleScopeText } from "./cashflow-rules-page";
+import {
+  RULES_PAGE_LABEL,
+  rowsEmptyText,
+  ruleCardView,
+  ruleCountText,
+  ruleMatchLine,
+  ruleResultText,
+  ruleScopeText,
+  rulesLoadError,
+} from "./cashflow-rules-page";
 import type { CashflowRuleView } from "./cashflow-types";
 
 function rule(overrides: Partial<CashflowRuleView> = {}): CashflowRuleView {
@@ -107,5 +116,24 @@ describe("ruleCardView", () => {
 describe("rules page labels", () => {
   it("keeps the import note in the words the owner reads", () => {
     expect(RULES_PAGE_LABEL.IMPORTED).toBe("Imported. Keep CASHFLOW_RULES unchanged until rollback is no longer needed.");
+  });
+});
+
+describe("rulesLoadError", () => {
+  it("names the save when the read follows one", () => {
+    expect(rulesLoadError(true, "Could not load cash flow.")).toBe("Saved, but the rules could not be refreshed.");
+  });
+
+  it("keeps the read's own message when nothing was saved", () => {
+    expect(rulesLoadError(false, "Could not load cash flow.")).toBe("Could not load cash flow.");
+  });
+});
+
+describe("rowsEmptyText", () => {
+  it.each([
+    [true, "This rule is not working, so it applies to no transactions."],
+    [false, "No transactions match this rule."],
+  ])("skipped %s reads %j", (skipped, expected) => {
+    expect(rowsEmptyText(skipped)).toBe(expected);
   });
 });

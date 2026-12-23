@@ -8,7 +8,7 @@ import { fetchCashflowTransactions } from "@/lib/cashflow-client";
 import { formatBrl } from "@/lib/cashflow-format";
 import { mergeReviewItems } from "@/lib/cashflow-review";
 import { HOVER_BUTTON_CLASS, HOVER_CELL_CLASS, MUTED_TEXT_CLASS } from "@/lib/cashflow-style";
-import { RULE_ROWS_PAGE_SIZE, RULES_PAGE_LABEL } from "@/lib/cashflow-rules-page";
+import { RULE_ROWS_PAGE_SIZE, RULES_PAGE_LABEL, rowsEmptyText } from "@/lib/cashflow-rules-page";
 import type { CashflowTransaction } from "@/lib/cashflow-types";
 
 type RowsState = {
@@ -36,7 +36,18 @@ function errorText(error: unknown): string {
 
 // The rows one stored rule decides, in every month. Read only: a row opens no override form here. Amounts are the
 // bank's cash effect, so a purchase is negative, and they hide with the rest of the page's money.
-export function CashflowRuleRows({ ruleId, heading, onClose }: { ruleId: string; heading: string; onClose: () => void }) {
+export function CashflowRuleRows({
+  ruleId,
+  heading,
+  skipped,
+  onClose,
+}: {
+  ruleId: string;
+  heading: string;
+  // A skipped rule decides no rows; its empty list says so instead of reporting no match.
+  skipped: boolean;
+  onClose: () => void;
+}) {
   const [state, setState] = useState<RowsState>(INITIAL_STATE);
   const [attempt, setAttempt] = useState(0);
 
@@ -105,7 +116,7 @@ export function CashflowRuleRows({ ruleId, heading, onClose }: { ruleId: string;
         ) : null}
 
         {state.status === "ready" && state.items.length === 0 ? (
-          <p className={`break-words text-sm ${MUTED_TEXT_CLASS}`}>{RULES_PAGE_LABEL.ROWS_EMPTY}</p>
+          <p className={`break-words text-sm ${MUTED_TEXT_CLASS}`}>{rowsEmptyText(skipped)}</p>
         ) : null}
 
         {state.items.length > 0 ? (

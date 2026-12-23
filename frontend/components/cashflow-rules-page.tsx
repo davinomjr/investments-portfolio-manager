@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { CashflowOverrideProvider } from "@/components/cashflow-override-context";
 import { PreviewGateProvider } from "@/components/cashflow-preview-gate";
 import { CashflowRuleForm } from "@/components/cashflow-rule-form";
@@ -11,70 +11,101 @@ import { CashflowRulesImportBanner } from "@/components/cashflow-rules-import-ba
 import { fetchCashflowRules, fetchCashflowSummaryClient } from "@/lib/cashflow-client";
 import { CASHFLOW_LOAD_FAILED_MESSAGE, CashflowFetchError, STATUS_UNAUTHORIZED } from "@/lib/cashflow-messages";
 import { createRequestGate } from "@/lib/cashflow-refresh";
-import { RULES_PAGE_LABEL, ruleCardView } from "@/lib/cashflow-rules-page";
+import { RULES_PAGE_LABEL, ruleCardView, rulesLoadError } from "@/lib/cashflow-rules-page";
 import { HOVER_BUTTON_CLASS, HOVER_TINT_CLASS, MUTED_TEXT_CLASS, TEXT_BUTTON_CLASS } from "@/lib/cashflow-style";
 import type { CashflowRuleView, CashflowRulesList, OverrideCategories } from "@/lib/cashflow-types";
 
-type PageData = { rules: CashflowRulesList; categories: OverrideCategories };
-type LoadState = { status: "loading" | "ready" | "error"; data: PageData | null; error: string | null };
+// The rules and the category lists load separately: a failed summary read does not hide the rules.
+type RulesState = {
+  status: "loading" | "ready" | "error";
+  rules: CashflowRulesList | null;
+  error: string | null;
+  // Set after a save whose reload failed, until a read succeeds.
+  saved: boolean;
+};
+type CategoriesState = { categories: OverrideCategories | null; error: string | null };
 
-const INITIAL_STATE: LoadState = { status: "loading", data: null, error: null };
-const NEW_BUTTON_CLASS = `rounded-2xl border border-amber-300/60 bg-amber-300/15 px-4 py-2 text-sm font-medium text-amber-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white ${HOVER_BUTTON_CLASS}`;
+const INITIAL_RULES: RulesState = { status: "loading", rules: null, error: null, saved: false };
+const INITIAL_CATEGORIES: CategoriesState = { categories: null, error: null };
+const EMPTY_CATEGORIES: OverrideCategories = { spending: [], income: [] };
+const NEW_BUTTON_CLASS = `rounded-2xl border border-amber-300/60 bg-amber-300/15 px-4 py-2 text-sm font-medium text-amber-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white disabled:cursor-not-allowed disabled:opacity-50 ${HOVER_BUTTON_CLASS}`;
 const RETRY_BUTTON_CLASS = `rounded-full border border-rose-200/50 px-3 py-1 text-sm text-rose-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white ${HOVER_TINT_CLASS}`;
 const CARD_CLASS = `flex w-full min-w-0 flex-col gap-2 rounded-2xl border border-white/10 bg-white/5 p-4 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-white ${HOVER_BUTTON_CLASS}`;
+const ALERT_CLASS = "flex min-w-0 flex-wrap items-center gap-3 rounded-2xl border border-rose-300/40 bg-rose-500/10 p-4 text-sm text-rose-100";
 
 function errorMessage(error: unknown): string {
   return error instanceof CashflowFetchError ? error.message : CASHFLOW_LOAD_FAILED_MESSAGE;
 }
 
 // The stored rules, newest first as the server lists them, with the shared rule form for a new rule and the
-// rows of a tapped card. Both reads run on mount; a save reloads them, and a failed reload keeps the list with a Retry.
+// rows of a tapped card. A save reloads both reads; a failed reload keeps what is on screen and offers a Retry.
 export function CashflowRulesPage() {
   const router = useRouter();
-  const [state, setState] = useState<LoadState>(INITIAL_STATE);
+  const [rules, setRules] = useState<RulesState>(INITIAL_RULES);
+  const [categoryState, setCategoryState] = useState<CategoriesState>(INITIAL_CATEGORIES);
   const [creating, setCreating] = useState(false);
   const [openRule, setOpenRule] = useState<CashflowRuleView | null>(null);
-  // Only the newest read may apply, so an older response cannot overwrite a newer list.
-  const gate = useRef(createRequestGate()).current;
+  // Only the newest read of each kind may apply, so an older response cannot overwrite a newer one.
+  const rulesGate = useRef(createRequestGate()).current;
+  const categoriesGate = useRef(createRequestGate()).current;
 
-  const load = useCallback(() => {
-    const id = gate.next();
-    setState((previous) => ({ ...previous, status: "loading", error: null }));
-    return Promise.all([fetchCashflowRules(), fetchCashflowSummaryClient()])
-      .then(([rules, summary]) => {
-        if (!gate.isLatest(id)) return;
-        setState({ status: "ready", data: { rules, categories: summary.override_categories }, error: null });
+  const signedOut = useCallback(
+    (error: unknown) => error instanceof CashflowFetchError && error.status === STATUS_UNAUTHORIZED,
+    [],
+  );
+
+  const loadRules = useCallback(
+    (afterSave = false) => {
+      const id = rulesGate.next();
+      setRules((previous) => ({ ...previous, status: "loading" }));
+      return fetchCashflowRules()
+        .then((list) => {
+          if (!rulesGate.isLatest(id)) return;
+          setRules({ status: "ready", rules: list, error: null, saved: false });
+        })
+        .catch((error: unknown) => {
+          if (!rulesGate.isLatest(id)) return;
+          if (signedOut(error)) {
+            router.replace("/login");
+            return;
+          }
+          setRules((previous) => {
+            const saved = afterSave || previous.saved;
+            return { ...previous, status: "error", error: rulesLoadError(saved, errorMessage(error)), saved };
+          });
+        });
+    },
+    [rulesGate, router, signedOut],
+  );
+
+  const loadCategories = useCallback(() => {
+    const id = categoriesGate.next();
+    return fetchCashflowSummaryClient()
+      .then((summary) => {
+        if (!categoriesGate.isLatest(id)) return;
+        setCategoryState({ categories: summary.override_categories, error: null });
       })
       .catch((error: unknown) => {
-        if (!gate.isLatest(id)) return;
-        if (error instanceof CashflowFetchError && error.status === STATUS_UNAUTHORIZED) {
+        if (!categoriesGate.isLatest(id)) return;
+        if (signedOut(error)) {
           router.replace("/login");
           return;
         }
-        setState((previous) => ({ ...previous, status: "error", error: errorMessage(error) }));
+        // Keeps the categories already loaded; only a first load leaves New Rule off.
+        setCategoryState((previous) => ({ ...previous, error: RULES_PAGE_LABEL.CATEGORIES_FAILED }));
       });
-  }, [gate, router]);
+  }, [categoriesGate, router, signedOut]);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    void loadRules();
+    void loadCategories();
+  }, [loadRules, loadCategories]);
 
-  // The rule form asks for category lists only after a refused name; the rules list is left as it is.
-  const refreshCategories = useCallback(() => {
-    return fetchCashflowSummaryClient()
-      .then((summary) => {
-        setState((previous) => (previous.data === null ? previous : { ...previous, data: { ...previous.data, categories: summary.override_categories } }));
-      })
-      .catch((error: unknown) => {
-        if (error instanceof CashflowFetchError && error.status === STATUS_UNAUTHORIZED) router.replace("/login");
-      });
-  }, [router]);
-
-  const data = state.data;
-  const categories = data?.categories ?? { spending: [], income: [] };
+  const list = rules.rules;
+  const categories = categoryState.categories ?? EMPTY_CATEGORIES;
 
   return (
-    <CashflowOverrideProvider categories={categories} onSaved={() => void load()} onRefreshCategories={refreshCategories}>
+    <CashflowOverrideProvider categories={categories} onSaved={() => void loadRules(true)} onRefreshCategories={loadCategories}>
       <PreviewGateProvider>
         <main className="mx-auto flex min-h-screen max-w-7xl flex-col gap-6 px-4 py-8 md:gap-8 md:px-10 md:py-10">
           <header className="flex min-w-0 flex-col gap-3">
@@ -85,36 +116,50 @@ export function CashflowRulesPage() {
             </p>
             <div className="flex min-w-0 flex-wrap items-end justify-between gap-3">
               <h1 className="min-w-0 break-words text-3xl font-semibold leading-tight sm:text-4xl md:text-5xl">{RULES_PAGE_LABEL.HEADING}</h1>
-              <button type="button" onClick={() => setCreating(true)} className={NEW_BUTTON_CLASS}>
+              <button
+                type="button"
+                onClick={() => setCreating(true)}
+                disabled={categoryState.categories === null}
+                className={NEW_BUTTON_CLASS}
+              >
                 {RULES_PAGE_LABEL.NEW_RULE}
               </button>
             </div>
           </header>
 
-          {data !== null ? <CashflowRulesImportBanner status={data.rules.rules_import} /> : null}
-
-          {data !== null && data.rules.imported ? <p className={`break-words text-sm ${MUTED_TEXT_CLASS}`}>{RULES_PAGE_LABEL.IMPORTED}</p> : null}
-
-          {state.status === "loading" && data === null ? (
-            <p role="status" className={`text-sm ${MUTED_TEXT_CLASS}`}>
-              {RULES_PAGE_LABEL.LOADING}
-            </p>
-          ) : null}
-
-          {state.error !== null ? (
-            <div role="alert" className="flex min-w-0 flex-wrap items-center gap-3 rounded-2xl border border-rose-300/40 bg-rose-500/10 p-4 text-sm text-rose-100">
-              <p className="min-w-0 break-words">{state.error}</p>
-              <button type="button" onClick={() => void load()} className={RETRY_BUTTON_CLASS}>
+          {categoryState.error !== null ? (
+            <div role="alert" className={ALERT_CLASS}>
+              <p className="min-w-0 break-words">{categoryState.error}</p>
+              <button type="button" onClick={() => void loadCategories()} className={RETRY_BUTTON_CLASS}>
                 {RULES_PAGE_LABEL.RETRY}
               </button>
             </div>
           ) : null}
 
-          {data !== null && data.rules.rules.length === 0 ? <p className={`break-words text-sm ${MUTED_TEXT_CLASS}`}>{RULES_PAGE_LABEL.EMPTY}</p> : null}
+          {list !== null ? <CashflowRulesImportBanner status={list.rules_import} /> : null}
 
-          {data !== null && data.rules.rules.length > 0 ? (
+          {list !== null && list.imported ? <p className={`break-words text-sm ${MUTED_TEXT_CLASS}`}>{RULES_PAGE_LABEL.IMPORTED}</p> : null}
+
+          {rules.status === "loading" && list === null ? (
+            <p role="status" className={`text-sm ${MUTED_TEXT_CLASS}`}>
+              {RULES_PAGE_LABEL.LOADING}
+            </p>
+          ) : null}
+
+          {rules.error !== null ? (
+            <div role="alert" className={ALERT_CLASS}>
+              <p className="min-w-0 break-words">{rules.error}</p>
+              <button type="button" onClick={() => void loadRules()} className={RETRY_BUTTON_CLASS}>
+                {RULES_PAGE_LABEL.RETRY}
+              </button>
+            </div>
+          ) : null}
+
+          {list !== null && list.rules.length === 0 ? <p className={`break-words text-sm ${MUTED_TEXT_CLASS}`}>{RULES_PAGE_LABEL.EMPTY}</p> : null}
+
+          {list !== null && list.rules.length > 0 ? (
             <ul className="grid list-none gap-3 md:grid-cols-2">
-              {data.rules.rules.map((rule) => {
+              {list.rules.map((rule) => {
                 const view = ruleCardView(rule);
                 return (
                   <li key={view.id} className="min-w-0">
@@ -141,7 +186,12 @@ export function CashflowRulesPage() {
         </main>
 
         {openRule !== null ? (
-          <CashflowRuleRows ruleId={openRule.id} heading={ruleCardView(openRule).matchLine} onClose={() => setOpenRule(null)} />
+          <CashflowRuleRows
+            ruleId={openRule.id}
+            heading={ruleCardView(openRule).matchLine}
+            skipped={ruleCardView(openRule).skipped}
+            onClose={() => setOpenRule(null)}
+          />
         ) : null}
 
         {creating ? (
@@ -150,7 +200,8 @@ export function CashflowRulesPage() {
             onBack={() => setCreating(false)}
             onSaved={() => {
               setCreating(false);
-              void load();
+              void loadRules(true);
+              void loadCategories();
             }}
           />
         ) : null}

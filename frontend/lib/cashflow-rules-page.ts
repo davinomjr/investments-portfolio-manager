@@ -12,6 +12,9 @@ export const RULES_PAGE_LABEL = {
   IMPORTED: "Imported. Keep CASHFLOW_RULES unchanged until rollback is no longer needed.",
   ROWS_HEADING: "Matching Transactions",
   ROWS_EMPTY: "No transactions match this rule.",
+  ROWS_NOT_WORKING: "This rule is not working, so it applies to no transactions.",
+  SAVED_REFRESH_FAILED: "Saved, but the rules could not be refreshed.",
+  CATEGORIES_FAILED: "Could not load the categories. New Rule stays off until they load.",
   ROWS_LOADING: "Loading transactions…",
   ROWS_LOAD_FAILED: "Could not load transactions.",
 } as const;
@@ -99,4 +102,15 @@ export function ruleCardView(rule: CashflowRuleView): RuleCardView {
     skipped,
     reason: rule.invalid_reason,
   };
+}
+
+// After a save the list reads again. A failed read then says the save happened, so the owner does not save twice.
+// Once shown, the same text stays until a read succeeds.
+export function rulesLoadError(savedBefore: boolean, message: string): string {
+  return savedBefore ? RULES_PAGE_LABEL.SAVED_REFRESH_FAILED : message;
+}
+
+// A skipped rule decides no rows, so an empty list is not a "no match" result.
+export function rowsEmptyText(skipped: boolean): string {
+  return skipped ? RULES_PAGE_LABEL.ROWS_NOT_WORKING : RULES_PAGE_LABEL.ROWS_EMPTY;
 }
