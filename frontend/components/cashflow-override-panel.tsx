@@ -22,7 +22,7 @@ import {
   type KindChoice,
   type OverrideForm,
 } from "@/lib/cashflow-override";
-import { HOVER_BUTTON_CLASS, MUTED_TEXT_CLASS, TEXT_BUTTON_CLASS } from "@/lib/cashflow-style";
+import { HOVER_AMBER_BUTTON_CLASS, HOVER_BUTTON_CLASS, MUTED_TEXT_CLASS, TEXT_BUTTON_CLASS } from "@/lib/cashflow-style";
 import { OVERRIDE_KIND, type CashflowTransaction } from "@/lib/cashflow-types";
 
 const PANEL_TITLE = "Edit transaction";
@@ -54,9 +54,9 @@ const FIELD_LABEL_CLASS = "block text-xs uppercase tracking-[0.2em] text-white/6
 const CONTROL_CLASS =
   "mt-1 w-full min-w-0 rounded-xl border border-white/20 bg-white/5 px-3 py-2 text-sm text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-white disabled:opacity-60 [color-scheme:dark]";
 const BUTTON_BASE_CLASS =
-  `rounded-2xl border px-4 py-2 text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-white disabled:cursor-not-allowed disabled:opacity-50 ${HOVER_BUTTON_CLASS}`;
-const BUTTON_SECONDARY_CLASS = `${BUTTON_BASE_CLASS} border-white/20`;
-const BUTTON_PRIMARY_CLASS = `${BUTTON_BASE_CLASS} border-amber-300/60 bg-amber-300/15 text-amber-100`;
+  "rounded-2xl border px-4 py-2 text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-white disabled:cursor-not-allowed disabled:opacity-50";
+const BUTTON_SECONDARY_CLASS = `${BUTTON_BASE_CLASS} border-white/20 ${HOVER_BUTTON_CLASS}`;
+const BUTTON_PRIMARY_CLASS = `${BUTTON_BASE_CLASS} border-amber-300/60 bg-amber-300/15 text-amber-100 ${HOVER_AMBER_BUTTON_CLASS}`;
 const ERROR_TEXT_CLASS = "break-words text-sm text-rose-300";
 const HINT_TEXT_CLASS = `break-words text-sm ${MUTED_TEXT_CLASS}`;
 

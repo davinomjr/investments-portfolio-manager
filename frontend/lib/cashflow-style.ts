@@ -11,18 +11,22 @@ export const HOVER_TINT_CLASS = "[@media(hover:hover)]:hover:bg-white/5";
 export const HOVER_ROW_CLASS = `group ${HOVER_TINT_CLASS}`;
 export const HOVER_CELL_CLASS = HOVER_TINT_CLASS;
 // The sticky cell's solid background hides the row tint, so it repeats the tint as a solid colour:
-// the card's #353745 with bg-white/5 on top.
+// the card's solid background with bg-white/5 on top.
 export const HOVER_STICKY_CLASS = "[@media(hover:hover)]:group-hover:bg-[#3f414e]";
 export const HOVER_CHIP_CLASS = "[@media(hover:hover)]:hover:border-white/40 [@media(hover:hover)]:hover:bg-white/10";
-// `enabled:` keeps disabled buttons from lighting up.
+// Amber for the buttons and pills that already carry the amber look.
+export const HOVER_AMBER_CHIP_CLASS = "[@media(hover:hover)]:hover:border-amber-300/80 [@media(hover:hover)]:hover:bg-amber-300/25";
+// Disabled and aria-disabled (loading) buttons keep their resting look.
 export const HOVER_BUTTON_CLASS =
-  "[@media(hover:hover)]:enabled:hover:border-white/40 [@media(hover:hover)]:enabled:hover:bg-white/10 [@media(hover:hover)]:enabled:hover:text-white";
+  "[@media(hover:hover)]:[&:not(:disabled):not([aria-disabled=true])]:hover:border-white/40 [@media(hover:hover)]:[&:not(:disabled):not([aria-disabled=true])]:hover:bg-white/10 [@media(hover:hover)]:[&:not(:disabled):not([aria-disabled=true])]:hover:text-white";
+export const HOVER_AMBER_BUTTON_CLASS =
+  "[@media(hover:hover)]:[&:not(:disabled):not([aria-disabled=true])]:hover:border-amber-300/80 [@media(hover:hover)]:[&:not(:disabled):not([aria-disabled=true])]:hover:bg-amber-300/25 [@media(hover:hover)]:[&:not(:disabled):not([aria-disabled=true])]:hover:text-amber-50";
 
 // A name that opens a panel: looks like text, underlines on hover and shows a focus ring.
 export const TEXT_BUTTON_CLASS =
-  "text-left underline-offset-2 [@media(hover:hover)]:hover:underline [@media(hover:hover)]:hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-white";
+  "text-left underline-offset-2 [@media(hover:hover)]:[&:not([aria-disabled=true])]:hover:underline [@media(hover:hover)]:[&:not([aria-disabled=true])]:hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-white";
 
-// The card's bg-white/10 blended over the page gradient (#1e2130), as a solid
+// The card's bg-white/10 blended over the dark page gradient, as a solid
 // colour, so scrolled cells in a sticky column do not show through.
 export const CARD_SOLID_BG_CLASS = "bg-[#353745]";
 
