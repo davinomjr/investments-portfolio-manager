@@ -6,8 +6,9 @@ import (
 	"investments-portfolio-manager/backend/internal/models"
 )
 
-// cashflowRuleCounts counts, per configured rule, the rows it decided and the rows whose
-// outcome it changed against the same row without rules. Output follows the configured order.
+// cashflowRuleCounts counts, per configured rule, the rows it decided, the rows whose outcome it
+// changed against the same row without rules, and the rows it would decide but for a category-only
+// edit. Each row counts under the first rule that takes it. Output follows the configured order.
 func (d cashflowData) cashflowRuleCounts(rows []cashflowClassified) []models.CashflowRuleCounts {
 	out := make([]models.CashflowRuleCounts, 0, len(d.Rules))
 	index := make(map[string]int, len(d.Rules))
@@ -16,16 +17,18 @@ func (d cashflowData) cashflowRuleCounts(rows []cashflowClassified) []models.Cas
 		out = append(out, models.CashflowRuleCounts{ID: r.Rule.ID})
 	}
 	for _, row := range rows {
-		id := row.Result.RuleID
-		if id == "" {
+		in := d.effectiveInput(row.Input)
+		if id := row.Result.RuleID; id != "" {
+			i := index[id]
+			out[i].Applied++
+			in.Rules = nil
+			if !cashflowSameOutcome(classifyCashflowNoRule(in), row.Result) {
+				out[i].Changed++
+			}
 			continue
 		}
-		i := index[id]
-		out[i].Applied++
-		in := d.effectiveInput(row.Input)
-		in.Rules = nil
-		if !cashflowSameOutcome(classifyCashflowNoRule(in), row.Result) {
-			out[i].Changed++
+		if rule, ok := cashflowRuleSkipped(in); ok {
+			out[index[rule.Rule.ID]].Skipped++
 		}
 	}
 	return out
@@ -37,10 +40,14 @@ func cashflowSameOutcome(a, b cashflowResult) bool {
 }
 
 // cashflowRuleWarnings warns on a rule that decided no row or changed none. Messages carry the id only.
+// A rule whose only rows are kept by category-only edits matches rows, so it gets no warning.
 func cashflowRuleWarnings(counts []models.CashflowRuleCounts) []models.CashflowWarning {
 	out := []models.CashflowWarning{}
 	for _, c := range counts {
 		if c.Applied == 0 {
+			if c.Skipped > 0 {
+				continue
+			}
 			out = append(out, models.CashflowWarning{
 				Code:    models.CashflowWarningRuleUnmatched,
 				Message: fmt.Sprintf("Rule %s matches no rows.", c.ID),

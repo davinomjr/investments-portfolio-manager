@@ -190,10 +190,12 @@ const (
 )
 
 // CashflowRuleCounts reports one description rule over all months. It carries the rule id only.
+// Skipped counts rows the rule would decide but for a category-only edit.
 type CashflowRuleCounts struct {
 	ID      string `json:"id"`
 	Applied int    `json:"applied"`
 	Changed int    `json:"changed"`
+	Skipped int    `json:"skipped"`
 }
 
 // CashflowObservability counts data the classifier could not place cleanly. All counts are

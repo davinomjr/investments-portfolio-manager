@@ -363,6 +363,20 @@ func cashflowRuleFor(in cashflowInput) (db.ResolvedCashflowRule, bool) {
 	if len(in.Rules) == 0 || cashflowRuleExcluded(in) {
 		return db.ResolvedCashflowRule{}, false
 	}
+	return cashflowRuleMatch(in)
+}
+
+// cashflowRuleSkipped is the first rule a category-only edit keeps from a row: the rule
+// would decide it, were the edit not an existing category. Every other exclusion still applies.
+func cashflowRuleSkipped(in cashflowInput) (db.ResolvedCashflowRule, bool) {
+	if len(in.Rules) == 0 || !cashflowCategoryExists(in) || cashflowRuleExcludedExceptCategory(in) {
+		return db.ResolvedCashflowRule{}, false
+	}
+	return cashflowRuleMatch(in)
+}
+
+// cashflowRuleMatch returns the first rule whose account type, direction and match text fit the row.
+func cashflowRuleMatch(in cashflowInput) (db.ResolvedCashflowRule, bool) {
 	folded := cashflowFold(in.Row.Description)
 	for _, rule := range in.Rules {
 		if string(rule.Rule.AccountType) != in.AccountType {
@@ -385,6 +399,11 @@ func cashflowRuleFor(in cashflowInput) (db.ResolvedCashflowRule, bool) {
 // or a category that still exists), bank income sources, provider-W debits and own-account rows.
 // The test runs on the stored override, so the review queue's probe is covered as well.
 func cashflowRuleExcluded(in cashflowInput) bool {
+	return cashflowCategoryExists(in) || cashflowRuleExcludedExceptCategory(in)
+}
+
+// cashflowRuleExcludedExceptCategory is cashflowRuleExcluded without the existing-category test.
+func cashflowRuleExcludedExceptCategory(in cashflowInput) bool {
 	if in.Today != "" && in.Row.Status == txStatusPending && in.Row.Date > in.Today {
 		return true
 	}
@@ -393,9 +412,6 @@ func cashflowRuleExcluded(in cashflowInput) bool {
 		case kindSpending, kindIncome, kindMove, kindInvestmentIncome:
 			return true
 		}
-	}
-	if cashflowCategoryExists(in) {
-		return true
 	}
 	if in.AccountType != accountTypeBank {
 		return false
