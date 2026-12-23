@@ -30,18 +30,21 @@ const (
 	errRuleInvalid      cashflowRuleError = "invalid rule"
 	errRuleCategoryName cashflowRuleError = "invalid category name"
 	errRuleCategoryTake cashflowRuleError = "category already exists"
+	errRuleCategoryUsed cashflowRuleError = "category is in use"
 	errRuleNotDecided   cashflowRuleError = "rule does not apply to this transaction"
 	errRuleChanged      cashflowRuleError = "rule changed"
 )
 
-// Fault steps of a rule save, in write order. Tests force a failure at each one.
+// Fault steps of a rule or category save, in write order. Tests force a failure at each one.
 const (
-	cashflowRuleStepCategory = "category"
-	cashflowRuleStepRule     = "rule"
-	cashflowRuleStepClear    = "clear"
-	cashflowRuleStepMonth    = "month"
-	cashflowRuleStepUpdate   = "update"
-	cashflowRuleStepDelete   = "delete"
+	cashflowRuleStepCategory       = "category"
+	cashflowRuleStepRule           = "rule"
+	cashflowRuleStepClear          = "clear"
+	cashflowRuleStepMonth          = "month"
+	cashflowRuleStepUpdate         = "update"
+	cashflowRuleStepDelete         = "delete"
+	cashflowRuleStepOverride       = "override"
+	cashflowRuleStepCategoryDelete = "category-delete"
 )
 
 // cashflowRuleMonthMin and cashflowRuleMonthMax bound month_offset, as the override does.
@@ -78,7 +81,7 @@ func CashflowRuleRejection(err error) (detail string, status int, ok bool) {
 	if !errors.As(err, &rejection) {
 		return "", 0, false
 	}
-	if rejection == errRuleCategoryTake || rejection == errRuleChanged {
+	if rejection == errRuleCategoryTake || rejection == errRuleCategoryUsed || rejection == errRuleChanged {
 		return rejection.Error(), http.StatusConflict, true
 	}
 	return rejection.Error(), http.StatusBadRequest, true

@@ -60,6 +60,7 @@ func New(svc *services.Service, cfg config.Config) http.Handler {
 	authed.HandleFunc("POST /cashflow/rules", server.handleCashflowRuleCreate)
 	authed.HandleFunc("PUT /cashflow/rules/{id}", server.handleCashflowRuleUpdate)
 	authed.HandleFunc("DELETE /cashflow/rules/{id}", server.handleCashflowRuleDelete)
+	authed.HandleFunc("DELETE /cashflow/categories", server.handleCashflowCategoryDelete)
 	authed.HandleFunc("GET /cashflow/review", server.handleCashflowReview)
 	authed.HandleFunc("GET /cashflow/search", server.handleCashflowSearch)
 	authed.HandleFunc("PATCH /transactions/{id}/override", server.handleCashflowOverride)

@@ -8,9 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"time"
 
 	"investments-portfolio-manager/backend/internal/config"
+	"investments-portfolio-manager/backend/internal/db"
 	"investments-portfolio-manager/backend/internal/models"
 )
 
@@ -25,6 +27,7 @@ type CashflowOverridePatch = cashflowOverridePatch
 
 const (
 	cashflowFieldCategory    = "category"
+	cashflowFieldNewCategory = "new_category"
 	cashflowFieldMonthOffset = "month_offset"
 	cashflowFieldKind        = "kind"
 	cashflowFieldReviewed    = "reviewed"
@@ -95,6 +98,8 @@ func cashflowSetPatchField(p *CashflowOverridePatch, key string, raw json.RawMes
 	switch key {
 	case cashflowFieldCategory:
 		p.Category, err = cashflowParsePatchField[string](raw)
+	case cashflowFieldNewCategory:
+		p.NewCategory, err = cashflowParsePatchField[string](raw)
 	case cashflowFieldMonthOffset:
 		p.MonthOffset, err = cashflowParsePatchField[int](raw)
 	case cashflowFieldKind:
@@ -126,11 +131,74 @@ func (s *Service) PatchCashflowOverride(ctx context.Context, id string, p Cashfl
 	return s.patchCashflowOverride(ctx, id, p, nil)
 }
 
-// patchCashflowOverride loads the row before the write transaction. The validation context
-// depends on the merged override, so it is built inside the write lock from the stored state.
-// afterLoad runs between the load and the transaction; tests use it to land a concurrent write there.
-func (s *Service) patchCashflowOverride(ctx context.Context, id string, p CashflowOverridePatch, afterLoad func()) (models.CashflowTransaction, error) {
-	data, err := s.loadCashflow(ctx)
+// patchCashflowOverride reads the row only under the write lock, so the decision never rests on state
+// read before a concurrent write. beforeLock runs between the request and the lock; tests use it to
+// land a concurrent write there.
+func (s *Service) patchCashflowOverride(ctx context.Context, id string, p CashflowOverridePatch, beforeLock func()) (models.CashflowTransaction, error) {
+	// An empty patch is a read: it must not touch updated_at or the stored row.
+	if cashflowPatchEmpty(p) {
+		data, err := s.loadCashflow(ctx)
+		if err != nil {
+			return models.CashflowTransaction{}, err
+		}
+		in, ok := cashflowFindInput(data, id)
+		if !ok {
+			return models.CashflowTransaction{}, ErrCashflowTransactionNotFound
+		}
+		return cashflowTransactionView(cashflowClassified{Input: in, Result: classifyCashflow(data.effectiveInput(in))}, cashflowAccountNames(data)[in.Row.AccountID]), nil
+	}
+	if beforeLock != nil {
+		beforeLock()
+	}
+	return s.writeCashflowOverrideTx(ctx, id, p)
+}
+
+func cashflowPatchEmpty(p CashflowOverridePatch) bool {
+	return !p.Category.Set && !p.NewCategory.Set && !p.MonthOffset.Set && !p.Kind.Set && !p.Reviewed.Set && !p.MoveType.Set
+}
+
+// writeCashflowOverrideTx takes the write lock first, then reads the row, its stored override and every
+// category kind inside the lock, so a patch always starts from the state the database holds at that moment.
+// The response row is read inside the lock, before the commit, so nothing reads after a committed write.
+func (s *Service) writeCashflowOverrideTx(ctx context.Context, id string, p CashflowOverridePatch) (models.CashflowTransaction, error) {
+	return runCashflowLockedWrite(s, ctx, func(lockCtx context.Context, conn *sql.Conn) (models.CashflowTransaction, error) {
+		return s.applyCashflowOverrideLocked(lockCtx, conn, id, p)
+	})
+}
+
+// runCashflowLockedWrite runs apply under the write lock on one connection and commits when it returns no
+// error. Everything under the lock gets a context that ignores the request's cancellation, because a client
+// that disconnects mid-transaction would otherwise leave the lock held by an interrupted transaction. The
+// context is derived before the closure runs, so apply never sees the request's context.
+func runCashflowLockedWrite[T any](s *Service, ctx context.Context, apply func(lockCtx context.Context, conn *sql.Conn) (T, error)) (T, error) {
+	var zero T
+	conn, err := s.DB.Conn(ctx)
+	if err != nil {
+		return zero, fmt.Errorf("open override connection: %w", err)
+	}
+	defer func() { _ = conn.Close() }()
+
+	lockCtx := context.WithoutCancel(ctx)
+	// BEGIN IMMEDIATE takes the write lock before the first read, so a concurrent writer waits out busy_timeout.
+	if _, err := conn.ExecContext(lockCtx, cashflowBeginImmediateSQL); err != nil {
+		return zero, fmt.Errorf("begin override write: %w", err)
+	}
+	out, err := apply(lockCtx, conn)
+	if err != nil {
+		rollbackCashflowOverride(conn)
+		return zero, err
+	}
+	if _, err := conn.ExecContext(lockCtx, cashflowCommitSQL); err != nil {
+		rollbackCashflowOverride(conn)
+		return zero, fmt.Errorf("commit override write: %w", err)
+	}
+	return out, nil
+}
+
+// applyCashflowOverrideLocked runs inside the BEGIN IMMEDIATE transaction opened by the caller. The row
+// is read here, and a new category is stored before the kinds are read, so the decision sees it.
+func (s *Service) applyCashflowOverrideLocked(ctx context.Context, conn *sql.Conn, id string, p CashflowOverridePatch) (models.CashflowTransaction, error) {
+	data, err := s.loadCashflowOn(ctx, conn)
 	if err != nil {
 		return models.CashflowTransaction{}, err
 	}
@@ -138,62 +206,55 @@ func (s *Service) patchCashflowOverride(ctx context.Context, id string, p Cashfl
 	if !ok {
 		return models.CashflowTransaction{}, ErrCashflowTransactionNotFound
 	}
-	// An empty patch is a read: it must not touch updated_at or the stored row.
-	if cashflowPatchEmpty(p) {
-		return cashflowTransactionView(cashflowClassified{Input: in, Result: classifyCashflow(data.effectiveInput(in))}, cashflowAccountNames(data)[in.Row.AccountID]), nil
-	}
-	if afterLoad != nil {
-		afterLoad()
-	}
-	if err := s.writeCashflowOverrideTx(ctx, id, p, in); err != nil {
+	stamp := s.pluggyNow().UTC().Format(time.RFC3339)
+	p, err = s.cashflowPatchNewCategoryLocked(db.CashflowLockedConn{Ctx: ctx, Conn: conn}, p, stamp)
+	if err != nil {
 		return models.CashflowTransaction{}, err
 	}
-	return s.cashflowTransactionByID(ctx, id)
-}
-
-func cashflowPatchEmpty(p CashflowOverridePatch) bool {
-	return !p.Category.Set && !p.MonthOffset.Set && !p.Kind.Set && !p.Reviewed.Set && !p.MoveType.Set
-}
-
-// writeCashflowOverrideTx takes the write lock first, then reads the row's stored override
-// inside the lock, so a patch always starts from the state the database holds at that moment.
-func (s *Service) writeCashflowOverrideTx(ctx context.Context, id string, p CashflowOverridePatch, in cashflowInput) error {
-	conn, err := s.DB.Conn(ctx)
-	if err != nil {
-		return fmt.Errorf("open override connection: %w", err)
-	}
-	defer func() { _ = conn.Close() }()
-
-	// BEGIN IMMEDIATE takes the write lock before the first read, so a concurrent writer waits out busy_timeout.
-	if _, err := conn.ExecContext(ctx, cashflowBeginImmediateSQL); err != nil {
-		return fmt.Errorf("begin override write: %w", err)
-	}
-	if err := s.applyCashflowOverrideLocked(ctx, conn, id, p, in); err != nil {
-		rollbackCashflowOverride(conn)
-		return err
-	}
-	if _, err := conn.ExecContext(ctx, cashflowCommitSQL); err != nil {
-		rollbackCashflowOverride(conn)
-		return fmt.Errorf("commit override write: %w", err)
-	}
-	return nil
-}
-
-// applyCashflowOverrideLocked runs inside the BEGIN IMMEDIATE transaction opened by the caller.
-func (s *Service) applyCashflowOverrideLocked(ctx context.Context, conn *sql.Conn, id string, p CashflowOverridePatch, in cashflowInput) error {
 	cur, err := readCashflowOverride(ctx, conn, id)
 	if err != nil {
-		return err
+		return models.CashflowTransaction{}, err
 	}
 	ovCtx, err := cashflowOverrideContextLocked(ctx, conn, in, cur, p)
 	if err != nil {
-		return err
+		return models.CashflowTransaction{}, err
 	}
 	next, remove, err := cashflowResolveOverride(cur, p, ovCtx)
 	if err != nil {
-		return err
+		return models.CashflowTransaction{}, err
 	}
-	return writeCashflowOverrideLocked(ctx, conn, id, next, remove, s.pluggyNow().UTC().Format(time.RFC3339))
+	if err := s.cashflowRuleStep(cashflowRuleStepOverride); err != nil {
+		return models.CashflowTransaction{}, err
+	}
+	if err := writeCashflowOverrideLocked(ctx, conn, id, next, remove, stamp); err != nil {
+		return models.CashflowTransaction{}, err
+	}
+	return s.cashflowTransactionOn(ctx, conn, id)
+}
+
+// cashflowPatchNewCategoryLocked stores the patch's new category and returns the patch naming it as its
+// category, so the rest of the decision judges one category. The name is refused when it is taken or
+// invalid, and a category field that names another name is refused too.
+func (s *Service) cashflowPatchNewCategoryLocked(locked db.CashflowLockedConn, p CashflowOverridePatch, stamp string) (CashflowOverridePatch, error) {
+	if !p.NewCategory.Set {
+		return p, nil
+	}
+	if p.NewCategory.Null {
+		return p, errOverrideBody
+	}
+	if err := s.cashflowRuleStep(cashflowRuleStepCategory); err != nil {
+		return p, err
+	}
+	stored, err := db.InsertNewCashflowOwnerCategory(locked, p.NewCategory.Value, stamp)
+	if err != nil {
+		return p, cashflowRuleCategoryError(err)
+	}
+	if p.Category.Set && (p.Category.Null || strings.TrimSpace(p.Category.Value) != stored) {
+		return p, errOverrideBody
+	}
+	p.Category = cashflowPatch[string]{Set: true, Value: stored}
+	p.NewCategory = cashflowPatch[string]{}
+	return p, nil
 }
 
 // rollbackCashflowOverride uses a background context so a cancelled caller cannot leave the write lock held.
@@ -436,11 +497,25 @@ func cashflowCategoryKindsOn(ctx context.Context, q cashflowCategoryKindsQuerier
 	return spending, income, nil
 }
 
+// cashflowTransactionByID returns the row as the classifier now sees it.
 func (s *Service) cashflowTransactionByID(ctx context.Context, id string) (models.CashflowTransaction, error) {
 	data, err := s.loadCashflow(ctx)
 	if err != nil {
 		return models.CashflowTransaction{}, err
 	}
+	return cashflowTransactionFromData(data, id)
+}
+
+// cashflowTransactionOn returns the row as the classifier now sees it, read on the locked connection.
+func (s *Service) cashflowTransactionOn(ctx context.Context, conn *sql.Conn, id string) (models.CashflowTransaction, error) {
+	data, err := s.loadCashflowOn(ctx, conn)
+	if err != nil {
+		return models.CashflowTransaction{}, err
+	}
+	return cashflowTransactionFromData(data, id)
+}
+
+func cashflowTransactionFromData(data cashflowData, id string) (models.CashflowTransaction, error) {
 	in, ok := cashflowFindInput(data, id)
 	if !ok {
 		return models.CashflowTransaction{}, ErrCashflowTransactionNotFound
