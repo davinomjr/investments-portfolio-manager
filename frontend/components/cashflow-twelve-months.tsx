@@ -1,20 +1,18 @@
 "use client";
 
-import { useId, useRef } from "react";
-import { formatMonthLong } from "@/lib/cashflow-format";
-import { CARD_SOLID_BG_CLASS, CELL_BORDER_CLASS, MUTED_TEXT_CLASS, STICKY_EDGE_CLASS } from "@/lib/cashflow-style";
+import { useId, useRef, useState } from "react";
+import { CLOSE_TEXT, formatMonthLong, SO_FAR_TEXT } from "@/lib/cashflow-format";
+import { CARD_SOLID_BG_CLASS, CELL_BORDER_CLASS, DETAIL_INDENT_CLASS, MUTED_TEXT_CLASS, STICKY_EDGE_CLASS } from "@/lib/cashflow-style";
 import { detailRows, monthColumns, tableRows, type DetailRow, type MonthColumn, type TableRow } from "@/lib/cashflow-twelve-months";
 import type { MonthSummary } from "@/lib/cashflow-types";
 import { usePinnedDetail } from "@/lib/use-pinned-detail";
 import { CashflowSection, sectionTitleId } from "@/components/cashflow-section";
+import { CashflowTwelveMonthsChart } from "@/components/cashflow-twelve-months-chart";
 
 const SECTION_NUMBER = 4;
 const SECTION_TITLE = "12 Months";
 const NO_MONTHS_TEXT = "No months yet.";
-const CLOSE_TEXT = "Close";
-const SO_FAR_TEXT = "so far";
 const LINE_HEADER_TEXT = "Line";
-const INDENT_CLASS = "pl-6";
 
 type CashflowTwelveMonthsProps = {
   months: MonthSummary[];
@@ -25,6 +23,7 @@ export function CashflowTwelveMonths({ months }: CashflowTwelveMonthsProps) {
   const titleId = `${panelId}-title`;
   const buttonRefs = useRef(new Map<string, HTMLButtonElement>());
   const lastTappedRef = useRef<string | null>(null);
+  const [chartDismissSignal, setChartDismissSignal] = useState(0);
 
   const restoreFocus = (key: string | null) => {
     if (key === null) return;
@@ -41,6 +40,7 @@ export function CashflowTwelveMonths({ months }: CashflowTwelveMonthsProps) {
   const handleTap = (key: string) => {
     lastTappedRef.current = key;
     tap(key);
+    setChartDismissSignal((signal) => signal + 1);
   };
 
   const closePanel = (key: string) => {
@@ -69,7 +69,11 @@ export function CashflowTwelveMonths({ months }: CashflowTwelveMonthsProps) {
   };
 
   return (
-    <CashflowSection number={SECTION_NUMBER} title={SECTION_TITLE} containerRef={containerRef}>
+    <CashflowSection number={SECTION_NUMBER} title={SECTION_TITLE}>
+      <CashflowTwelveMonthsChart months={months} onPin={dismiss} dismissSignal={chartDismissSignal} />
+
+      {/* The pin container holds only the table and its panel, so a chart tap is an outside tap here. */}
+      <section ref={containerRef} className="flex min-w-0 flex-col gap-5">
       <div className="min-w-0 overflow-x-auto">
         <table aria-labelledby={sectionTitleId(SECTION_NUMBER)} className="min-w-[48rem] border-separate border-spacing-0 text-sm tabular-nums">
           <thead>
@@ -105,6 +109,7 @@ export function CashflowTwelveMonths({ months }: CashflowTwelveMonthsProps) {
           onClose={() => closePanel(pinnedMonth.month)}
         />
       ) : null}
+      </section>
     </CashflowSection>
   );
 }
@@ -148,7 +153,7 @@ function TwelveMonthRow({ row, columns }: { row: TableRow; columns: MonthColumn[
     <tr>
       <th
         scope="row"
-        className={`${STICKY_EDGE_CLASS} ${CARD_SOLID_BG_CLASS} ${CELL_BORDER_CLASS} px-3 py-2 text-left font-normal whitespace-nowrap ${row.depth === 1 ? INDENT_CLASS : ""} ${mutedClass}`}
+        className={`${STICKY_EDGE_CLASS} ${CARD_SOLID_BG_CLASS} ${CELL_BORDER_CLASS} px-3 py-2 text-left font-normal whitespace-nowrap ${row.depth === 1 ? DETAIL_INDENT_CLASS : ""} ${mutedClass}`}
       >
         {row.label}
       </th>
@@ -208,7 +213,7 @@ function DetailLine({ line }: { line: DetailRow }) {
   return (
     <li
       className={`flex min-w-0 items-baseline justify-between gap-4 border-t border-white/10 py-2 text-sm first:border-t-0 ${
-        line.depth === 1 ? INDENT_CLASS : ""
+        line.depth === 1 ? DETAIL_INDENT_CLASS : ""
       } ${line.muted ? MUTED_TEXT_CLASS : ""}`}
     >
       <span className="min-w-0 break-words">{line.label}</span>
