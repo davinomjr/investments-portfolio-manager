@@ -1,3 +1,4 @@
+import { Money } from "@/components/money";
 import { sectionTitleId } from "@/components/cashflow-section";
 import { MUTED_TEXT_CLASS } from "@/lib/cashflow-style";
 import { categoryRowsOf, cardsOf, monthsUsedNote, thisMonthHeading } from "@/lib/cashflow-this-month";
@@ -22,8 +23,12 @@ export function CashflowThisMonth({ thisMonth }: { thisMonth: ThisMonth }) {
         {cards.map((card) => (
           <div key={card.title} className="flex min-w-0 flex-col gap-2 rounded-2xl border border-white/10 bg-white/5 p-4">
             <p className={`break-words text-xs uppercase tracking-[0.2em] ${MUTED_TEXT_CLASS}`}>{card.title}</p>
-            <p className="break-words text-xl font-semibold leading-tight sm:text-2xl">{card.value}</p>
-            <p className={`break-words text-xs ${MUTED_TEXT_CLASS}`}>{card.usually}</p>
+            <p className="break-words text-xl font-semibold leading-tight sm:text-2xl">
+              {card.valueMoney ? <Money>{card.value}</Money> : card.value}
+            </p>
+            <p className={`break-words text-xs ${MUTED_TEXT_CLASS}`}>
+              {card.usuallyMoney ? <Money>{card.usually}</Money> : card.usually}
+            </p>
             <p className={`break-words text-sm font-semibold ${card.tone}`}>{card.delta}</p>
           </div>
         ))}
@@ -46,8 +51,12 @@ export function CashflowThisMonth({ thisMonth }: { thisMonth: ThisMonth }) {
               {categories.map((row) => (
                 <tr key={row.category} className="border-t border-white/10">
                   <td className="break-words px-2 py-2 md:px-4 md:py-3">{row.category}</td>
-                  <td className="whitespace-nowrap px-2 py-2 text-right text-sm tabular-nums md:px-4 md:py-3">{row.current}</td>
-                  <td className="whitespace-nowrap px-2 py-2 text-right text-sm tabular-nums md:px-4 md:py-3">{row.usual}</td>
+                  <td className="whitespace-nowrap px-2 py-2 text-right text-sm tabular-nums md:px-4 md:py-3">
+                    {row.currentMoney ? <Money>{row.current}</Money> : row.current}
+                  </td>
+                  <td className="whitespace-nowrap px-2 py-2 text-right text-sm tabular-nums md:px-4 md:py-3">
+                    {row.usualMoney ? <Money>{row.usual}</Money> : row.usual}
+                  </td>
                   <td className={`whitespace-nowrap px-2 py-2 text-right text-sm font-semibold tabular-nums md:px-4 md:py-3 ${row.tone}`}>
                     {row.delta}
                   </td>

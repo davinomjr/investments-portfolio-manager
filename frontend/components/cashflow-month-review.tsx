@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
+import { Money } from "@/components/money";
 import { formatMonthLong } from "@/lib/cashflow-format";
 import { MUTED_TEXT_CLASS } from "@/lib/cashflow-style";
 import {
@@ -77,7 +78,9 @@ function MonthReviewBody({ review, outputs, liquidity }: { review: MonthReview; 
         {cards.map((card) => (
           <article key={card.title} className="flex min-w-0 flex-col gap-2 rounded-2xl border border-white/10 bg-white/5 p-4">
             <p className={`break-words text-xs uppercase tracking-[0.2em] ${MUTED_TEXT_CLASS}`}>{card.title}</p>
-            <p className="break-words text-xl font-semibold leading-tight sm:text-2xl">{card.value}</p>
+            <p className="break-words text-xl font-semibold leading-tight sm:text-2xl">
+              {card.valueMoney ? <Money>{card.value}</Money> : card.value}
+            </p>
             {card.detail !== null ? <p className={`break-words text-xs ${MUTED_TEXT_CLASS}`}>{card.detail}</p> : null}
           </article>
         ))}
@@ -116,7 +119,9 @@ function ReviewRowList({ rows }: { rows: ReviewRow[] }) {
           }`}
         >
           <span className={`min-w-0 break-words ${row.strong ? "font-semibold" : ""}`}>{row.label}</span>
-          <span className={`whitespace-nowrap tabular-nums ${row.strong ? "font-semibold" : ""}`}>{row.value}</span>
+          <span className={`whitespace-nowrap tabular-nums ${row.strong ? "font-semibold" : ""}`}>
+            {row.money ? <Money>{row.value}</Money> : row.value}
+          </span>
         </li>
       ))}
     </ul>

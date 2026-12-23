@@ -13,8 +13,25 @@ const CARD_TITLE = {
   INVESTED: "Invested So Far",
 } as const;
 
-export type ThisMonthCard = { title: string; value: string; usually: string; delta: string; tone: string };
-export type ThisMonthCategoryRow = { category: string; current: string; usual: string; delta: string; tone: string };
+// valueMoney and usuallyMoney say whether the text is a R$ amount (and so hidden with the values).
+export type ThisMonthCard = {
+  title: string;
+  value: string;
+  valueMoney: boolean;
+  usually: string;
+  usuallyMoney: boolean;
+  delta: string;
+  tone: string;
+};
+export type ThisMonthCategoryRow = {
+  category: string;
+  current: string;
+  currentMoney: boolean;
+  usual: string;
+  usualMoney: boolean;
+  delta: string;
+  tone: string;
+};
 
 export function thisMonthHeading(month: string, day: number): string {
   return `${formatMonthName(month)}, through day ${day}`;
@@ -35,7 +52,9 @@ function cardOf(title: string, card: Card, day: number): ThisMonthCard {
   return {
     title,
     value: formatBrl(card.current_cents),
+    valueMoney: true,
     usually: usuallyLine(card, day),
+    usuallyMoney: card.usual_cents !== null,
     delta: formatDeltaText(card.delta),
     tone: deltaTone(card.delta),
   };
@@ -55,7 +74,9 @@ export function categoryRowsOf(thisMonth: ThisMonth): ThisMonthCategoryRow[] {
   return thisMonth.categories.map((row) => ({
     category: row.category,
     current: formatBrl(row.current_cents),
+    currentMoney: true,
     usual: formatBrl(row.usual_cents),
+    usualMoney: row.usual_cents !== null,
     delta: formatDeltaText(row.delta),
     tone: deltaTone(row.delta),
   }));

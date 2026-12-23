@@ -21,3 +21,18 @@ body {
   background: #ffffff;
   color: #1a1d25;
 }
+
+/* Hidden text keeps its width so the stars sit where the amount was. visibility
+   keeps the real text out of selection, copy and assistive tech. */
+html[data-values-hidden] [data-money] {
+  position: relative;
+  visibility: hidden;
+}
+
+html[data-values-hidden] [data-money]::after {
+  content: "**";
+  visibility: visible;
+  position: absolute;
+  inset: 0;
+  text-align: inherit;
+}

@@ -78,10 +78,26 @@ describe("cardsOf", () => {
     expect(income).toEqual({
       title: "Income",
       value: "R$ 5.000",
+      valueMoney: true,
       usually: "usually R$ 4.200 by day 20",
+      usuallyMoney: true,
       delta: "+19%",
       tone: GOOD_TONE,
     });
+  });
+
+  it.each([
+    { title: "Income", index: 0, want: true },
+    { title: "Spending", index: 1, want: true },
+    { title: "Surplus", index: 2, want: true },
+    { title: "Invested So Far", index: 3, want: true },
+  ])("marks the $title value as money", ({ index, want }) => {
+    expect(cardsOf(thisMonthFixture())[index].valueMoney).toBe(want);
+  });
+
+  it("marks the usually line as money only when there is a usual value", () => {
+    const [income] = cardsOf(thisMonthFixture({ income: card(500000, null, delta(DELTA_FLAG.GOOD, null, true)) }));
+    expect(income.usuallyMoney).toBe(false);
   });
 
   it("uses the flag for colour, so a bad flag is red even when the change is positive", () => {
@@ -126,7 +142,15 @@ describe("categoryRowsOf", () => {
       }),
     );
     expect(rows).toEqual([
-      { category: "Groceries", current: "R$ 1.234", usual: "R$ 1.000", delta: "+23%", tone: BAD_TONE },
+      {
+        category: "Groceries",
+        current: "R$ 1.234",
+        currentMoney: true,
+        usual: "R$ 1.000",
+        usualMoney: true,
+        delta: "+23%",
+        tone: BAD_TONE,
+      },
     ]);
   });
 
@@ -136,6 +160,14 @@ describe("categoryRowsOf", () => {
         categories: [{ category: "Travel", current_cents: 5000, usual_cents: null, delta: delta(DELTA_FLAG.BAD, null, true) }],
       }),
     );
-    expect(rows[0]).toEqual({ category: "Travel", current: "R$ 50", usual: NO_VALUE, delta: "new", tone: MUTED_TONE });
+    expect(rows[0]).toEqual({
+      category: "Travel",
+      current: "R$ 50",
+      currentMoney: true,
+      usual: NO_VALUE,
+      usualMoney: false,
+      delta: "new",
+      tone: MUTED_TONE,
+    });
   });
 });
