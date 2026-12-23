@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BILL_MATCH, BILL_MATCH_SYMBOL, BILL_MATCH_TEXT, billRows, dueDateText } from "./cashflow-bills";
+import { BILL_MATCH, BILL_MATCH_SYMBOL, BILL_MATCH_TEXT, BILLS_SHOWN, billRows, dueDateText, splitBills } from "./cashflow-bills";
 import { NO_VALUE } from "./cashflow-format";
 import { BILL_STATUS, type Bill } from "./cashflow-types";
 
@@ -102,5 +102,38 @@ describe("billRows", () => {
   it("uses the year rule for each bill's own due date", () => {
     const rows = billRows([bill({ due_date: "2026-12-20" }), bill({ bill_id: "bill-2", due_date: "2027-01-02" })], YEAR);
     expect(rows.map((row) => row.due)).toEqual(["Dec 20", "Jan 2, 2027"]);
+  });
+});
+
+describe("splitBills", () => {
+  function rowsOf(count: number): number[] {
+    return Array.from({ length: count }, (_, index) => index);
+  }
+
+  it("shows the limit constant as six bills", () => {
+    expect(BILLS_SHOWN).toBe(6);
+  });
+
+  it("has nothing older for zero rows", () => {
+    expect(splitBills(rowsOf(0), BILLS_SHOWN)).toEqual({ shown: [], older: [] });
+  });
+
+  it("has nothing older for five rows", () => {
+    expect(splitBills(rowsOf(5), BILLS_SHOWN)).toEqual({ shown: rowsOf(5), older: [] });
+  });
+
+  it("has nothing older at exactly the limit", () => {
+    expect(splitBills(rowsOf(6), BILLS_SHOWN)).toEqual({ shown: rowsOf(6), older: [] });
+  });
+
+  it("moves the seventh row to older", () => {
+    expect(splitBills(rowsOf(7), BILLS_SHOWN)).toEqual({ shown: rowsOf(6), older: [6] });
+  });
+
+  it("splits seventeen rows into six shown and eleven older, keeping the order", () => {
+    const { shown, older } = splitBills(rowsOf(17), BILLS_SHOWN);
+    expect(shown).toEqual(rowsOf(17).slice(0, 6));
+    expect(older).toEqual(rowsOf(17).slice(6));
+    expect(older).toHaveLength(11);
   });
 });
