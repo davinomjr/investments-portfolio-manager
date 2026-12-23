@@ -133,11 +133,11 @@ const cashflowManualDropID = "tx-manual-drop"
 
 // cashflowManualDropRow loads a posted bank debit whose seed class is class, with the text
 // desc, and stores a typed category on it the way an earlier save did.
-func cashflowManualDropRow(t *testing.T, svc *Service, cat, class, desc string) {
+func cashflowManualDropRow(t *testing.T, svc *Service, cat, class, desc, date, status string) {
 	t.Helper()
 	cashflowLoadTx(t, svc, testfixture.Row{
-		ID: cashflowManualDropID, AccountID: cashflowWriteBankID, Date: "2026-12-12",
-		Description: testfixture.Description(desc), Amount: -40, Type: txTypeDebit, Status: txStatusPosted,
+		ID: cashflowManualDropID, AccountID: cashflowWriteBankID, Date: date,
+		Description: testfixture.Description(desc), Amount: -40, Type: txTypeDebit, Status: status,
 		PluggyCategoryID: cashflowWriteClassID(t, svc, class),
 	}, "")
 	if _, err := svc.DB.ExecContext(context.Background(), cashflowReviewInsertSQL, cashflowManualDropID, cat, cashflowWriteStamp, nil, nil, nil); err != nil {
@@ -149,18 +149,22 @@ func cashflowManualDropRow(t *testing.T, svc *Service, cat, class, desc string) 
 // to a rule: the category is kept and the save is rejected. With no rule that decides the row,
 // the category is dropped as before.
 func TestPatchCashflowOverrideReviewedDropsTypedCategoryOnlyWithoutRule(t *testing.T) {
+	const posted, future = txStatusPosted, txStatusPending
 	tests := []struct {
-		name, class, desc string
-		rule              *config.CashflowRule
-		wantReject        bool
+		name, class, desc, date, status string
+		rule                            *config.CashflowRule
+		wantReject                      bool
 	}{
-		{"exchange rule would decide the row", classExchange, "drop exchange", &config.CashflowRule{
+		{"exchange rule would decide the row", classExchange, "drop exchange", "2026-12-12", posted, &config.CashflowRule{
 			ID: "drop_exchange", Match: testfixture.Description("drop exchange"), AccountType: config.RuleAccountBank,
 			Direction: config.RuleDirectionDebit, Class: classExchange}, true},
-		{"card payment rule would decide the row", classCardPayment, "drop card bill", &config.CashflowRule{
+		{"card payment rule would decide the row", classCardPayment, "drop card bill", "2026-12-12", posted, &config.CashflowRule{
 			ID: "drop_card", Match: testfixture.Description("drop card bill"), AccountType: config.RuleAccountBank,
 			Direction: config.RuleDirectionDebit, Class: classCardPayment}, true},
-		{"no rule decides the row", classGenericTransfer, "drop plain", nil, false},
+		{"card payment rule would decide the row once a future pending row posts", classCardPayment, "drop pending bill", "2026-12-30", future, &config.CashflowRule{
+			ID: "drop_pending", Match: testfixture.Description("drop pending bill"), AccountType: config.RuleAccountBank,
+			Direction: config.RuleDirectionDebit, Class: classCardPayment}, true},
+		{"no rule decides the row", classGenericTransfer, "drop plain", "2026-12-12", posted, nil, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -168,7 +172,7 @@ func TestPatchCashflowOverrideReviewedDropsTypedCategoryOnlyWithoutRule(t *testi
 			svc, _ := cashflowWriteSetup(t)
 			ctx := context.Background()
 			const cat = "Salary"
-			cashflowManualDropRow(t, svc, cat, tt.class, tt.desc)
+			cashflowManualDropRow(t, svc, cat, tt.class, tt.desc, tt.date, tt.status)
 			if tt.rule != nil {
 				resolved, err := db.ResolveCashflowRules(svc.DB, []config.CashflowRule{*tt.rule})
 				if err != nil {

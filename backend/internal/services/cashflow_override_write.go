@@ -267,8 +267,10 @@ func cashflowOverrideContextLocked(ctx context.Context, q cashflowCategoryKindsQ
 	}
 	in.Override = cashflowStoredOverride(cur)
 	in.SpendingCategories, in.IncomeCategories = spending, income
+	// Probed as posted, like the natural kind: a future pending row becomes a posted row once it posts.
 	cleared := in
 	cleared.Override = nil
+	cleared.Row.Status = txStatusPosted
 	_, ruleDecides := cashflowRuleFor(cleared)
 	withRules := !cashflowPatchLeavesManual(cur, p, spending, income)
 	if !withRules {
