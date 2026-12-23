@@ -77,6 +77,37 @@ export function reviewActionFor(row: CashflowTransaction): ReviewAction {
   return row.override?.reviewed === true ? REVIEW_ACTION.MARK_UNREVIEWED : REVIEW_ACTION.MARK_REVIEWED;
 }
 
+// An explicit spending or income kind needs a category from the list. Natural does not: the seed
+// mapping applies, and Move and investment income take none.
+export function categoryRequired(kind: KindChoice): boolean {
+  return kind === OVERRIDE_KIND.SPENDING || kind === OVERRIDE_KIND.INCOME;
+}
+
+// The form after the owner picks a kind. Back on the initial kind restores the stored category.
+// Any other kind keeps the category only when it fits; Natural clears it, so Save sends null.
+export function formWithKind(row: CashflowTransaction, form: OverrideForm, kind: KindChoice, categories: OverrideCategories): OverrideForm {
+  const initial = formFromRow(row);
+  if (kind === initial.kind) return { ...form, kind, category: initial.category };
+  if (kind === NATURAL_KIND) return { ...form, kind, category: "" };
+  const fits = categoryOptions(kind, row.natural_kind, categories).includes(form.category);
+  return { ...form, kind, category: fits ? form.category : "" };
+}
+
+// Save is blocked only when the patch would set a kind or category that Save cannot send
+// validly. A month-only change, a review action or Natural never needs a category.
+export function canSaveOverride(row: CashflowTransaction, form: OverrideForm, categories: OverrideCategories): boolean {
+  const patch = buildOverridePatch(row, form, REVIEW_ACTION.SAVE, categories);
+  if (patch.kind === undefined && patch.category === undefined) return true;
+  if (!categoryRequired(form.kind)) return true;
+  return categoryOptions(form.kind, row.natural_kind, categories).includes(form.category);
+}
+
+// Hint text under the form when Save is blocked, or null when it is not.
+export function categoryHint(row: CashflowTransaction, form: OverrideForm, categories: OverrideCategories): string | null {
+  if (canSaveOverride(row, form, categories)) return null;
+  return "Choose a category for this kind to save.";
+}
+
 // Only changed fields are sent. Writing a field marks the row reviewed on the server, so Save
 // sends no reviewed key; the review actions send it explicitly.
 //

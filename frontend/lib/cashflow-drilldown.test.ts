@@ -9,6 +9,7 @@ import {
   rowSpendingCents,
   rowTags,
   type DrilldownTarget,
+  type DrilldownTotals,
 } from "./cashflow-drilldown";
 import { ACCOUNT_TYPE, BUCKET, OVERRIDE_KIND, TRANSACTION_STATUS, TRANSACTION_SUB, type CashflowTransaction } from "./cashflow-types";
 
@@ -36,7 +37,11 @@ function transaction(overrides: Partial<CashflowTransaction> = {}): CashflowTran
 }
 
 function target(overrides: Partial<DrilldownTarget> = {}): DrilldownTarget {
-  return { category: "Food", month: "2026-11", monthTotalCents: 123456, averageCents: 50000, monthsUsed: 6, ...overrides };
+  return { category: "Food", month: "2026-11", ...overrides };
+}
+
+function totals(overrides: Partial<DrilldownTotals> = {}): DrilldownTotals {
+  return { monthTotalCents: 123456, averageCents: 50000, monthsUsed: 6, ...overrides };
 }
 
 describe("drilldownHeader", () => {
@@ -44,7 +49,7 @@ describe("drilldownHeader", () => {
     { name: "with average", averageCents: 50000, averageText: "R$ 500" },
     { name: "without average", averageCents: null, averageText: "—" },
   ])("formats figures $name", ({ averageCents, averageText }) => {
-    const header = drilldownHeader(target({ averageCents }));
+    const header = drilldownHeader(target(), totals({ averageCents }));
     expect(header).toEqual({
       category: "Food",
       monthLabel: "November 2026",
@@ -61,7 +66,7 @@ describe("drilldownHeader total label", () => {
     { name: "whole month", throughDay: undefined, label: DRILLDOWN_LABEL.MONTH_TOTAL },
     { name: "cut at day 21", throughDay: 21, label: "So far, through day 21" },
   ])("labels a $name total", ({ throughDay, label }) => {
-    expect(drilldownHeader(target({ throughDay })).monthTotalLabel).toBe(label);
+    expect(drilldownHeader(target({ throughDay }), totals()).monthTotalLabel).toBe(label);
   });
 });
 

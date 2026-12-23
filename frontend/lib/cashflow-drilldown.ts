@@ -22,14 +22,18 @@ const AVERAGE_PREFIX = "Average of the last ";
 const AVERAGE_SUFFIX = " full months";
 
 // The category and month that one drill-down opens on. throughDay is set only for the
-// current month, where the header total stops at today.
+// current month, where the header total stops at today. Amounts are not stored here: the
+// parent reads them from its current props, so a save-driven refresh updates the header.
 export type DrilldownTarget = {
   category: string;
   month: string;
+  throughDay?: number;
+};
+
+export type DrilldownTotals = {
   monthTotalCents: number;
   averageCents: number | null;
   monthsUsed: number;
-  throughDay?: number;
 };
 
 export type DrilldownHeader = {
@@ -69,14 +73,14 @@ export function totalLabel(throughDay: number | undefined): string {
   return throughDay === undefined ? DRILLDOWN_LABEL.MONTH_TOTAL : `${DRILLDOWN_LABEL.SO_FAR_PREFIX}${throughDay}`;
 }
 
-export function drilldownHeader(target: DrilldownTarget): DrilldownHeader {
+export function drilldownHeader(target: DrilldownTarget, totals: DrilldownTotals): DrilldownHeader {
   return {
     category: target.category,
     monthLabel: formatMonthLong(target.month),
     monthTotalLabel: totalLabel(target.throughDay),
-    monthTotalText: formatBrl(target.monthTotalCents),
-    averageLabel: averageLabel(target.monthsUsed),
-    averageText: formatBrl(target.averageCents),
+    monthTotalText: formatBrl(totals.monthTotalCents),
+    averageLabel: averageLabel(totals.monthsUsed),
+    averageText: formatBrl(totals.averageCents),
   };
 }
 

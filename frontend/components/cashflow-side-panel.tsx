@@ -12,7 +12,21 @@ const FOCUSABLE_SELECTOR =
 
 // Mounted while open: render it only when there is something to show, and it unmounts on close.
 // Focus moves into the dialog on mount and goes back to the element that had focus on unmount.
-export function CashflowSidePanel({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+export function CashflowSidePanel({
+  title,
+  onClose,
+  children,
+  footer,
+  closeDisabled = false,
+}: {
+  title: string;
+  onClose: () => void;
+  children: ReactNode;
+  // Set while an action is in flight: the X is disabled and Escape is ignored by the caller.
+  closeDisabled?: boolean;
+  // Pinned below the scrolling body, so its buttons stay reachable on short screens.
+  footer?: ReactNode;
+}) {
   const panelRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
   const titleId = useId();
@@ -84,6 +98,7 @@ export function CashflowSidePanel({ title, onClose, children }: { title: string;
           <button
             type="button"
             onClick={onClose}
+            disabled={closeDisabled}
             aria-label={CLOSE_LABEL}
             className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/20 text-white/80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
           >
@@ -93,6 +108,7 @@ export function CashflowSidePanel({ title, onClose, children }: { title: string;
         <div tabIndex={0} role="region" aria-label={BODY_LABEL} className="min-h-0 flex-1 overflow-y-auto p-4 md:p-5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white">
           {children}
         </div>
+        {footer ? <div className="shrink-0 border-t border-white/10 bg-[#1e2130] p-4 md:p-5">{footer}</div> : null}
       </div>
     </div>
   );

@@ -6,6 +6,7 @@ import {
 } from "./cashflow-messages";
 import type {
   CashflowReviewPage,
+  CashflowSummary,
   CashflowTransaction,
   CashflowTransactionsPage,
   OverrideKind,
@@ -72,6 +73,12 @@ export function searchUrl(q: string, page?: number, pageSize?: number): string {
     ["page", page],
     ["page_size", pageSize],
   ]);
+}
+
+// The summary the page renders from, re-read by the client after a save. Same base as the other
+// client calls, so the cookie and basePath match.
+export function fetchCashflowSummaryClient(): Promise<CashflowSummary> {
+  return requestJson<CashflowSummary>(`${API_BASE}/cashflow/summary`, undefined, CASHFLOW_LOAD_FAILED_MESSAGE);
 }
 
 export function overrideUrl(id: string): string {
