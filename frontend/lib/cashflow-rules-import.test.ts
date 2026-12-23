@@ -6,6 +6,11 @@ describe("rulesImportBanner", () => {
     expect(rulesImportBanner({ failed: false, rule: 0 })).toBeNull();
   });
 
+  it("does not throw and shows nothing when the summary has no rules_import", () => {
+    expect(() => rulesImportBanner(undefined)).not.toThrow();
+    expect(rulesImportBanner(undefined)).toBeNull();
+  });
+
   it("names no rule for a database or parse failure", () => {
     const banner = rulesImportBanner({ failed: true, rule: 0 });
     expect(banner?.title).toBe(RULES_IMPORT_TITLE);

@@ -390,7 +390,7 @@ export type CashflowSummary = {
   status: CashflowStatus;
   warnings: CashflowWarning[];
   invested_unreliable: boolean;
-  rules_import: CashflowRulesImport;
+  rules_import?: CashflowRulesImport;
   this_month: ThisMonth;
   months: MonthSummary[];
   month_review: Record<string, MonthReview>;

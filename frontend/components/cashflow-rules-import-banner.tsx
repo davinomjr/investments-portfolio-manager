@@ -2,7 +2,7 @@ import { STATUS_TONE, STATUS_TONE_STYLE } from "@/lib/cashflow-status";
 import { rulesImportBanner } from "@/lib/cashflow-rules-import";
 import type { CashflowRulesImport } from "@/lib/cashflow-types";
 
-export function CashflowRulesImportBanner({ status }: { status: CashflowRulesImport }) {
+export function CashflowRulesImportBanner({ status }: { status: CashflowRulesImport | undefined }) {
   const content = rulesImportBanner(status);
   if (content === null) return null;
   const style = STATUS_TONE_STYLE[STATUS_TONE.FAILED];
