@@ -14,6 +14,8 @@ const (
 	ruleTestCatSeedSamePers = "cat-seed-same-person"
 	ruleTestCatSeedCard     = "cat-seed-card-payment"
 	ruleTestCatSeedSalary   = "cat-seed-salary"
+	ruleTestCatSeedCash     = "cat-seed-cash"
+	ruleTestCatSeedInvest   = "cat-seed-invest"
 )
 
 func ruleTestClasses() map[string]cashflowClassEntry {
@@ -23,6 +25,8 @@ func ruleTestClasses() map[string]cashflowClassEntry {
 		ruleTestCatSeedSamePers: {Class: classSamePersonTransfer},
 		ruleTestCatSeedCard:     {Class: classCardPayment},
 		ruleTestCatSeedSalary:   {Class: classIncome, Category: "Salary"},
+		ruleTestCatSeedCash:     {Class: classCashTransfer},
+		ruleTestCatSeedInvest:   {Class: classInvestmentMove},
 	}
 }
 
