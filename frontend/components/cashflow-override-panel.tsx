@@ -92,7 +92,7 @@ export function CashflowOverridePanel({
   const options = categoryOptions(form.kind, row.natural_kind, categories);
   const canSave = canSaveOverride(row, form, categories) && !saving;
   const hint = categoryHint(row, form, categories);
-  const reviewAction = reviewActionFor(row);
+  const reviewAction = reviewActionFor(row, categories);
   const reviewLabel = reviewAction === REVIEW_ACTION.MARK_UNREVIEWED ? MARK_UNREVIEWED_LABEL : MARK_REVIEWED_LABEL;
 
   function changeKind(kind: KindChoice) {

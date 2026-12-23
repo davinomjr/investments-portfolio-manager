@@ -12,7 +12,8 @@ var cashflowKnownReviewReasons = []string{reasonBankTransfers, reasonUncategoriz
 
 // cashflowReviewReason is the rule reason the row gets without the owner's kind override.
 // The kind would otherwise hide the reason, and the owner's kind must not take a row out
-// of the queue. The input is copied, not changed.
+// of the queue. The input is copied, not changed. A row whose stored category no longer
+// fits its result kind has no rule reason, so it is listed as uncategorized.
 func cashflowReviewReason(c cashflowClassified) string {
 	in := c.Input
 	if in.Override != nil && in.Override.Kind != nil {
@@ -20,7 +21,40 @@ func cashflowReviewReason(c cashflowClassified) string {
 		o.Kind = nil
 		in.Override = &o
 	}
-	return classifyCashflow(in).ReviewReason
+	reason := classifyCashflow(in).ReviewReason
+	if reason == "" && cashflowCategoryUnfit(c) {
+		return reasonUncategorized
+	}
+	return reason
+}
+
+// cashflowCategoryUnfit reports a seed category that the classifier's result kind does not
+// take. The classifier ignores such a category when no kind override is set, so the row needs
+// the owner to choose again. An orphan category (in no seed kind) is handled by the reviewed rule.
+func cashflowCategoryUnfit(c cashflowClassified) bool {
+	o := c.Input.Override
+	if o == nil || o.Category == "" {
+		return false
+	}
+	// No seed kinds loaded (no fit context) means no check, as effectiveInput does for an empty seed.
+	if len(c.Input.SpendingCategories) == 0 && len(c.Input.IncomeCategories) == 0 {
+		return false
+	}
+	if !c.Input.SpendingCategories[o.Category] && !c.Input.IncomeCategories[o.Category] {
+		return false
+	}
+	switch c.Result.Bucket {
+	case bucketSpending, bucketIncome, bucketMove, bucketInvestmentIncome:
+		return !cashflowCategoryFits(c.Input, string(c.Result.Bucket), o.Category)
+	}
+	return false
+}
+
+// cashflowNotCountedNoKind reports a row that is not counted yet with no kind in effect. Its
+// reviewed mark does not count, so it stays queued until the owner gives it a kind.
+func cashflowNotCountedNoKind(c cashflowClassified) bool {
+	o := c.Input.Override
+	return c.Result.Bucket == bucketNotCounted && (o == nil || o.Kind == nil)
 }
 
 // cashflowInReview decides queue membership for one classified row. A reviewed row leaves
@@ -33,6 +67,9 @@ func cashflowInReview(c cashflowClassified, seed map[string]bool) bool {
 func cashflowInQueue(c cashflowClassified, reason string, seed map[string]bool) bool {
 	if reason == "" {
 		return false
+	}
+	if cashflowNotCountedNoKind(c) || cashflowCategoryUnfit(c) {
+		return true
 	}
 	o := c.Input.Override
 	if o == nil || o.Reviewed == nil || !*o.Reviewed {

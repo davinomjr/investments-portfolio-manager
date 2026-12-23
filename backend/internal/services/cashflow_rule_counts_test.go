@@ -43,7 +43,7 @@ func TestCashflowRuleCountsAndWarnings(t *testing.T) {
 	want := []models.CashflowRuleCounts{
 		{ID: casesRuleBillID, Applied: 1, Changed: 1},
 		{ID: casesRuleMerchantID, Applied: 2, Changed: 1}, // K06 is applied but not changed: its Groceries override fits spending with and without the rule.
-		{ID: casesRuleGrocerID, Applied: 1, Changed: 1},   // without the rule K03 keeps its Salary override; with it the override is dropped and the row is Groceries.
+		{ID: casesRuleGrocerID, Applied: 1, Changed: 0},   // K03's Salary override is not a usable category on a spending row, so with or without the rule the row is Groceries.
 		{ID: "dead_rule", Applied: 0, Changed: 0},
 		{ID: "restate_seed", Applied: 1, Changed: 0},
 	}
@@ -61,6 +61,7 @@ func TestCashflowRuleCountsAndWarnings(t *testing.T) {
 		}
 	}
 	wantWarnings := []string{
+		"rule_unchanged Rule grocer_shop changes no rows.",
 		"rule_unmatched Rule dead_rule matches no rows.",
 		"rule_unchanged Rule restate_seed changes no rows.",
 	}

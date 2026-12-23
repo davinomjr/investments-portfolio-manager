@@ -23,6 +23,7 @@ func ovrTestContext(naturalKind, mapped string) cashflowOverrideContext {
 	return cashflowOverrideContext{
 		NaturalKind:        naturalKind,
 		MappedCategory:     mapped,
+		KindCategory:       mapped,
 		SpendingCategories: map[string]bool{testCatFood: true, categoryUncategorized: true},
 		IncomeCategories:   map[string]bool{testCatSalary: true},
 	}

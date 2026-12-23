@@ -268,6 +268,7 @@ func (s *Service) cashflowOverrideContextFor(ctx context.Context, in cashflowInp
 	return cashflowOverrideContext{
 		NaturalKind:        cashflowNaturalKind(in),
 		MappedCategory:     cashflowMappedCategory(in),
+		KindCategory:       cashflowSeedCategory(in),
 		SpendingCategories: spending,
 		IncomeCategories:   income,
 	}, nil
@@ -295,11 +296,34 @@ func cashflowNaturalKind(in cashflowInput) string {
 	}
 }
 
-// cashflowMappedCategory is the owner category the seed gives this row's Pluggy category,
-// only for spending and income classes.
+// cashflowMappedCategory is the owner category the classifier gives the row without its kind:
+// the rule's when a rule decides it, else the seed's. Only spending and income classes map.
 func cashflowMappedCategory(in cashflowInput) string {
+	// Probed as posted, like the natural kind, so a future pending row maps as its posted twin would.
+	probe := in
+	probe.Row.Status = txStatusPosted
+	if in.Override != nil && in.Override.Kind != nil {
+		o := *in.Override
+		o.Kind = nil
+		probe.Override = &o
+	}
+	if rule, ok := cashflowRuleFor(probe); ok {
+		return cashflowClassCategory(cashflowRuledEntry(probe, rule))
+	}
+	return cashflowSeedCategory(in)
+}
+
+// cashflowSeedCategory is the seed's owner category for the row's Pluggy category, without rules.
+func cashflowSeedCategory(in cashflowInput) string {
 	entry, ok := in.Classes[in.Row.PluggyCategoryID]
-	if !ok || (entry.Class != classSpending && entry.Class != classIncome) {
+	if !ok {
+		return ""
+	}
+	return cashflowClassCategory(entry)
+}
+
+func cashflowClassCategory(entry cashflowClassEntry) string {
+	if entry.Class != classSpending && entry.Class != classIncome {
 		return ""
 	}
 	return entry.Category

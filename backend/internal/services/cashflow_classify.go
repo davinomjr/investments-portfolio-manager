@@ -110,7 +110,7 @@ type cashflowInput struct {
 	Today       string // BRT YYYY-MM-DD
 	// Seed categories of kind income. An override category in this set replaces a source income category.
 	IncomeCategories map[string]bool
-	// Seed categories of kind spending. A rule-decided row keeps an override only when it is in this set or IncomeCategories.
+	// Seed categories of kind spending. Without a kind override, a spending row keeps its stored category only when it is in this set.
 	SpendingCategories map[string]bool
 	// Resolved description rules, first match wins. Empty means no rules.
 	Rules []db.ResolvedCashflowRule
@@ -181,16 +181,16 @@ func classifyCashflowNoRule(in cashflowInput) cashflowResult {
 	// Order matters: a future pending row stays committed even under a kind override.
 	if in.Today != "" && in.Row.Status == txStatusPending && in.Row.Date > in.Today {
 		res.Bucket = bucketCommitted
-		res.Category = cashflowCategoryFor(in)
+		res.Category = cashflowCategoryFor(in, "")
 		return res
 	}
 	if in.Override != nil && in.Override.Kind != nil {
 		switch *in.Override.Kind {
 		case kindSpending:
-			res.Bucket, res.Category = bucketSpending, cashflowCategoryFor(in)
+			res.Bucket, res.Category = bucketSpending, cashflowCategoryFor(in, kindSpending)
 			return res
 		case kindIncome:
-			res.Bucket, res.Category = bucketIncome, cashflowCategoryFor(in)
+			res.Bucket, res.Category = bucketIncome, cashflowCategoryFor(in, kindIncome)
 			return res
 		case kindMove:
 			res.Bucket, res.Sub = bucketMove, subOtherManual
@@ -245,7 +245,7 @@ func cashflowCardRule(in cashflowInput, res *cashflowResult) {
 	}
 	res.Bucket = bucketSpending
 	if mapped && entry.Class == classSpending && entry.Category != "" {
-		res.Category = cashflowCategoryFor(in)
+		res.Category = cashflowCategoryFor(in, kindSpending)
 		return
 	}
 	res.Category = cashflowOverrideOrUncategorized(in)
@@ -253,12 +253,36 @@ func cashflowCardRule(in cashflowInput, res *cashflowResult) {
 }
 
 // A row whose class supplies no category (transfers, card purchases, refunds) can only
-// take the owner's override or fall back to Uncategorized.
+// take the owner's usable override or fall back to Uncategorized.
 func cashflowOverrideOrUncategorized(in cashflowInput) string {
-	if in.Override != nil && in.Override.Category != "" {
-		return in.Override.Category
+	if category, ok := cashflowOverrideCategory(in, kindSpending); ok {
+		return category
 	}
 	return categoryUncategorized
+}
+
+// cashflowOverrideCategory is the stored category when the classifier may use it under the
+// kind it gives the row; kind "" is a committed row, which takes either kind's category. A kind
+// override keeps its category. Otherwise the category must fit the kind when seed kinds are
+// loaded; a category no seed kind knows is left to the review queue, so it is used here.
+func cashflowOverrideCategory(in cashflowInput, kind string) (string, bool) {
+	o := in.Override
+	if o == nil || o.Category == "" {
+		return "", false
+	}
+	if o.Kind != nil || kind == "" {
+		return o.Category, true
+	}
+	if len(in.SpendingCategories) == 0 && len(in.IncomeCategories) == 0 {
+		return o.Category, true
+	}
+	if !in.SpendingCategories[o.Category] && !in.IncomeCategories[o.Category] {
+		return o.Category, true
+	}
+	if cashflowCategoryFits(in, kind, o.Category) {
+		return o.Category, true
+	}
+	return "", false
 }
 
 // cashflowBankClassRule applies only to BANK rows. Class rules must win over the own-transfer flag.
@@ -325,12 +349,12 @@ func cashflowBankRemainderRule(in cashflowInput, res *cashflowResult) bool {
 		return true
 	case classIncome:
 		if in.Row.Type == txTypeCredit && entry.Category != "" {
-			res.Bucket, res.Category = bucketIncome, cashflowCategoryFor(in)
+			res.Bucket, res.Category = bucketIncome, cashflowCategoryFor(in, kindIncome)
 			return true
 		}
 	case classSpending:
 		if entry.Category != "" {
-			res.Bucket, res.Category = bucketSpending, cashflowCategoryFor(in)
+			res.Bucket, res.Category = bucketSpending, cashflowCategoryFor(in, kindSpending)
 			return true
 		}
 	}
@@ -441,9 +465,9 @@ func cashflowFold(s string) string {
 }
 
 // Only spending and income classes supply a category; any other class falls back to Uncategorized.
-func cashflowCategoryFor(in cashflowInput) string {
-	if in.Override != nil && in.Override.Category != "" {
-		return in.Override.Category
+func cashflowCategoryFor(in cashflowInput, kind string) string {
+	if category, ok := cashflowOverrideCategory(in, kind); ok {
+		return category
 	}
 	if entry, ok := in.seedEntry(); ok && (entry.Class == classSpending || entry.Class == classIncome) && entry.Category != "" {
 		return entry.Category

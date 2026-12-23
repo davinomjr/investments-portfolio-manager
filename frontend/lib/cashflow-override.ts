@@ -72,9 +72,23 @@ export function monthOffsetOptions(date: string): MonthOffsetOption[] {
   });
 }
 
-// Mark Unreviewed is offered only on a row already marked reviewed.
-export function reviewActionFor(row: CashflowTransaction): ReviewAction {
-  return row.override?.reviewed === true ? REVIEW_ACTION.MARK_UNREVIEWED : REVIEW_ACTION.MARK_REVIEWED;
+// Mark Reviewed is offered on an unreviewed row, and on a reviewed row whose stored category is
+// a known override category that its effective kind does not take: Mark Reviewed drops that
+// category, so the row can leave the queue. Otherwise a reviewed row gets Mark Unreviewed.
+export function reviewActionFor(row: CashflowTransaction, categories: OverrideCategories): ReviewAction {
+  if (row.override?.reviewed !== true) return REVIEW_ACTION.MARK_REVIEWED;
+  return storedCategoryUnfit(row, categories) ? REVIEW_ACTION.MARK_REVIEWED : REVIEW_ACTION.MARK_UNREVIEWED;
+}
+
+// A stored category is unfit when it is known and the effective kind (the owner's kind, else the
+// natural one) does not take it. A row with no effective kind has nothing to be unfit for.
+function storedCategoryUnfit(row: CashflowTransaction, categories: OverrideCategories): boolean {
+  const stored = row.override?.category ?? "";
+  const known = categories.spending.includes(stored) || categories.income.includes(stored);
+  if (stored === "" || !known) return false;
+  const kind = row.override?.kind ?? row.natural_kind;
+  if (kind === "") return false;
+  return !categoryOptions(kind, row.natural_kind, categories).includes(stored);
 }
 
 // An explicit spending or income kind needs a category from the list. Natural does not: the seed
