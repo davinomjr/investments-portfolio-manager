@@ -2,9 +2,9 @@ package services
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
-	"unicode/utf8"
 
 	"investments-portfolio-manager/backend/internal/config"
 	"investments-portfolio-manager/backend/internal/testfixture"
@@ -22,6 +22,7 @@ const (
 	cashflowBlockOwnSrcID = "tx-block-own-source"
 	cashflowBlockCardRow  = "tx-block-card"
 	cashflowBlockPlainID  = "tx-block-plain"
+	cashflowBlockShortID  = "tx-block-short"
 	cashflowBlockCountSQL = `SELECT COUNT(*) FROM cashflow_rules`
 )
 
@@ -43,6 +44,7 @@ func cashflowBlockSetup(t *testing.T) (*Service, string) {
 		{testfixture.Row{ID: cashflowBlockOwnSrcID, AccountID: cashflowWriteBankID, Date: "2026-12-06", Description: testfixture.Description("own account wire"), Amount: -55, Type: txTypeDebit, Status: txStatusPosted, PluggyCategoryID: spendCat}, sourceOwnConnected},
 		{testfixture.Row{ID: cashflowBlockCardRow, AccountID: cashflowBlockCardID, Date: "2026-12-06", Description: testfixture.Description("card shop"), Amount: 45, Type: txTypeDebit, Status: txStatusPosted, PluggyCategoryID: spendCat}, ""},
 		{testfixture.Row{ID: cashflowBlockPlainID, AccountID: cashflowWriteBankID, Date: "2026-12-06", Description: testfixture.Description("corner shop"), Amount: -12, Type: txTypeDebit, Status: txStatusPosted, PluggyCategoryID: spendCat}, ""},
+		{testfixture.Row{ID: cashflowBlockShortID, AccountID: cashflowWriteBankID, Date: "2026-12-06", Amount: -5, Type: txTypeDebit, Status: txStatusPosted, PluggyCategoryID: spendCat}, ""},
 	}
 	for _, r := range rows {
 		cashflowLoadTx(t, svc, r.row, r.source)
@@ -50,36 +52,51 @@ func cashflowBlockSetup(t *testing.T) (*Service, string) {
 	return svc, spendName
 }
 
+// cashflowBlockDesc is each fixture row's stored description: a typed text that matches the row.
+var cashflowBlockDesc = map[string]string{
+	cashflowBlockSalaryID: testfixture.Description("salary deposit"),
+	cashflowBlockRSUID:    testfixture.Description("rsu vest"),
+	cashflowBlockOtherID:  testfixture.Description("marketplace payout"),
+	cashflowBlockProvider: testfixture.Description("provider withdrawal"),
+	cashflowBlockOwnID:    testfixture.Description("own move"),
+	cashflowBlockOwnSrcID: testfixture.Description("own account wire"),
+	cashflowBlockCardRow:  testfixture.Description("card shop"),
+	cashflowBlockPlainID:  testfixture.Description("corner shop"),
+}
+
 func TestCashflowRuleBlockReasonsPreviewAndSave(t *testing.T) {
 	svc, spendName := cashflowBlockSetup(t)
-	match := testfixture.Description("corner")
 	spend := map[string]any{"category": spendName}
 	cardMove := map[string]any{"class": config.ClassCardPayment, "move_type": string(config.MoveCardPayment)}
 	cases := []struct {
 		name        string
 		row         string
 		accountType string
-		match       string
+		withText    bool
 		result      map[string]any
 		want        string
 	}{
-		{"salary", cashflowBlockSalaryID, "BANK", match, spend, cashflowBlockIncomeSource},
-		{"rsu", cashflowBlockRSUID, "BANK", match, spend, cashflowBlockIncomeSource},
-		{"other income", cashflowBlockOtherID, "BANK", match, spend, cashflowBlockIncomeSource},
-		{"provider W", cashflowBlockProvider, "BANK", match, spend, cashflowBlockIncomeSource},
-		{"own flag", cashflowBlockOwnID, "BANK", match, spend, cashflowBlockOwnAccount},
-		{"own source", cashflowBlockOwnSrcID, "BANK", match, spend, cashflowBlockOwnAccount},
-		{"card purchase given a move", cashflowBlockCardRow, "CREDIT", match, cardMove, cashflowBlockCardPurchase},
-		{"no result", cashflowBlockPlainID, "BANK", match, map[string]any{}, cashflowBlockNoResult},
-		{"short text", cashflowBlockPlainID, "BANK", "ab", spend, cashflowBlockShortText},
-		{"no text and no result", cashflowBlockPlainID, "BANK", "", map[string]any{}, cashflowBlockNoResult},
-		{"no text, salary row", cashflowBlockSalaryID, "BANK", "", spend, cashflowBlockIncomeSource},
+		{"salary", cashflowBlockSalaryID, "BANK", true, spend, cashflowBlockIncomeSource},
+		{"rsu", cashflowBlockRSUID, "BANK", true, spend, cashflowBlockIncomeSource},
+		{"other income", cashflowBlockOtherID, "BANK", true, spend, cashflowBlockIncomeSource},
+		{"provider W", cashflowBlockProvider, "BANK", true, spend, cashflowBlockIncomeSource},
+		{"own flag", cashflowBlockOwnID, "BANK", true, spend, cashflowBlockOwnAccount},
+		{"own source", cashflowBlockOwnSrcID, "BANK", true, spend, cashflowBlockOwnAccount},
+		{"card purchase given a move", cashflowBlockCardRow, "CREDIT", true, cardMove, cashflowBlockCardPurchase},
+		{"no result", cashflowBlockPlainID, "BANK", true, map[string]any{}, cashflowBlockNoResult},
+		{"no text and no result", cashflowBlockPlainID, "BANK", false, map[string]any{}, cashflowBlockNoResult},
+		{"no text, salary row", cashflowBlockSalaryID, "BANK", false, spend, cashflowBlockIncomeSource},
+		{"short row with text", cashflowBlockShortID, "BANK", true, spend, cashflowBlockShortText},
+		{"short row without text", cashflowBlockShortID, "BANK", false, spend, cashflowBlockShortText},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			fields := map[string]any{"account_type": tc.accountType, "result": tc.result, "transaction_id": tc.row}
-			if tc.match != "" {
-				fields["match"] = tc.match
+			if tc.withText {
+				fields["match"] = cashflowBlockDesc[tc.row]
+			}
+			if tc.row == cashflowBlockShortID && tc.withText {
+				fields["match"] = testfixture.Description("corner")
 			}
 			req, err := ParseCashflowRulePreviewBody(cashflowRuleBody(t, fields))
 			if err != nil {
@@ -95,16 +112,104 @@ func TestCashflowRuleBlockReasonsPreviewAndSave(t *testing.T) {
 			if prev.TransactionDecided == nil || *prev.TransactionDecided || prev.Changed != 0 {
 				t.Fatalf("decided = %v changed = %d, want refused with no change", prev.TransactionDecided, prev.Changed)
 			}
+			if tc.row == cashflowBlockShortID && prev.SuggestedMatch != nil {
+				t.Fatalf("short row got suggestion %q", *prev.SuggestedMatch)
+			}
+			// A draft that resolves is still compared, so its matching rows are counted.
+			if tc.withText && tc.want != cashflowBlockNoResult && tc.want != cashflowBlockCardPurchase && prev.Matches == 0 {
+				t.Fatalf("refused draft with text reported no matches: %+v", prev)
+			}
 
 			before := cashflowRuleState(t, svc)
 			count := cashflowBlockRules(t, svc)
-			if _, err := svc.CreateCashflowRule(context.Background(), req.Draft); err == nil {
-				t.Fatal("forced save was accepted")
+			if _, err := svc.CreateCashflowRule(context.Background(), req.Draft); !errors.Is(err, errRuleNotDecided) {
+				t.Fatalf("forced save: err = %v, want errRuleNotDecided", err)
 			}
 			if got := cashflowBlockRules(t, svc); got != count || cashflowRuleState(t, svc) != before {
 				t.Fatalf("refused save wrote: rules %d -> %d", count, got)
 			}
 		})
+	}
+}
+
+// TestCashflowRuleBlockTypedShortTextIsInvalid checks that a typed text under 3 characters on a normal row is the
+// ordinary invalid rule, not a reason, in both the preview and the save.
+func TestCashflowRuleBlockTypedShortTextIsInvalid(t *testing.T) {
+	svc, spendName := cashflowBlockSetup(t)
+	req, err := ParseCashflowRulePreviewBody(cashflowRuleBody(t, map[string]any{
+		"match": "ab", "account_type": "BANK", "transaction_id": cashflowBlockPlainID,
+		"result": map[string]any{"category": spendName},
+	}))
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if _, err := cashflowPreviewRun(t, svc, req.Draft); !errors.Is(err, errRuleInvalid) {
+		t.Fatalf("preview err = %v, want errRuleInvalid", err)
+	}
+	if _, err := svc.CreateCashflowRule(context.Background(), req.Draft); !errors.Is(err, errRuleInvalid) {
+		t.Fatalf("save err = %v, want errRuleInvalid", err)
+	}
+}
+
+// TestCashflowRuleBlockShapeChecksBeforeNoText checks that an account type or direction a rule cannot have is
+// refused with the invalid rule text before the no-text answer, in the preview and the save.
+func TestCashflowRuleBlockShapeChecksBeforeNoText(t *testing.T) {
+	svc, spendName := cashflowBlockSetup(t)
+	cases := []map[string]any{
+		{"account_type": "CASH", "transaction_id": cashflowBlockPlainID, "result": map[string]any{"category": spendName}},
+		{"account_type": "BANK", "direction": "up", "transaction_id": cashflowBlockSalaryID, "result": map[string]any{"category": spendName}},
+	}
+	for _, fields := range cases {
+		req, err := ParseCashflowRulePreviewBody(cashflowRuleBody(t, fields))
+		if err != nil {
+			t.Fatalf("parse: %v", err)
+		}
+		if _, err := cashflowPreviewRun(t, svc, req.Draft); !errors.Is(err, errRuleInvalid) {
+			t.Fatalf("preview %v: err = %v, want errRuleInvalid", fields, err)
+		}
+		if _, err := svc.CreateCashflowRule(context.Background(), req.Draft); !errors.Is(err, errRuleInvalid) {
+			t.Fatalf("save %v: err = %v, want errRuleInvalid", fields, err)
+		}
+	}
+}
+
+// TestCashflowRuleBlockCardSpendingClassSaves checks that a card purchase may take a spending class with a
+// spending category, as it could before the reason check.
+func TestCashflowRuleBlockCardSpendingClassSaves(t *testing.T) {
+	svc, spendName := cashflowBlockSetup(t)
+	req, err := ParseCashflowRulePreviewBody(cashflowRuleBody(t, map[string]any{
+		"match": cashflowBlockDesc[cashflowBlockCardRow], "account_type": "CREDIT", "transaction_id": cashflowBlockCardRow,
+		"result": map[string]any{"class": classSpending, "category": spendName},
+	}))
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	prev, err := cashflowPreviewRun(t, svc, req.Draft)
+	if err != nil {
+		t.Fatalf("preview: %v", err)
+	}
+	if prev.TransactionReason != nil {
+		t.Fatalf("reason = %q, want none", *prev.TransactionReason)
+	}
+	if _, err := svc.CreateCashflowRule(context.Background(), req.Draft); err != nil {
+		t.Fatalf("save: %v", err)
+	}
+}
+
+func TestCashflowRuleBlockShortRowGetsNoSuggestion(t *testing.T) {
+	svc, _ := cashflowBlockSetup(t)
+	req, err := ParseCashflowRulePreviewBody(cashflowRuleBody(t, map[string]any{
+		"account_type": "BANK", "transaction_id": cashflowBlockShortID, "result": map[string]any{"category": "FAKE NOT USED"},
+	}))
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	prev, err := cashflowPreviewRun(t, svc, req.Draft)
+	if err != nil {
+		t.Fatalf("preview: %v", err)
+	}
+	if prev.TransactionReason == nil || *prev.TransactionReason != cashflowBlockShortText || prev.SuggestedMatch != nil {
+		t.Fatalf("reason = %v suggestion = %v, want the short reason and no suggestion", prev.TransactionReason, prev.SuggestedMatch)
 	}
 }
 
@@ -258,8 +363,8 @@ func TestCashflowSuggestMatchCases(t *testing.T) {
 }
 
 // FuzzCashflowSuggestMatch checks the rule for every description: the suggestion is a contiguous piece of the
-// trimmed description, it matches the row under folding, and it has at least 3 characters whenever the
-// description does.
+// trimmed description, it matches the row under folding, and after folding and trimming it has at least 3
+// characters whenever the description does.
 func FuzzCashflowSuggestMatch(f *testing.F) {
 	for _, seed := range []string{"FAKE TX: PIX 12 MARIA", "***.***.***-**", "1234 5678", "JOSÉ 12 ANA", "AB", "  "} {
 		f.Add(seed)
@@ -274,7 +379,7 @@ func FuzzCashflowSuggestMatch(f *testing.F) {
 		if !strings.Contains(cashflowFold(trimmed), cashflowFold(got)) {
 			t.Fatalf("suggestion %q does not match %q under folding", got, desc)
 		}
-		if utf8.RuneCountInString(trimmed) >= cashflowRuleMinRunes && utf8.RuneCountInString(got) < cashflowRuleMinRunes {
+		if cashflowFoldedRunes(desc) >= cashflowRuleMinRunes && cashflowFoldedRunes(got) < cashflowRuleMinRunes {
 			t.Fatalf("suggestion %q has under %d characters for %q", got, cashflowRuleMinRunes, desc)
 		}
 	})

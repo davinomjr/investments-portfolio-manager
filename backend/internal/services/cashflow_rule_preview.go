@@ -43,12 +43,17 @@ func (s *Service) PreviewCashflowRule(ctx context.Context, d CashflowRuleDraft, 
 		return models.CashflowRulePreview{}, err
 	}
 	rowIndex := -1
+	reason := ""
 	if d.TransactionIDSet {
 		if rowIndex = cashflowInputIndex(data, d.TransactionID); rowIndex < 0 {
 			return models.CashflowRulePreview{}, ErrCashflowTransactionNotFound
 		}
-		// A row that cannot take a rule, or a draft with no text yet, gets the reason and the suggested text only.
-		if reason := cashflowRuleBlock(data.Inputs[rowIndex], d, kinds); reason != "" || d.Match == "" {
+		if !cashflowRuleShapeValid(d) {
+			return models.CashflowRulePreview{}, errRuleInvalid
+		}
+		reason = cashflowRuleBlock(data.Inputs[rowIndex], d, kinds)
+		// A draft without text gets the reason and the suggested text only; no rule is compared yet.
+		if d.Match == "" {
 			return cashflowBlockedPreview(data, d, reason, f), nil
 		}
 	}
@@ -58,26 +63,33 @@ func (s *Service) PreviewCashflowRule(ctx context.Context, d CashflowRuleDraft, 
 	}
 	resolved, err := resolveCashflowRuleDraft(d, id, kinds)
 	if err != nil {
+		if reason != "" {
+			return cashflowBlockedPreview(data, d, reason, f), nil
+		}
 		return models.CashflowRulePreview{}, err
 	}
 
 	// The draft is the newest rule, so it sits first.
 	rules := append([]db.ResolvedCashflowRule{resolved}, cashflowPreviewStoredRules(data, kinds, "", nil)...)
 	draft := data.withDraftState(rules, newCategory, d, rowIndex)
-	decided := true
-	if rowIndex >= 0 {
+	decided := reason == ""
+	if rowIndex >= 0 && decided {
 		decided = checkRuleDecidesRow(data.Inputs[rowIndex], resolved, draft) == nil
 	}
+	// A refused draft is still compared, without applying it, so the matching rows are shown.
 	out := cashflowComparePreview(data, draft, cashflowPreviewSpec{accountType: string(d.AccountType), reach: &resolved, draftID: id}, decided, f)
 	if rowIndex >= 0 {
 		out.TransactionDecided = &decided
+		if reason != "" {
+			out.TransactionReason = &reason
+		}
 	}
 	return out, nil
 }
 
-// cashflowBlockedPreview answers a create preview whose named row cannot take the draft, or whose draft has no
-// text. Nothing is compared: the save is refused, so the counts would be zero. A draft without text gets the
-// suggested text, from the named row.
+// cashflowBlockedPreview answers a create preview whose draft has no text, or whose named row cannot take a draft
+// that does not resolve. Nothing is compared: the counts would be zero. A draft without text gets the suggested
+// text, from the named row.
 func cashflowBlockedPreview(data cashflowData, d CashflowRuleDraft, reason string, f CashflowRulePreviewFilter) models.CashflowRulePreview {
 	decided := false
 	out := models.CashflowRulePreview{
@@ -95,7 +107,8 @@ func cashflowBlockedPreview(data cashflowData, d CashflowRuleDraft, reason strin
 	if reason != "" {
 		out.TransactionReason = &reason
 	}
-	if d.Match == "" {
+	// A row with too short a description has no suggestion: no piece of it can reach three characters.
+	if d.Match == "" && reason != cashflowBlockShortText {
 		suggested := cashflowSuggestMatch(data.Inputs[cashflowInputIndex(data, d.TransactionID)], data.Inputs)
 		out.SuggestedMatch = &suggested
 	}

@@ -88,21 +88,41 @@ func TestCashflowRulePreviewSuggestReasonHTTP(t *testing.T) {
 	}
 }
 
-// TestCashflowRulePreviewLogsNeverCarryNeedles runs the edit, delete, suggest and refused previews and checks the
-// logs hold none of the fake match text or category name.
+// TestCashflowRulePreviewLogsNeverCarryNeedles runs the edit, delete, suggest and refused previews and creates, and
+// checks the logs hold none of the fake match text, category name, row description or suggested text.
 func TestCashflowRulePreviewLogsNeverCarryNeedles(t *testing.T) {
-	_, h, seed := newCashflowRuleCreateFixture(t)
+	database, h, seed := newCashflowRuleCreateFixture(t)
 	logs := captureLogs(t)
+
+	var rowDesc string
+	if err := database.QueryRow(`SELECT description FROM transactions WHERE id = ?`, cashflowRuleCreateRowID).Scan(&rowDesc); err != nil {
+		t.Fatalf("read row description: %v", err)
+	}
+	if rowDesc == "" {
+		t.Fatal("fixture row has no description")
+	}
 
 	created := cashflowRuleEditHTTPDo(t, h, http.MethodPost, cashflowRuleCreatePath, cashflowRuleCreateJSON(t, map[string]any{
 		"match": cashflowPreviewModesNeedle, "account_type": "BANK", "result": map[string]any{"category": seed},
 	}), true)
+	if created.Code != http.StatusCreated {
+		t.Fatalf("create status %d: %s", created.Code, created.Body.String())
+	}
 	rule := mustDecodeJSON[models.CashflowRuleCreated](t, created.Body).Rule
+
+	suggest := cashflowRuleEditHTTPDo(t, h, http.MethodPost, cashflowRulePreviewPath, cashflowRuleCreateJSON(t, map[string]any{
+		"account_type": "BANK", "transaction_id": cashflowRuleCreateRowID, "result": map[string]any{"category": seed},
+	}), true)
+	suggested := mustDecodeJSON[models.CashflowRulePreview](t, suggest.Body)
+	if suggested.SuggestedMatch == nil || *suggested.SuggestedMatch == "" {
+		t.Fatalf("no suggestion: %s", suggest.Body.String())
+	}
+
 	bodies := []string{
 		cashflowRuleCreateJSON(t, map[string]any{"rule_id": rule.ID, "match": cashflowPreviewModesNeedle, "account_type": "BANK", "result": map[string]any{"category": seed}}),
 		cashflowRuleCreateJSON(t, map[string]any{"rule_id": rule.ID}),
 		cashflowRuleCreateJSON(t, map[string]any{"account_type": "BANK", "transaction_id": cashflowRuleCreateRowID, "result": map[string]any{"category": seed}}),
-		cashflowRuleCreateJSON(t, map[string]any{"match": cashflowPreviewModesNeedle, "account_type": "BANK", "transaction_id": cashflowRuleCreateRowID, "result": map[string]any{"category": seed}}),
+		cashflowRuleCreateJSON(t, map[string]any{"match": *suggested.SuggestedMatch, "account_type": "BANK", "transaction_id": cashflowRuleCreateRowID, "result": map[string]any{"category": seed}}),
 		cashflowRuleCreateJSON(t, map[string]any{"rule_id": "r-0a0aff", "match": cashflowPreviewModesNeedle, "account_type": "BANK", "result": map[string]any{"category": seed}}),
 	}
 	for _, body := range bodies {
@@ -111,7 +131,24 @@ func TestCashflowRulePreviewLogsNeverCarryNeedles(t *testing.T) {
 			t.Fatalf("preview status %d: %s", rec.Code, rec.Body.String())
 		}
 	}
-	if strings.Contains(logs.String(), cashflowPreviewModesNeedle) || strings.Contains(logs.String(), seed) {
-		t.Fatalf("logs carry match text or a category name: %s", logs.String())
+
+	// A save with the suggested text takes the row; a save without a reason-free result is refused.
+	taken := cashflowRuleEditHTTPDo(t, h, http.MethodPost, cashflowRuleCreatePath, cashflowRuleCreateJSON(t, map[string]any{
+		"match": *suggested.SuggestedMatch, "account_type": "BANK", "transaction_id": cashflowRuleCreateRowID, "result": map[string]any{"category": seed},
+	}), true)
+	if taken.Code != http.StatusCreated {
+		t.Fatalf("create with suggested text: status %d, want 201: %s", taken.Code, taken.Body.String())
+	}
+	refused := cashflowRuleEditHTTPDo(t, h, http.MethodPost, cashflowRuleCreatePath, cashflowRuleCreateJSON(t, map[string]any{
+		"match": *suggested.SuggestedMatch, "account_type": "BANK", "transaction_id": cashflowRuleCreateRowID, "result": map[string]any{},
+	}), true)
+	if refused.Code != http.StatusBadRequest || cashflowRuleEditHTTPDetailOf(t, refused) != "rule does not apply to this transaction" {
+		t.Fatalf("create without result: status %d body %s", refused.Code, refused.Body.String())
+	}
+
+	for _, needle := range []string{cashflowPreviewModesNeedle, seed, rowDesc, *suggested.SuggestedMatch} {
+		if strings.Contains(logs.String(), needle) {
+			t.Fatalf("logs carry %q: %s", needle, logs.String())
+		}
 	}
 }

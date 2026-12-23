@@ -554,7 +554,10 @@ func (s *Service) applyCashflowRuleLocked(ctx context.Context, conn *sql.Conn, d
 		in = found
 	}
 
-	// The row's reason goes first, as the preview reports it, so both refuse a row with the same error.
+	// The shape and the row's reason go first, as the preview checks them, so both refuse with the same error.
+	if d.TransactionIDSet && !cashflowRuleShapeValid(d) {
+		return models.CashflowRuleCreated{}, errRuleInvalid
+	}
 	if d.TransactionIDSet && cashflowRuleBlock(in, d, cashflowRuleKinds(data)) != "" {
 		return models.CashflowRuleCreated{}, errRuleNotDecided
 	}

@@ -6,6 +6,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"investments-portfolio-manager/backend/internal/config"
 	"investments-portfolio-manager/backend/internal/textfold"
 )
 
@@ -22,8 +23,8 @@ const (
 const cashflowRuleMinRunes = 3
 
 // cashflowRuleBlock returns the reason the draft cannot take the row, or "" when it can. It reads the row, the
-// draft's result and text, and the category kinds, so a request without text can still be answered. The create
-// save refuses every row this reports.
+// draft's result, and the category kinds, so a request without text can still be answered. The create save
+// refuses every row this reports. A typed text too short to match is not a reason; it is an invalid rule.
 func cashflowRuleBlock(in cashflowInput, d CashflowRuleDraft, kinds map[string]string) string {
 	if in.AccountType == accountTypeBank && cashflowIncomeSourceRow(in) {
 		return cashflowBlockIncomeSource
@@ -31,16 +32,38 @@ func cashflowRuleBlock(in cashflowInput, d CashflowRuleDraft, kinds map[string]s
 	if in.AccountType == accountTypeBank && cashflowOwnAccountRow(in) {
 		return cashflowBlockOwnAccount
 	}
-	if cashflowCardPurchase(in.AccountType, in.Row.Type) && (d.Class != "" || d.MoveType != "" || (d.Category != "" && kinds[d.Category] != kindSpending)) {
+	if cashflowFoldedRunes(in.Row.Description) < cashflowRuleMinRunes {
+		return cashflowBlockShortText
+	}
+	if cashflowCardPurchase(in.AccountType, in.Row.Type) && cashflowCardResultNotSpending(d, kinds) {
 		return cashflowBlockCardPurchase
 	}
 	if d.Class == "" && d.Category == "" && d.MoveType == "" {
 		return cashflowBlockNoResult
 	}
-	if d.Match != "" && utf8.RuneCountInString(strings.TrimSpace(textfold.Fold(d.Match))) < cashflowRuleMinRunes {
-		return cashflowBlockShortText
-	}
 	return ""
+}
+
+// cashflowCardResultNotSpending reports a result a card purchase cannot take: a move, another class, or a
+// category that is not spending. A spending class is allowed.
+func cashflowCardResultNotSpending(d CashflowRuleDraft, kinds map[string]string) bool {
+	if d.MoveType != "" || (d.Class != "" && d.Class != classSpending) {
+		return true
+	}
+	return d.Category != "" && kinds[d.Category] != kindSpending
+}
+
+// cashflowFoldedRunes counts the characters of s after folding and trimming, the length the rules compare.
+func cashflowFoldedRunes(s string) int {
+	return utf8.RuneCountInString(strings.TrimSpace(textfold.Fold(s)))
+}
+
+// cashflowRuleShapeValid reports whether the account type and direction are ones a rule can have.
+func cashflowRuleShapeValid(d CashflowRuleDraft) bool {
+	if d.AccountType != config.RuleAccountBank && d.AccountType != config.RuleAccountCredit {
+		return false
+	}
+	return d.Direction == "" || d.Direction == config.RuleDirectionDebit || d.Direction == config.RuleDirectionCredit
 }
 
 // cashflowIncomeSourceRow reports a salary, RSU or other-income credit, or a provider-W debit. Rules never
@@ -75,7 +98,7 @@ func cashflowSuggestMatch(row cashflowInput, rows []cashflowInput) string {
 				count++
 			}
 		}
-		if bestCount < 0 || count < bestCount || (count == bestCount && utf8.RuneCountInString(piece) > utf8.RuneCountInString(best)) {
+		if bestCount < 0 || count < bestCount || (count == bestCount && cashflowFoldedRunes(piece) > cashflowFoldedRunes(best)) {
 			best, bestCount = piece, count
 		}
 	}
@@ -91,7 +114,7 @@ func cashflowSuggestPieces(desc string) []string {
 	var pieces []string
 	runStart, runEnd := -1, -1
 	flush := func() {
-		if runStart >= 0 && utf8.RuneCountInString(desc[runStart:runEnd]) >= cashflowRuleMinRunes {
+		if runStart >= 0 && cashflowFoldedRunes(desc[runStart:runEnd]) >= cashflowRuleMinRunes {
 			pieces = append(pieces, desc[runStart:runEnd])
 		}
 		runStart, runEnd = -1, -1
