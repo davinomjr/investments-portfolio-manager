@@ -45,8 +45,6 @@ func New(svc *services.Service, cfg config.Config) http.Handler {
 	authed.HandleFunc("POST /positions/{ticker}/restore", server.handleRestorePosition)
 	authed.HandleFunc("POST /positions/{ticker}/dismiss-removed", server.handleDismissRemovedPosition)
 	authed.HandleFunc("DELETE /positions/{ticker}", server.handleRemovePosition)
-	authed.HandleFunc("GET /stocks/latest-results", server.handleLatestResults)
-	authed.HandleFunc("GET /stocks/{ticker}/sentiment", server.handleTickerSentiment)
 	authed.HandleFunc("GET /fiis/latest-results", server.handleLatestFIIResults)
 	authed.HandleFunc("GET /portfolio/monte-carlo", server.handleMonteCarlo)
 	authed.HandleFunc("GET /portfolio/import-jobs/latest", server.handleGetLatestImportJob)
@@ -166,25 +164,6 @@ func (s *Server) handleSetPositionsVisibility(w http.ResponseWriter, r *http.Req
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
-}
-
-func (s *Server) handleLatestResults(w http.ResponseWriter, r *http.Request) {
-	resp, err := s.Service.GetLatestQuarterlyResults(r.Context())
-	writeJSON(w, resp, err, http.StatusOK)
-}
-
-func (s *Server) handleTickerSentiment(w http.ResponseWriter, r *http.Request) {
-	ticker := r.PathValue("ticker")
-	sentiment, err := s.Service.GetTickerSentiment(r.Context(), ticker)
-	if err != nil {
-		writeErr(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	if sentiment == nil {
-		writeErr(w, "ticker not found", http.StatusNotFound)
-		return
-	}
-	writeJSON(w, sentiment, nil, http.StatusOK)
 }
 
 func (s *Server) handleLatestFIIResults(w http.ResponseWriter, r *http.Request) {

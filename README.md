@@ -2,7 +2,7 @@
 
 Current structure:
 
-- `frontend/`: Next.js dashboard for portfolio import, holdings review, and quarterly results
+- `frontend/`: Next.js dashboard for portfolio import, holdings review, FII metrics and cash flow
 - `backend/`: primary Go API
 - `backend-python/`: historical FastAPI backend kept for reference
 - `worker/`: Python worker for the IBKR Flex Query import
@@ -17,7 +17,6 @@ Implemented now:
 - IBKR Flex Query sync: `POST /portfolio/import-ibkr`
 - built-in daily sync scheduler (`SYNC_TIMES`, BRT)
 - Portfolio read endpoints: `GET /portfolio`, `GET /positions`
-- latest quarterly stock results endpoint: `GET /stocks/latest-results`
 - Monte Carlo simulation endpoint: `GET /portfolio/monte-carlo`
 
 Planned next:
@@ -55,16 +54,6 @@ IBKR_FLEX_TOKEN=... IBKR_FLEX_QUERY_ID=... python -m app.main import-ibkr --json
 ```
 
 Set `WORKER_PYTHON` if the backend should use a different Python executable.
-
-## Quarterly Results Setup
-
-The quarterly results panel now uses official CVM `ITR` quarterly filings.
-
-Notes:
-
-- no paid API key is required
-- the backend downloads the latest `ITR` zip from CVM and caches it locally
-- issuers are matched by CNPJ when one is stored, otherwise by the company name from the Pluggy sync
 
 ## Legacy Python backend
 

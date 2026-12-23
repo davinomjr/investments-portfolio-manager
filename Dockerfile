@@ -22,7 +22,7 @@ COPY --from=go-builder /app/server ./server
 RUN mkdir -p /data/cache
 
 ENV DATABASE_URL=/data/portfolio.db
-# On the /data volume so the Tesouro price index and CVM downloads survive
+# On the /data volume so the Tesouro price index survives
 # deploys (otherwise bond quotes are stale for ~1 min after every deploy).
 ENV DATA_CACHE_DIR=/data/cache
 ENV WORKER_DIR=/app/worker

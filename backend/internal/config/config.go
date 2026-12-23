@@ -9,39 +9,32 @@ import (
 )
 
 type Config struct {
-	Addr                            string
-	DatabaseURL                     string
-	ProjectRoot                     string
-	WorkerDir                       string
-	WorkerPython                    string
-	WorkerModule                    string
-	DataCacheDir                    string
-	CVMITRBaseURL                   string
-	DefaultUserID                   int64
-	SentimentEnabled                bool
-	SentimentTTLHours               int
-	SentimentNewsLookbackDays       int
-	SentimentTranscriptLookbackDays int
-	SentimentMaxSourcesPerTicker    int
-	SentimentUserAgent              string
-	AuthPassword                    string
-	AuthJWTSecret                   string
-	AuthJWTExpiry                   time.Duration
-	IBKRFlexToken                   string
-	IBKRFlexQueryID                 string
-	PluggyClientID                  string
-	PluggyClientSecret              string
-	PluggyItemIDs                   []string
-	PluggyBaseURL                   string
-	SyncTimes                       string
-	CORSOrigins                     []string
-	QuotesEnabled                   bool
-	QuotesProvider                  string
-	QuotesTTL                       time.Duration
-	QuotesHTTPTimeout               time.Duration
-	QuotesConcurrency               int
-	TesouroDiretoTTL                time.Duration
-	Cashflow                        CashflowConfig
+	Addr               string
+	DatabaseURL        string
+	ProjectRoot        string
+	WorkerDir          string
+	WorkerPython       string
+	WorkerModule       string
+	DataCacheDir       string
+	DefaultUserID      int64
+	AuthPassword       string
+	AuthJWTSecret      string
+	AuthJWTExpiry      time.Duration
+	IBKRFlexToken      string
+	IBKRFlexQueryID    string
+	PluggyClientID     string
+	PluggyClientSecret string
+	PluggyItemIDs      []string
+	PluggyBaseURL      string
+	SyncTimes          string
+	CORSOrigins        []string
+	QuotesEnabled      bool
+	QuotesProvider     string
+	QuotesTTL          time.Duration
+	QuotesHTTPTimeout  time.Duration
+	QuotesConcurrency  int
+	TesouroDiretoTTL   time.Duration
+	Cashflow           CashflowConfig
 }
 
 func Load() Config {
@@ -49,38 +42,31 @@ func Load() Config {
 	projectRoot := filepath.Dir(cwd)
 	workerPython := env("WORKER_PYTHON", defaultWorkerPython(projectRoot))
 	cfg := Config{
-		Addr:                            env("ADDR", railwayAddr()),
-		DatabaseURL:                     env("DATABASE_URL", filepath.Join(projectRoot, "database", "portfolio.db")),
-		ProjectRoot:                     projectRoot,
-		WorkerDir:                       env("WORKER_DIR", filepath.Join(projectRoot, "worker")),
-		WorkerPython:                    workerPython,
-		WorkerModule:                    env("WORKER_MODULE", "app.main"),
-		DataCacheDir:                    env("DATA_CACHE_DIR", filepath.Join(projectRoot, "backend", "data-cache")),
-		CVMITRBaseURL:                   env("CVM_ITR_BASE_URL", "https://dados.cvm.gov.br/dados/cia_aberta/DOC/ITR/DADOS"),
-		DefaultUserID:                   1,
-		SentimentEnabled:                boolEnv("SENTIMENT_ENABLED", true),
-		SentimentTTLHours:               intEnv("SENTIMENT_TTL_HOURS", 24),
-		SentimentNewsLookbackDays:       intEnv("SENTIMENT_NEWS_LOOKBACK_DAYS", 14),
-		SentimentTranscriptLookbackDays: intEnv("SENTIMENT_TRANSCRIPT_LOOKBACK_DAYS", 45),
-		SentimentMaxSourcesPerTicker:    intEnv("SENTIMENT_MAX_SOURCES_PER_TICKER", 10),
-		SentimentUserAgent:              env("SENTIMENT_USER_AGENT", "Mozilla/5.0 (compatible; PortfolioManagerBot/1.0; +https://localhost)"),
-		AuthPassword:                    os.Getenv("AUTH_PASSWORD"),
-		AuthJWTSecret:                   os.Getenv("AUTH_JWT_SECRET"),
-		AuthJWTExpiry:                   durationEnv("AUTH_JWT_EXPIRY", 168*time.Hour),
-		IBKRFlexToken:                   os.Getenv("IBKR_FLEX_TOKEN"),
-		IBKRFlexQueryID:                 os.Getenv("IBKR_FLEX_QUERY_ID"),
-		PluggyClientID:                  os.Getenv("PLUGGY_CLIENT_ID"),
-		PluggyClientSecret:              os.Getenv("PLUGGY_CLIENT_SECRET"),
-		PluggyItemIDs:                   parseCORSOrigins(os.Getenv("PLUGGY_ITEM_IDS")),
-		PluggyBaseURL:                   os.Getenv("PLUGGY_BASE_URL"),
-		SyncTimes:                       os.Getenv("SYNC_TIMES"),
-		CORSOrigins:                     parseCORSOrigins(env("CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000")),
-		QuotesEnabled:                   boolEnv("QUOTES_ENABLED", true),
-		QuotesProvider:                  env("QUOTES_PROVIDER", "yahoo"),
-		QuotesTTL:                       durationEnv("QUOTES_TTL", 60*time.Second),
-		QuotesHTTPTimeout:               durationEnv("QUOTES_HTTP_TIMEOUT", 5*time.Second),
-		QuotesConcurrency:               intEnv("QUOTES_CONCURRENCY", 8),
-		TesouroDiretoTTL:                durationEnv("TESOURO_DIRETO_TTL", 6*time.Hour),
+		Addr:               env("ADDR", railwayAddr()),
+		DatabaseURL:        env("DATABASE_URL", filepath.Join(projectRoot, "database", "portfolio.db")),
+		ProjectRoot:        projectRoot,
+		WorkerDir:          env("WORKER_DIR", filepath.Join(projectRoot, "worker")),
+		WorkerPython:       workerPython,
+		WorkerModule:       env("WORKER_MODULE", "app.main"),
+		DataCacheDir:       env("DATA_CACHE_DIR", filepath.Join(projectRoot, "backend", "data-cache")),
+		DefaultUserID:      1,
+		AuthPassword:       os.Getenv("AUTH_PASSWORD"),
+		AuthJWTSecret:      os.Getenv("AUTH_JWT_SECRET"),
+		AuthJWTExpiry:      durationEnv("AUTH_JWT_EXPIRY", 168*time.Hour),
+		IBKRFlexToken:      os.Getenv("IBKR_FLEX_TOKEN"),
+		IBKRFlexQueryID:    os.Getenv("IBKR_FLEX_QUERY_ID"),
+		PluggyClientID:     os.Getenv("PLUGGY_CLIENT_ID"),
+		PluggyClientSecret: os.Getenv("PLUGGY_CLIENT_SECRET"),
+		PluggyItemIDs:      parseCORSOrigins(os.Getenv("PLUGGY_ITEM_IDS")),
+		PluggyBaseURL:      os.Getenv("PLUGGY_BASE_URL"),
+		SyncTimes:          os.Getenv("SYNC_TIMES"),
+		CORSOrigins:        parseCORSOrigins(env("CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000")),
+		QuotesEnabled:      boolEnv("QUOTES_ENABLED", true),
+		QuotesProvider:     env("QUOTES_PROVIDER", "yahoo"),
+		QuotesTTL:          durationEnv("QUOTES_TTL", 60*time.Second),
+		QuotesHTTPTimeout:  durationEnv("QUOTES_HTTP_TIMEOUT", 5*time.Second),
+		QuotesConcurrency:  intEnv("QUOTES_CONCURRENCY", 8),
+		TesouroDiretoTTL:   durationEnv("TESOURO_DIRETO_TTL", 6*time.Hour),
 	}
 	return cfg
 }

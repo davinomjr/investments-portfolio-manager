@@ -70,52 +70,6 @@ func Migrate(database *sql.DB) error {
 			created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
 			updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 		);`,
-		`CREATE TABLE IF NOT EXISTS sentiment_snapshots (
-			id INTEGER PRIMARY KEY AUTOINCREMENT,
-			asset_id INTEGER NOT NULL UNIQUE,
-			status TEXT NOT NULL,
-			score REAL,
-			label TEXT,
-			confidence REAL,
-			trend TEXT,
-			source_count INTEGER NOT NULL DEFAULT 0,
-			window_start TEXT,
-			window_end TEXT,
-			last_refreshed_at TEXT,
-			expires_at TEXT,
-			last_error TEXT,
-			created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-			updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-			FOREIGN KEY(asset_id) REFERENCES assets(id)
-		);`,
-		`CREATE TABLE IF NOT EXISTS sentiment_sources (
-			id INTEGER PRIMARY KEY AUTOINCREMENT,
-			snapshot_id INTEGER NOT NULL,
-			source_type TEXT NOT NULL,
-			provider TEXT NOT NULL,
-			title TEXT NOT NULL,
-			url TEXT NOT NULL,
-			published_at TEXT,
-			language TEXT,
-			excerpt TEXT,
-			ticker TEXT NOT NULL,
-			company_name TEXT,
-			sentiment_score REAL,
-			weight REAL NOT NULL,
-			signal_tags TEXT,
-			created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-			FOREIGN KEY(snapshot_id) REFERENCES sentiment_snapshots(id)
-		);`,
-		`CREATE TABLE IF NOT EXISTS sentiment_refresh_log (
-			id INTEGER PRIMARY KEY AUTOINCREMENT,
-			asset_id INTEGER NOT NULL,
-			started_at TEXT NOT NULL,
-			finished_at TEXT,
-			status TEXT NOT NULL,
-			sources_found INTEGER NOT NULL DEFAULT 0,
-			error TEXT,
-			FOREIGN KEY(asset_id) REFERENCES assets(id)
-		);`,
 		`ALTER TABLE positions ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0;`,
 		// User-entered average price; when set, syncs keep it instead of the
 		// source's value (Open Finance doesn't report cost basis for equities).

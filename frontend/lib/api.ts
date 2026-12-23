@@ -62,52 +62,6 @@ export type PortfolioHistory = {
   points: PortfolioHistoryPoint[];
 };
 
-export type QuarterlyResultItem = {
-  ticker: string;
-  company_name: string | null;
-  asset_type: string;
-  report_date: string | null;
-  revenue: number | null;
-  net_income: number | null;
-  net_margin: number | null;
-  dividend_yield_12m: number | null;
-  sentiment: TickerSentiment | null;
-  highlights: string[];
-  status: string;
-  message: string | null;
-};
-
-export type SentimentSource = {
-  source_type: string;
-  provider: string;
-  title: string;
-  url: string;
-  published_at: string | null;
-  excerpt: string | null;
-  score: number | null;
-  weight: number;
-};
-
-export type TickerSentiment = {
-  status: string;
-  label: string | null;
-  score: number | null;
-  confidence: number | null;
-  trend: string | null;
-  source_count: number;
-  last_refreshed_at: string | null;
-  is_stale: boolean;
-  message: string | null;
-  sources: SentimentSource[];
-};
-
-export type QuarterlyResultsResponse = {
-  provider: string;
-  configured: boolean;
-  message: string | null;
-  items: QuarterlyResultItem[];
-};
-
 export type FIIResultItem = {
   ticker: string;
   company_name: string | null;
@@ -194,14 +148,6 @@ export async function fetchPositions(): Promise<Position[]> {
   const response = await serverFetch("/positions");
   if (!response.ok) {
     throw new Error("Failed to load positions.");
-  }
-  return response.json();
-}
-
-export async function fetchQuarterlyResults(): Promise<QuarterlyResultsResponse> {
-  const response = await serverFetch("/stocks/latest-results");
-  if (!response.ok) {
-    throw new Error("Failed to load latest quarter results.");
   }
   return response.json();
 }
