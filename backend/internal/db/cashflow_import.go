@@ -1,6 +1,7 @@
 package db
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -72,7 +73,7 @@ func ImportCashflowRules(database *sql.DB, raw string) (int, error) {
 	if len(rules) == 0 {
 		return 0, nil
 	}
-	kinds, err := cashflowCategoryKinds(tx)
+	kinds, err := cashflowCategoryKinds(context.Background(), tx)
 	if err != nil {
 		return 0, databaseImportError()
 	}
@@ -115,14 +116,14 @@ func parseImportedRules(raw string) ([]config.CashflowRule, error) {
 		return nil, &CashflowImportError{problem: invalidValueProblem}
 	}
 	if cfg.RulesErr != nil {
-		return nil, VariableRuleFailure(cfg.RulesErr)
+		return nil, variableRuleFailure(cfg.RulesErr)
 	}
 	return cfg.Rules, nil
 }
 
-// VariableRuleFailure turns a CASHFLOW_RULES parse error into the import error kind the service reports.
+// variableRuleFailure turns a CASHFLOW_RULES parse error into the import error kind the service reports.
 // It returns nil for a nil error.
-func VariableRuleFailure(err error) error {
+func variableRuleFailure(err error) error {
 	if err == nil {
 		return nil
 	}

@@ -15,6 +15,7 @@ const cashflowTestStoreRuleSQL = `INSERT INTO cashflow_rules(id, position, "matc
 	VALUES(?, ?, ?, ?, ?, ?, ?, '', 1, '2026-01-01T00:00:00Z')`
 
 // cashflowTestStoreRules writes rules to cashflow_rules. The first listed gets the highest position, as the import orders them.
+// It fails if the validator refuses any stored rule, so a test cannot pass with its rule silently skipped.
 func cashflowTestStoreRules(t *testing.T, svc *Service, rules []config.CashflowRule) {
 	t.Helper()
 	for i, r := range rules {
@@ -22,6 +23,9 @@ func cashflowTestStoreRules(t *testing.T, svc *Service, rules []config.CashflowR
 			r.ID, len(rules)-i, r.Match, r.AccountType, r.Direction, r.Class, r.Category); err != nil {
 			t.Fatalf("store rule %s: %v", r.ID, err)
 		}
+	}
+	if _, skipped, err := db.LoadCashflowRules(context.Background(), svc.DB); err != nil || len(skipped) != 0 {
+		t.Fatalf("stored rules skipped = %+v, %v; want none", skipped, err)
 	}
 }
 
@@ -84,10 +88,29 @@ func TestCashflowBaselineSkippedCountsMatchExceptions(t *testing.T) {
 		t.Fatalf("CashflowSummary: %v", err)
 	}
 	want := map[string]int{"ovl_any": 3, "bill_pay": 1}
+	got := map[string]int{}
 	for _, c := range s.Rules {
-		if c.Skipped != want[c.ID] {
-			t.Errorf("rule %s skipped = %d, want %d", c.ID, c.Skipped, want[c.ID])
+		got[c.ID] = c.Skipped
+	}
+	if len(got) != len(cashflowBaselineRules()) {
+		t.Fatalf("summary rules = %v, want one entry per baseline rule", got)
+	}
+	for _, r := range cashflowBaselineRules() {
+		if got[r.ID] != want[r.ID] {
+			t.Errorf("rule %s skipped = %d, want %d", r.ID, got[r.ID], want[r.ID])
 		}
+	}
+}
+
+// TestCashflowRulesReadErrorFailsSummary breaks the rules read. The summary must return the error, not numbers without rules.
+func TestCashflowRulesReadErrorFailsSummary(t *testing.T) {
+	svc := cashflowBaselineSeedRows(t)
+	cashflowBaselineImport(t, svc)
+	if _, err := svc.DB.ExecContext(context.Background(), `DROP TABLE cashflow_rules`); err != nil {
+		t.Fatalf("drop cashflow_rules: %v", err)
+	}
+	if _, err := svc.CashflowSummary(context.Background()); err == nil {
+		t.Fatal("CashflowSummary with no cashflow_rules table: err = nil, want an error")
 	}
 }
 
@@ -131,9 +154,17 @@ func TestCashflowRemovedCategorySkipsRule(t *testing.T) {
 		t.Errorf("no rule_skipped warning with the match text in %+v", s.Warnings)
 	}
 	_, rows := cashflowBaselineClassify(t, svc)
+	var found bool
 	for _, c := range rows {
-		if c.Input.Row.ID == "overlap_shop" && c.Result.RuleID != "ovl_any" {
+		if c.Input.Row.ID != "overlap_shop" {
+			continue
+		}
+		found = true
+		if c.Result.RuleID != "ovl_any" {
 			t.Errorf("overlap_shop rule = %q, want ovl_any", c.Result.RuleID)
 		}
+	}
+	if !found {
+		t.Fatal("overlap_shop row missing from the classified rows")
 	}
 }

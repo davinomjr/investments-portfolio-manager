@@ -73,7 +73,7 @@ func (s *Service) loadCashflow(ctx context.Context) (cashflowData, error) {
 	if err != nil {
 		return cashflowData{}, err
 	}
-	rules, skipped, err := db.LoadCashflowRules(s.DB)
+	rules, skipped, err := db.LoadCashflowRules(ctx, s.DB)
 	if err != nil {
 		return cashflowData{}, fmt.Errorf("load cashflow rules: %w", err)
 	}

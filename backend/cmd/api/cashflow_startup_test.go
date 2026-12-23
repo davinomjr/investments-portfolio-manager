@@ -54,7 +54,7 @@ func rulesConfig(t *testing.T, raw string) config.CashflowConfig {
 // storedIDs returns the IDs of the rules in the database, highest position first.
 func storedIDs(t *testing.T, database *sql.DB) []string {
 	t.Helper()
-	rules, _, err := db.LoadCashflowRules(database)
+	rules, _, err := db.LoadCashflowRules(context.Background(), database)
 	if err != nil {
 		t.Fatalf("load stored rules: %v", err)
 	}

@@ -84,6 +84,8 @@ func main() {
 const (
 	cashflowRulesImportedLog  = "cashflow rules imported: %d"
 	cashflowRulesImportFailed = "cashflow rules import failed: %v"
+	cashflowRulesSkippedLog   = "cashflow rules skipped: %d"
+	cashflowRulesCheckFailed  = "cashflow rules check failed: %v"
 )
 
 // buildService wires the service the handlers use, with the startup import failure for the banner.
@@ -102,6 +104,11 @@ func startCashflowRules(database *sql.DB, cfg config.CashflowConfig) error {
 		log.Printf(cashflowRulesImportFailed, err)
 	case imported > 0:
 		log.Printf(cashflowRulesImportedLog, imported)
+	}
+	if _, skipped, checkErr := db.LoadCashflowRules(context.Background(), database); checkErr != nil {
+		log.Printf(cashflowRulesCheckFailed, checkErr)
+	} else {
+		log.Printf(cashflowRulesSkippedLog, len(skipped))
 	}
 	return err
 }

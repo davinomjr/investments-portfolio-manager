@@ -33,6 +33,7 @@ export const WARNING_CODE = {
   UNPARSED_DATES: "unparsed_dates",
   RULE_UNMATCHED: "rule_unmatched",
   RULE_UNCHANGED: "rule_unchanged",
+  RULE_SKIPPED: "rule_skipped",
 } as const;
 export type WarningCode = (typeof WARNING_CODE)[keyof typeof WARNING_CODE];
 

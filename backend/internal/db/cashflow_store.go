@@ -1,6 +1,7 @@
 package db
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 )
@@ -10,6 +11,11 @@ import (
 type cashflowQuerier interface {
 	Query(query string, args ...any) (*sql.Rows, error)
 	Exec(query string, args ...any) (sql.Result, error)
+}
+
+// cashflowContextQuerier is satisfied by *sql.DB and *sql.Tx for reads that take a context.
+type cashflowContextQuerier interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
 }
 
 // CashflowRule is one row of cashflow_rules. Empty strings mean unset, as stored.
@@ -39,8 +45,8 @@ const (
 
 // ListCashflowRules returns every stored rule, highest position first. Ties
 // fall back to id so the order is the same on every call.
-func ListCashflowRules(q cashflowQuerier) ([]CashflowRule, error) {
-	rows, err := q.Query(cashflowListRulesSQL)
+func ListCashflowRules(ctx context.Context, q cashflowContextQuerier) ([]CashflowRule, error) {
+	rows, err := q.QueryContext(ctx, cashflowListRulesSQL)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", cashflowListRulesErr, err)
 	}
