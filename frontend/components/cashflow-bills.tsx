@@ -1,5 +1,5 @@
 import { CashflowBillsTable } from "@/components/cashflow-bills-table";
-import { BILL_NOTE, billRows } from "@/lib/cashflow-bills";
+import { BILL_INTRO, BILL_NOTE, billRows } from "@/lib/cashflow-bills";
 import { MUTED_TEXT_CLASS } from "@/lib/cashflow-style";
 import type { Bill } from "@/lib/cashflow-types";
 
@@ -13,6 +13,7 @@ export function CashflowBills({ bills, currentYear }: { bills: Bill[]; currentYe
 
   return (
     <div className="flex min-w-0 flex-col gap-3">
+      <p className={`break-words text-sm ${MUTED_TEXT_CLASS}`}>{BILL_INTRO}</p>
       <CashflowBillsTable rows={rows} />
       <p className={`break-words text-sm ${MUTED_TEXT_CLASS}`}>{BILL_NOTE}</p>
     </div>
