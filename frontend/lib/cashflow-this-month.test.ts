@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { categoryRowsOf, cardsOf, monthsUsedNote, thisMonthHeading, usuallyLine } from "./cashflow-this-month";
+import { NO_VALUE } from "./cashflow-format";
 import { DELTA_FLAG, type Card, type Delta, type ThisMonth } from "./cashflow-types";
 
-const NO_VALUE = "—";
 const GOOD_TONE = "text-emerald-300";
 const BAD_TONE = "text-rose-300";
 const MUTED_TONE = "text-white/45";

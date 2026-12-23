@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { defaultMonth, incomeRows, pickerMonths, reviewCards, splitAddsUp, splitNote, splitRows } from "./cashflow-month-review";
 import type { MonthReviewLiquidity, MonthReviewOutputs } from "./cashflow-month-review";
+import { NO_VALUE } from "./cashflow-format";
 import type { MonthSummary, MonthReview } from "./cashflow-types";
 
-const NO_VALUE = "—";
 const RESERVE_NOT_CONFIGURED = "Reserve not configured";
 const NO_SURPLUS = "No surplus";
 const SPLIT_ADDS_UP = "The three lines always add up to the surplus.";

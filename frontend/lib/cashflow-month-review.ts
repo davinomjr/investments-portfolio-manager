@@ -1,7 +1,6 @@
-import { formatBrl, formatDecimal, formatPercentValue, formatRatio } from "./cashflow-format";
+import { formatBrl, formatDecimal, formatPercentValue, formatRatio, NO_VALUE } from "./cashflow-format";
 import type { Liquidity, MonthReview, MonthSummary, Outputs } from "./cashflow-types";
 
-const NO_VALUE = "—";
 const ZERO_BRL = formatBrl(0);
 const POSITIVE_SIGN = "+";
 const SIX_MONTH_PREFIX = "6-month: ";
