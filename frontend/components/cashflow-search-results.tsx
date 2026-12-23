@@ -8,7 +8,7 @@ import { Money } from "@/components/money";
 import { moreText } from "@/lib/cashflow-drilldown";
 import { fetchCashflowSearch } from "@/lib/cashflow-client";
 import { SEARCH_LABEL, SEARCH_PAGE_SIZE, searchRowView, type SearchRowView } from "@/lib/cashflow-search";
-import { MUTED_TEXT_CLASS, TEXT_BUTTON_CLASS } from "@/lib/cashflow-style";
+import { HOVER_BUTTON_CLASS, HOVER_CELL_CLASS, HOVER_CHIP_CLASS, HOVER_ROW_CLASS, MUTED_TEXT_CLASS, TEXT_BUTTON_CLASS } from "@/lib/cashflow-style";
 import { REVIEW_LABEL, mergeReviewItems, reloadPages } from "@/lib/cashflow-review";
 import type { CashflowTransaction } from "@/lib/cashflow-types";
 
@@ -23,11 +23,11 @@ type LoadState = {
 };
 
 const INITIAL_STATE: LoadState = { items: [], total: 0, page: 0, status: "loading", loadingMore: false, error: null };
-const TAG_CLASS = "rounded-full border border-white/20 px-2 py-0.5 text-xs text-white/75";
-const CELL_CLASS = "border-t border-white/10 px-2 py-2 align-top";
+const TAG_CLASS = `rounded-full border border-white/20 px-2 py-0.5 text-xs text-white/75 ${HOVER_CHIP_CLASS}`;
+const CELL_CLASS = `border-t border-white/10 px-2 py-2 align-top ${HOVER_CELL_CLASS}`;
 const HEAD_CLASS = "px-2 py-2 font-medium";
 const RETRY_BUTTON_CLASS =
-  "rounded-full border border-white/25 px-3 py-1 text-sm text-white/85 hover:border-white/45 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white";
+  `rounded-full border border-white/25 px-3 py-1 text-sm text-white/85 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white ${HOVER_BUTTON_CLASS}`;
 const RETRY_LABEL = "Retry";
 
 function errorText(error: unknown): string {
@@ -148,7 +148,7 @@ export function CashflowSearchResults({ query, onClose }: { query: string; onClo
               </thead>
               <tbody>
                 {rows.map(({ view, onSelect: select }) => (
-                  <tr key={view.id}>
+                  <tr key={view.id} className={HOVER_ROW_CLASS}>
                     <td className={`whitespace-nowrap tabular-nums ${CELL_CLASS}`}>{view.date}</td>
                     <td className={`break-words ${CELL_CLASS}`}>{view.account}</td>
                     <td className={`break-words ${CELL_CLASS}`}>
@@ -177,7 +177,7 @@ export function CashflowSearchResults({ query, onClose }: { query: string; onClo
             type="button"
             onClick={loadMore}
             aria-disabled={state.loadingMore}
-            className={`mt-3 w-full rounded-2xl border border-white/20 px-4 py-2 text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-white ${state.loadingMore ? "opacity-60" : ""}`}
+            className={`mt-3 w-full rounded-2xl border border-white/20 px-4 py-2 text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-white ${HOVER_BUTTON_CLASS} ${state.loadingMore ? "opacity-60" : ""}`}
           >
             {state.loadingMore ? SEARCH_LABEL.LOADING : more}
           </button>

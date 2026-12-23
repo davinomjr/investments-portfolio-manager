@@ -2,6 +2,7 @@
 
 import { X } from "lucide-react";
 import { useEffect, useId, useRef, type ReactNode } from "react";
+import { HOVER_BUTTON_CLASS } from "@/lib/cashflow-style";
 
 const ESCAPE_KEY = "Escape";
 const TAB_KEY = "Tab";
@@ -100,7 +101,7 @@ export function CashflowSidePanel({
             onClick={onClose}
             disabled={closeDisabled}
             aria-label={CLOSE_LABEL}
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/20 text-white/80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
+            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/20 text-white/80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white ${HOVER_BUTTON_CLASS}`}
           >
             <X aria-hidden="true" className="h-4 w-4" />
           </button>

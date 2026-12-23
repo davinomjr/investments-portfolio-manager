@@ -1,6 +1,6 @@
 import { Money } from "@/components/money";
 import { moveTable } from "@/lib/cashflow-moves";
-import { BODY_CELL_CLASS, CARD_SOLID_BG_CLASS, CELL_BORDER_CLASS, HEADER_CELL_CLASS, MUTED_TEXT_CLASS, STICKY_EDGE_CLASS } from "@/lib/cashflow-style";
+import { BODY_CELL_CLASS, CARD_SOLID_BG_CLASS, CELL_BORDER_CLASS, HEADER_CELL_CLASS, HOVER_ROW_CLASS, MUTED_TEXT_CLASS, STICKY_EDGE_CLASS } from "@/lib/cashflow-style";
 import type { Moves } from "@/lib/cashflow-types";
 import { sectionTitleId } from "@/components/cashflow-section";
 
@@ -35,7 +35,7 @@ export function CashflowMoves({ moves }: { moves: Moves }) {
           </thead>
           <tbody>
             {table.rows.map((row) => (
-              <tr key={row.key}>
+              <tr key={row.key} className={HOVER_ROW_CLASS}>
                 <th scope="row" className={LABEL_CELL_CLASS}>
                   <span className="block">{row.label}</span>
                   {row.note !== null ? <span className={`block text-xs ${MUTED_TEXT_CLASS}`}>{row.note}</span> : null}

@@ -22,21 +22,21 @@ import {
   type ReviewRowView,
   type ReviewTab,
 } from "@/lib/cashflow-review";
-import { BODY_CELL_CLASS, CARD_SOLID_BG_CLASS, CELL_BORDER_CLASS, HEADER_CELL_CLASS, MUTED_TEXT_CLASS, STICKY_EDGE_CLASS, TEXT_BUTTON_CLASS } from "@/lib/cashflow-style";
+import { BODY_CELL_CLASS, CARD_SOLID_BG_CLASS, CELL_BORDER_CLASS, HEADER_CELL_CLASS, HOVER_BUTTON_CLASS, HOVER_CELL_CLASS, HOVER_ROW_CLASS, MUTED_TEXT_CLASS, STICKY_EDGE_CLASS, TEXT_BUTTON_CLASS } from "@/lib/cashflow-style";
 import type { CashflowReviewItem, Review } from "@/lib/cashflow-types";
 
 const TAB_BASE_CLASS =
   "whitespace-nowrap rounded-full border px-3 py-1.5 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-white";
-const TAB_IDLE_CLASS = `${TAB_BASE_CLASS} border-white/15 text-white/75 hover:border-white/30`;
+const TAB_IDLE_CLASS = `${TAB_BASE_CLASS} border-white/15 text-white/75 ${HOVER_BUTTON_CLASS}`;
 const TAB_ACTIVE_CLASS = `${TAB_BASE_CLASS} border-amber-300/60 bg-amber-300/15 text-amber-100`;
 const TAB_COUNT_CLASS = "ml-1.5 tabular-nums text-white/55";
 const HEADER_LEFT_CLASS = `whitespace-nowrap px-3 py-2 text-left font-normal ${MUTED_TEXT_CLASS}`;
-const LEFT_CELL_CLASS = `whitespace-nowrap ${CELL_BORDER_CLASS} px-3 py-2 text-left`;
+const LEFT_CELL_CLASS = `whitespace-nowrap ${CELL_BORDER_CLASS} px-3 py-2 text-left ${HOVER_CELL_CLASS}`;
 const STICKY_CELL_CLASS = `${STICKY_EDGE_CLASS} ${CARD_SOLID_BG_CLASS} ${CELL_BORDER_CLASS} px-3 py-2 text-left whitespace-nowrap`;
 const STATE_TEXT_CLASS = `break-words text-sm ${MUTED_TEXT_CLASS}`;
 const ERROR_TEXT_CLASS = "break-words text-sm text-rose-300";
 const RETRY_BUTTON_CLASS =
-  "rounded-full border border-white/25 px-3 py-1 text-sm text-white/85 hover:border-white/45 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white";
+  `rounded-full border border-white/25 px-3 py-1 text-sm text-white/85 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white ${HOVER_BUTTON_CLASS}`;
 const MORE_BUTTON_CLASS = `${TEXT_BUTTON_CLASS} self-start text-sm ${MUTED_TEXT_CLASS} aria-disabled:cursor-wait aria-disabled:opacity-60`;
 
 type QueueState = {
@@ -245,10 +245,10 @@ function ReviewQueue({
 
 function ReviewRowCells({ view, onSelect }: { view: ReviewRowView; onSelect?: () => void }) {
   return (
-    <tr>
+    <tr className={HOVER_ROW_CLASS}>
       <td className={STICKY_CELL_CLASS}>{view.date}</td>
       <td className={LEFT_CELL_CLASS}>{view.account}</td>
-      <td className={`${CELL_BORDER_CLASS} px-3 py-2 text-left`}>
+      <td className={`${CELL_BORDER_CLASS} px-3 py-2 text-left ${HOVER_CELL_CLASS}`}>
         {onSelect ? (
           <button type="button" onClick={onSelect} className={TEXT_BUTTON_CLASS}>
             {view.description}

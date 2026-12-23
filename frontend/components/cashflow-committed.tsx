@@ -1,7 +1,7 @@
 import { sectionTitleId } from "@/components/cashflow-section";
 import { Money } from "@/components/money";
 import { committedRows } from "@/lib/cashflow-committed";
-import { BODY_CELL_CLASS, CARD_SOLID_BG_CLASS, CELL_BORDER_CLASS, HEADER_CELL_CLASS, MUTED_TEXT_CLASS, STICKY_EDGE_CLASS } from "@/lib/cashflow-style";
+import { BODY_CELL_CLASS, CARD_SOLID_BG_CLASS, CELL_BORDER_CLASS, HEADER_CELL_CLASS, HOVER_ROW_CLASS, MUTED_TEXT_CLASS, STICKY_EDGE_CLASS } from "@/lib/cashflow-style";
 import type { Committed } from "@/lib/cashflow-types";
 
 const SECTION_NUMBER = 7;
@@ -34,7 +34,7 @@ export function CashflowCommitted({ committed, currentMonth }: { committed: Comm
         </thead>
         <tbody>
           {rows.map((row) => (
-            <tr key={row.key} className={row.total ? "font-medium" : undefined}>
+            <tr key={row.key} className={`${HOVER_ROW_CLASS} ${row.total ? "font-medium" : ""}`}>
               <th
                 scope="row"
                 className={`${STICKY_EDGE_CLASS} ${CARD_SOLID_BG_CLASS} ${CELL_BORDER_CLASS} px-3 py-2 text-left whitespace-nowrap ${row.emphasis ? "font-semibold text-white" : "font-normal"}`}

@@ -22,7 +22,7 @@ import {
   viewportRect,
   type ChartColumn,
 } from "@/lib/cashflow-chart";
-import { CARD_SOLID_BG_CLASS, MUTED_TEXT_CLASS } from "@/lib/cashflow-style";
+import { CARD_SOLID_BG_CLASS, HOVER_BUTTON_CLASS, HOVER_TINT_CLASS, MUTED_TEXT_CLASS } from "@/lib/cashflow-style";
 import type { MonthSummary } from "@/lib/cashflow-types";
 import { useFocusReturn } from "@/lib/use-focus-return";
 import { usePinnedDetail } from "@/lib/use-pinned-detail";
@@ -138,7 +138,7 @@ export function CashflowTwelveMonthsChart({ months, onPin, dismissSignal }: Mont
                     aria-controls={expanded ? tooltipId : undefined}
                     onClick={() => handleTap(month.month)}
                     className={`relative h-full flex-1 ${HIT_TARGET_MIN_WIDTH_CLASS} rounded-xl transition-colors ${HIT_TARGET_FOCUS_CLASS} ${
-                      expanded ? "bg-white/15" : "hover:bg-white/5"
+                      expanded ? "bg-white/15" : HOVER_TINT_CLASS
                     }`}
                   />
                 );
@@ -254,7 +254,7 @@ function MonthTooltip({
     >
       <div className="flex min-w-0 items-center justify-between gap-3">
         <h3 className="min-w-0 break-words text-base font-semibold">{title}</h3>
-        <button type="button" onClick={onClose} className="min-h-11 shrink-0 rounded-2xl border border-white/15 px-4 text-sm text-white/85">
+        <button type="button" onClick={onClose} className={`min-h-11 shrink-0 rounded-2xl border border-white/15 px-4 text-sm text-white/85 ${HOVER_BUTTON_CLASS}`}>
           {CLOSE_TEXT}
         </button>
       </div>

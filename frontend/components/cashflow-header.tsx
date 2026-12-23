@@ -7,13 +7,14 @@ import { STATUS_TONE_STYLE, statusLine } from "@/lib/cashflow-status";
 import { REVIEW_SECTION_NUMBER, reviewPillText } from "@/lib/cashflow-review";
 import { SEARCH_LABEL, searchQuery } from "@/lib/cashflow-search";
 import type { CashflowStatus, Review } from "@/lib/cashflow-types";
+import { HOVER_BUTTON_CLASS, HOVER_CHIP_CLASS } from "@/lib/cashflow-style";
 
 const REVIEW_PILL_CLASS =
-  "inline-flex items-center rounded-full border border-amber-300/60 bg-amber-300/15 px-3 py-1 text-sm font-semibold text-amber-100 underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-white";
+  `inline-flex items-center rounded-full border border-amber-300/60 bg-amber-300/15 px-3 py-1 text-sm font-semibold text-amber-100 underline-offset-2 [@media(hover:hover)]:hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-white ${HOVER_CHIP_CLASS}`;
 const SEARCH_INPUT_CLASS =
   "min-w-0 flex-1 rounded-2xl border border-white/20 bg-white/5 px-3 py-2 text-sm text-white placeholder:text-white/45 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white";
 const SEARCH_BUTTON_CLASS =
-  "shrink-0 rounded-2xl border border-white/20 px-4 py-2 text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-white";
+  `shrink-0 rounded-2xl border border-white/20 px-4 py-2 text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-white ${HOVER_BUTTON_CLASS}`;
 
 export function CashflowHeader({ status, now, review }: { status: CashflowStatus; now: Date; review: Review }) {
   const line = statusLine(status, now);
