@@ -22,7 +22,10 @@ export const BILL_MATCH_SYMBOL = {
   DIFFERS: "✗",
 } as const;
 
-export const BILL_NOTE = "The match is information only and does not change any number.";
+export const BILL_INTRO =
+  "Each row is a credit card statement: the card, its due date and the total the bank reported. Match compares that total with the transactions we hold for the same statement.";
+export const BILL_NOTE =
+  "Differs means the transactions we hold add up to a different amount than the statement. Usual causes: a missing or extra transaction, or interest and fees the bank did not list as rows. It is information only and changes no number.";
 
 // The amount is the part of the match text that is money; it is rendered after text.
 export type BillMatch = {
