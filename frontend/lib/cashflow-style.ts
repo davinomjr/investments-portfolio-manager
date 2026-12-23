@@ -9,6 +9,8 @@ export const FAINT_TEXT_CLASS = "text-white/45";
 // The sticky label column sits over the cells when the table scrolls sideways.
 export const STICKY_EDGE_CLASS = "sticky left-0 z-10 shadow-[4px_0_6px_-4px_rgba(0,0,0,0.5)]";
 export const CELL_BORDER_CLASS = "border-t border-white/10";
+export const HEADER_CELL_CLASS = "whitespace-nowrap px-3 py-2 text-right font-normal text-white/75";
+export const BODY_CELL_CLASS = `whitespace-nowrap ${CELL_BORDER_CLASS} px-3 py-2 text-right`;
 
 export const GOOD_TEXT_CLASS = "text-emerald-300";
 export const BAD_TEXT_CLASS = "text-rose-300";
