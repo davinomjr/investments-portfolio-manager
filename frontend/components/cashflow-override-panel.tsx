@@ -474,7 +474,7 @@ export function CashflowOverridePanel({
             notice={committedNotice(row)}
             match={apply.match}
             ready={apply.readyPreview}
-            previewKey={apply.key}
+            answerId={apply.answerId}
             request={apply.request}
             failedMessage={apply.failedMessage}
             hasBody={apply.hasBody}

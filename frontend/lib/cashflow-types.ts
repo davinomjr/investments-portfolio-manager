@@ -446,7 +446,9 @@ export type CashflowRulePreviewOverlap = {
 };
 
 export type CashflowRulePreviewOutcome = {
-  bucket: string;
+  bucket: CashflowBucket;
+  // The move or investment type, empty when the bucket has none.
+  sub: string;
   category: string;
   month: string;
 };

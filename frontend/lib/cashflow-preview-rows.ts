@@ -1,5 +1,6 @@
+import { countsLabel } from "./cashflow-search";
 import { formatMonthLong } from "./cashflow-format";
-import type { CashflowRulePreview, CashflowRulePreviewMonth, CashflowRulePreviewRow, CashflowRulePreviewOutcome } from "./cashflow-types";
+import type { CashflowRulePreview, CashflowRulePreviewMonth, CashflowRulePreviewOutcome, CashflowRulePreviewRow } from "./cashflow-types";
 
 export const PREVIEW_ROWS_TITLE = "Matching Transactions";
 export const PREVIEW_MONTHS_TITLE = "Monthly Changes";
@@ -10,21 +11,15 @@ export const PREVIEW_ROW_CHANGED = "Changes";
 export const PREVIEW_ROW_UNCHANGED = "No Change";
 export const PREVIEW_ROW_MANUAL = "Keeps Your Manual Edit";
 
-// Bucket names as the preview reports them; an unknown value is shown as it arrives.
-const BUCKET_LABEL: Record<string, string> = {
-  spending: "Spending",
-  income: "Income",
-  move: "Move",
-  investment_income: "Investment Income",
-  not_counted_yet: "Not Counted Yet",
-  committed: "Committed",
-};
-
-// "Spending · Groceries · November 2026"; the category is left out when the bucket has none.
+// "Spending · Fake Groceries · November 2026"; the words come from the same labels as the search page.
 export function outcomeText(outcome: CashflowRulePreviewOutcome): string {
-  const bucket = BUCKET_LABEL[outcome.bucket] ?? outcome.bucket;
-  const month = formatMonthLong(outcome.month);
-  return outcome.category === "" ? `${bucket} · ${month}` : `${bucket} · ${outcome.category} · ${month}`;
+  return `${countsLabel(outcome)} · ${formatMonthLong(outcome.month)}`;
+}
+
+// Identifies one accepted answer. The same draft can be answered again (an edit and back, a category refresh), so
+// the key alone is not enough for the rows list to notice that the counts changed.
+export function previewAnswerId(key: string, seq: number): string {
+  return `${key}#${seq}`;
 }
 
 export type MonthFigure = { label: string; before: number; after: number };
@@ -41,9 +36,9 @@ export function monthFigures(month: CashflowRulePreviewMonth): MonthFigure[] {
   return figures;
 }
 
-// The rows state for one preview draft. A page is accepted only for the key it was requested for.
+// The rows state for one accepted answer. A page is accepted only for the answer that asked for it.
 export type PreviewRowsState = {
-  key: string;
+  answerId: string;
   items: CashflowRulePreviewRow[];
   total: number;
   // The last page loaded; the next request asks for this plus one.
@@ -55,23 +50,31 @@ export type PreviewRowsState = {
 };
 
 export type PreviewRowsAction =
-  | { type: "start"; key: string }
-  | { type: "page"; key: string; page: number; items: CashflowRulePreviewRow[]; total: number }
-  | { type: "failed"; key: string };
+  | { type: "start"; answerId: string }
+  | { type: "page"; answerId: string; page: number; items: CashflowRulePreviewRow[] }
+  | { type: "failed"; answerId: string };
 
-// The first page comes from the summary, so the list shows at once and Show More asks for page 2.
-export function initialPreviewRows(key: string, rows: CashflowRulePreview["rows"]): PreviewRowsState {
-  return { key, items: rows.items, total: rows.total, page: rows.page, pageSize: rows.page_size, loading: false, error: null };
+export function initialPreviewRows(answerId: string, rows: CashflowRulePreview["rows"]): PreviewRowsState {
+  return { answerId, items: rows.items, total: rows.total, page: rows.page, pageSize: rows.page_size, loading: false, error: null };
+}
+
+// A page whose total differs from the list's means the matching rows changed under it: the preview is run again
+// rather than appending rows that belong to another count.
+export function pageOutcome(state: PreviewRowsState, total: number): "append" | "rerun" {
+  return total === state.total ? "append" : "rerun";
 }
 
 export function reducePreviewRows(state: PreviewRowsState, action: PreviewRowsAction): PreviewRowsState {
-  if (action.key !== state.key) return state;
+  if (action.answerId !== state.answerId) return state;
   switch (action.type) {
     case "start":
       return { ...state, loading: true, error: null };
-    case "page":
+    case "page": {
       if (action.page !== state.page + 1) return { ...state, loading: false };
-      return { ...state, items: [...state.items, ...action.items], total: action.total, page: action.page, loading: false, error: null };
+      const listed = new Set(state.items.map((item) => item.id));
+      const fresh = action.items.filter((item) => !listed.has(item.id));
+      return { ...state, items: [...state.items, ...fresh], page: action.page, loading: false, error: null };
+    }
     case "failed":
       return { ...state, loading: false, error: PREVIEW_MORE_FAILED };
   }

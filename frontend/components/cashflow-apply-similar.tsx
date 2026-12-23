@@ -18,7 +18,7 @@ export function CashflowApplySimilar({
   notice,
   match,
   ready,
-  previewKey,
+  answerId,
   request,
   failedMessage,
   hasBody,
@@ -32,7 +32,7 @@ export function CashflowApplySimilar({
   notice: string | null;
   match: string;
   ready: CashflowRulePreview | null;
-  previewKey: string;
+  answerId: string;
   request: Parameters<typeof previewCashflowRule>[0] | null;
   failedMessage: string | null;
   hasBody: boolean;
@@ -95,7 +95,7 @@ export function CashflowApplySimilar({
             <PreviewBody
               hasBody={hasBody}
               ready={ready}
-              previewKey={previewKey}
+              answerId={answerId}
               request={request}
               failedMessage={failedMessage}
               onRetry={onRetry}

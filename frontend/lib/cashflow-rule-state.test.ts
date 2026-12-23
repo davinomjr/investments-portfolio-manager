@@ -243,3 +243,22 @@ describe("edits", () => {
     expect(previewKeyFor(state, CATEGORIES)).toBe("");
   });
 });
+
+describe("accepted preview answers", () => {
+  it("gives two answers for the same draft different seq values", () => {
+    const first = readyForm(openForm());
+    const key = previewKeyFor(first, CATEGORIES);
+    const again = run(first, { type: "previewReady", key, preview: preview({ changed: 2 }) });
+    expect(first.preview?.status).toBe("ready");
+    expect(again.preview?.status).toBe("ready");
+    expect(again.preview?.key).toBe(first.preview?.key);
+    expect(again.preview?.status === "ready" && first.preview?.status === "ready" ? again.preview.seq !== first.preview.seq : false).toBe(true);
+  });
+
+  it("ignores an answer for a key that is no longer current, so it takes no seq", () => {
+    const state = openForm();
+    const stale = run(state, { type: "retry" });
+    const after = run(stale, { type: "previewReady", key: previewKeyFor(state, CATEGORIES), preview: preview() });
+    expect(after.answers).toBe(stale.answers);
+  });
+});

@@ -18,6 +18,7 @@ import {
   monthFigures,
   nextPreviewPage,
   outcomeText,
+  pageOutcome,
   reducePreviewRows,
 } from "@/lib/cashflow-preview-rows";
 import type { CashflowRulePreview, CashflowRulePreviewRow } from "@/lib/cashflow-types";
@@ -31,17 +32,33 @@ const TAG_CLASS = "inline-flex w-fit rounded-full border border-white/20 px-2 py
 const BUTTON_CLASS = `rounded-2xl border border-white/20 px-4 py-2 text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-white disabled:cursor-not-allowed disabled:opacity-50 ${HOVER_BUTTON_CLASS}`;
 
 // Monthly figures and the matching rows, both collapsed by default. The rows list pages through the server's
-// page and page size. A parent that changes the draft remounts this (keyed by the preview key), which drops its pages.
-export function CashflowPreviewDetails({ previewKey, preview, request }: { previewKey: string; preview: CashflowRulePreview; request: PreviewRequest }) {
-  const [state, dispatch] = useReducer(reducePreviewRows, preview.rows, (rows) => initialPreviewRows(previewKey, rows));
+// page and page size. The parent keys this by the accepted answer, so a new answer, even for the same draft, remounts it.
+export function CashflowPreviewDetails({
+  answerId,
+  preview,
+  request,
+  onRerun,
+}: {
+  answerId: string;
+  preview: CashflowRulePreview;
+  request: PreviewRequest;
+  onRerun: () => void;
+}) {
+  const [state, dispatch] = useReducer(reducePreviewRows, preview.rows, (rows) => initialPreviewRows(answerId, rows));
 
   function showMore() {
     if (state.loading) return;
     const page = nextPreviewPage(state);
-    dispatch({ type: "start", key: previewKey });
+    dispatch({ type: "start", answerId });
     previewCashflowRule(request, page, state.pageSize)
-      .then((data) => dispatch({ type: "page", key: previewKey, page, items: data.rows.items, total: data.rows.total }))
-      .catch(() => dispatch({ type: "failed", key: previewKey }));
+      .then((data) => {
+        if (pageOutcome(state, data.rows.total) === "rerun") {
+          onRerun();
+          return;
+        }
+        dispatch({ type: "page", answerId, page, items: data.rows.items });
+      })
+      .catch(() => dispatch({ type: "failed", answerId }));
   }
 
   return (

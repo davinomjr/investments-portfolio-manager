@@ -3,6 +3,7 @@
 import { useEffect, useId, useMemo, useReducer, useRef, type ReactNode } from "react";
 import { CashflowNewCategory } from "@/components/cashflow-new-category";
 import { CashflowPreviewDetails } from "@/components/cashflow-preview-details";
+import { previewAnswerId } from "@/lib/cashflow-preview-rows";
 import { CashflowSidePanel } from "@/components/cashflow-side-panel";
 import { useCashflowOverrides } from "@/components/cashflow-override-context";
 import { fetchCashflowRules, previewCashflowRule, updateCashflowRule } from "@/lib/cashflow-client";
@@ -372,7 +373,7 @@ export function CashflowRuleForm({
           <PreviewBody
             hasBody={body !== null}
             ready={ready}
-            previewKey={key}
+            answerId={previewMatchesDraft(preview, key) ? previewAnswerId(key, preview.seq) : ""}
             request={body === null ? null : previewBody(rule.id, body)}
             failedMessage={failedMessage}
             onRetry={() => dispatch({ type: "retry" })}
@@ -392,7 +393,7 @@ export function CashflowRuleForm({
 export function PreviewBody({
   hasBody,
   ready,
-  previewKey,
+  answerId,
   request,
   failedMessage,
   onRetry,
@@ -400,8 +401,8 @@ export function PreviewBody({
 }: {
   hasBody: boolean;
   ready: CashflowRulePreview | null;
-  // The key of the draft that produced ready, and the body that re-requests its rows pages.
-  previewKey: string;
+  // Names the accepted answer ready came from ("" when none); the body re-requests its rows pages.
+  answerId: string;
   request: Parameters<typeof previewCashflowRule>[0] | null;
   failedMessage: string | null;
   onRetry: () => void;
@@ -430,7 +431,7 @@ export function PreviewBody({
           </li>
         ))}
       </ul>
-      {request === null ? null : <CashflowPreviewDetails key={previewKey} previewKey={previewKey} preview={ready} request={request} />}
+      {request === null ? null : <CashflowPreviewDetails key={answerId} answerId={answerId} preview={ready} request={request} onRerun={onRetry} />}
     </div>
   );
 }

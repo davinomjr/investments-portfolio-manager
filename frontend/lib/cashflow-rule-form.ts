@@ -233,7 +233,8 @@ export function draftKey(ruleId: string | null, body: RuleBody): string {
   return JSON.stringify(previewBody(ruleId, body));
 }
 
-export type ReadyPreview = { key: string; status: "ready"; preview: CashflowRulePreview };
+// seq counts accepted answers, so two answers for the same key are told apart by the rows list.
+export type ReadyPreview = { key: string; seq: number; status: "ready"; preview: CashflowRulePreview };
 export type FailedPreview = { key: string; status: "failed"; message: string };
 export type PreviewState = ReadyPreview | FailedPreview;
 

@@ -232,7 +232,7 @@ describe("preview keys", () => {
 describe("saveEnabled", () => {
   const ready = draft({ result: RULE_RESULT.INVESTMENT });
   const key = draftKey(null, ruleBody(ready, CATEGORIES) as RuleBody);
-  const good: PreviewState = { key, status: "ready", preview: preview() };
+  const good: PreviewState = { key, seq: 1, status: "ready", preview: preview() };
 
   it.each([
     { name: "no preview yet", state: null, saving: false, draftValue: ready, enabled: false },

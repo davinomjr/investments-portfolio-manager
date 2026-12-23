@@ -6,6 +6,7 @@ import type { OverrideForm } from "./cashflow-override";
 import { RULE_PREVIEW_DEBOUNCE_MS, previewBody, previewErrorText, previewMatchesDraft, ruleBody, type RuleBody } from "./cashflow-rule-form";
 import { initialCreateForm, previewKeyFor, reduceRuleForm, type RuleFormAction, type RuleFormState } from "./cashflow-rule-state";
 import { similarBoxReason, similarCanSave, similarDraft, similarProbeBody } from "./cashflow-apply-similar";
+import { previewAnswerId } from "./cashflow-preview-rows";
 import type { CashflowRulePreview, CashflowTransaction, OverrideCategories } from "./cashflow-types";
 
 export type ApplySimilarOptions = {
@@ -139,6 +140,8 @@ export function useApplySimilar({ row, form, newCategory, categories, enabled, r
     canSave,
     body,
     key,
+    // The accepted answer shown, "" when none; a new answer, even for the same draft, changes it.
+    answerId: previewMatchesDraft(preview, key) ? previewAnswerId(key, preview.seq) : "",
     // The body that re-requests this draft's rows pages; null while the draft is incomplete.
     request: body === null ? null : previewBody(null, body),
     previewedKey: preview?.key ?? null,
