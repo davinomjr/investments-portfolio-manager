@@ -2,14 +2,19 @@ export const dynamic = "force-dynamic";
 
 import { redirect } from "next/navigation";
 import { CASHFLOW_LOAD_FAILED_MESSAGE, CASHFLOW_NOT_SIGNED_IN_MESSAGE, CashflowFetchError, fetchCashflowSummary } from "@/lib/api";
+import type { CashflowSummary } from "@/lib/cashflow-types";
+import { CashflowBanner } from "@/components/cashflow-banner";
+import { CashflowHeader } from "@/components/cashflow-header";
+import { CashflowWarnings } from "@/components/cashflow-warnings";
 
 const STATUS_UNAUTHORIZED = 401;
 
 export default async function CashflowPage() {
   let loadError: string | null = null;
+  let summary: CashflowSummary | null = null;
 
   try {
-    await fetchCashflowSummary();
+    summary = await fetchCashflowSummary();
   } catch (error) {
     if (error instanceof CashflowFetchError && error.status === STATUS_UNAUTHORIZED) {
       redirect("/login");
@@ -17,7 +22,7 @@ export default async function CashflowPage() {
     loadError = error instanceof Error ? error.message : CASHFLOW_LOAD_FAILED_MESSAGE;
   }
 
-  if (loadError) {
+  if (loadError !== null || summary === null) {
     return (
       <main className="mx-auto flex min-h-screen max-w-7xl flex-col gap-6 px-4 py-8 md:gap-8 md:px-10 md:py-10">
         <section className="rounded-[2rem] border border-white/15 bg-white/10 p-5 text-sm text-white">
@@ -29,8 +34,9 @@ export default async function CashflowPage() {
 
   return (
     <main className="mx-auto flex min-h-screen max-w-7xl flex-col gap-6 px-4 py-8 md:gap-8 md:px-10 md:py-10">
-      <h1 className="text-3xl font-semibold leading-tight sm:text-4xl md:text-5xl">Cash Flow</h1>
-      <span className="sr-only">Cash flow summary loaded</span>
+      <CashflowHeader status={summary.status} now={new Date()} />
+      <CashflowBanner status={summary.status} />
+      <CashflowWarnings warnings={summary.warnings} investedUnreliable={summary.invested_unreliable} />
     </main>
   );
 }
