@@ -1,4 +1,5 @@
 import { sectionTitleId } from "@/components/cashflow-section";
+import { Money } from "@/components/money";
 import { BILL_NOTE, billRows } from "@/lib/cashflow-bills";
 import { BODY_CELL_CLASS, CARD_SOLID_BG_CLASS, CELL_BORDER_CLASS, HEADER_CELL_CLASS, MUTED_TEXT_CLASS, STICKY_EDGE_CLASS } from "@/lib/cashflow-style";
 import type { Bill } from "@/lib/cashflow-types";
@@ -47,11 +48,17 @@ export function CashflowBills({ bills, currentYear }: { bills: Bill[]; currentYe
                   {row.card}
                 </th>
                 <td className={BODY_CELL_CLASS}>{row.due}</td>
-                <td className={BODY_CELL_CLASS}>{row.total}</td>
+                <td className={BODY_CELL_CLASS}>{row.totalMoney ? <Money>{row.total}</Money> : row.total}</td>
                 <td className={BODY_CELL_CLASS}>
                   <span className={MATCH_TAG_CLASS}>
                     {row.match.symbol !== null ? <span aria-hidden="true">{row.match.symbol} </span> : null}
                     {row.match.text}
+                    {row.match.amount !== null ? (
+                      <>
+                        {" "}
+                        {row.match.amount.money ? <Money>{row.match.amount.text}</Money> : row.match.amount.text}
+                      </>
+                    ) : null}
                   </span>
                 </td>
               </tr>

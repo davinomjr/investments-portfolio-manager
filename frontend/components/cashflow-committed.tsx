@@ -1,4 +1,5 @@
 import { sectionTitleId } from "@/components/cashflow-section";
+import { Money } from "@/components/money";
 import { committedRows } from "@/lib/cashflow-committed";
 import { BODY_CELL_CLASS, CARD_SOLID_BG_CLASS, CELL_BORDER_CLASS, HEADER_CELL_CLASS, MUTED_TEXT_CLASS, STICKY_EDGE_CLASS } from "@/lib/cashflow-style";
 import type { Committed } from "@/lib/cashflow-types";
@@ -40,7 +41,9 @@ export function CashflowCommitted({ committed, currentMonth }: { committed: Comm
               >
                 {row.label}
               </th>
-              <td className={`${BODY_CELL_CLASS} ${row.emphasis ? "font-semibold text-white" : ""}`}>{row.amount}</td>
+              <td className={`${BODY_CELL_CLASS} ${row.emphasis ? "font-semibold text-white" : ""}`}>
+                {row.amountMoney ? <Money>{row.amount}</Money> : row.amount}
+              </td>
               <td className={`${BODY_CELL_CLASS} ${MUTED_TEXT_CLASS}`}>{row.purchases}</td>
             </tr>
           ))}

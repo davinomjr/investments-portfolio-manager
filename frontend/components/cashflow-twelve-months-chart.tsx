@@ -27,6 +27,7 @@ import type { MonthSummary } from "@/lib/cashflow-types";
 import { useFocusReturn } from "@/lib/use-focus-return";
 import { usePinnedDetail } from "@/lib/use-pinned-detail";
 import { DetailLine } from "@/components/cashflow-detail-line";
+import { useVisibility } from "@/components/visibility-context";
 
 const CHART_LABEL_TEXT = "Income, spending and invested by month";
 const DIALOG_LABEL_SUFFIX = "details";
@@ -47,6 +48,7 @@ export function CashflowTwelveMonthsChart({ months, onPin, dismissSignal }: Mont
   const scrollRef = useRef<HTMLDivElement>(null);
   const lastTappedRef = useRef<string | null>(null);
   const { registerButton, restoreFocus, buttonFor } = useFocusReturn();
+  const { visible } = useVisibility();
 
   // This instance keeps the default: a page scroll closes the floating tooltip,
   // which is fixed to the viewport and would otherwise drift from its month.
@@ -130,7 +132,7 @@ export function CashflowTwelveMonthsChart({ months, onPin, dismissSignal }: Mont
                     key={month.month}
                     ref={(element) => registerButton(month.month, element)}
                     type="button"
-                    aria-label={chartAccessibleName(month)}
+                    aria-label={chartAccessibleName(month, !visible)}
                     aria-haspopup="dialog"
                     aria-expanded={expanded}
                     aria-controls={expanded ? tooltipId : undefined}

@@ -21,16 +21,16 @@ describe("committedRows", () => {
   it("shows only Due Now and the total when there are no later months", () => {
     const rows = committedRows(committed({ due_now: month(CURRENT, 150_000, 2), total_cents: 150_000 }), CURRENT);
     expect(rows).toEqual([
-      { key: "due-now", label: COMMITTED_LABEL.DUE_NOW, amount: "R$ 1.500", purchases: "2 purchases", emphasis: true, total: false },
-      { key: "total", label: COMMITTED_LABEL.TOTAL, amount: "R$ 1.500", purchases: "", emphasis: false, total: true },
+      { key: "due-now", label: COMMITTED_LABEL.DUE_NOW, amount: "R$ 1.500", purchases: "2 purchases", emphasis: true, total: false, amountMoney: true },
+      { key: "total", label: COMMITTED_LABEL.TOTAL, amount: "R$ 1.500", purchases: "", emphasis: false, total: true, amountMoney: true },
     ]);
   });
 
   it("omits Due Now when due_now is null and lists the months that have rows", () => {
     const rows = committedRows(committed({ months: [month("2027-01", 20_000, 1)], total_cents: 20_000 }), CURRENT);
     expect(rows).toEqual([
-      { key: "month:2027-01", label: "January 2027", amount: "R$ 200", purchases: "1 purchase", emphasis: false, total: false },
-      { key: "total", label: COMMITTED_LABEL.TOTAL, amount: "R$ 200", purchases: "", emphasis: false, total: true },
+      { key: "month:2027-01", label: "January 2027", amount: "R$ 200", purchases: "1 purchase", emphasis: false, total: false, amountMoney: true },
+      { key: "total", label: COMMITTED_LABEL.TOTAL, amount: "R$ 200", purchases: "", emphasis: false, total: true, amountMoney: true },
     ]);
   });
 
@@ -56,10 +56,10 @@ describe("committedRows", () => {
       CURRENT,
     );
     expect(rows).toEqual([
-      { key: "month:2027-01", label: "January 2027", amount: "R$ 100", purchases: "1 purchase", emphasis: false, total: false },
-      { key: "month:2027-03", label: "March 2027", amount: "R$ 200", purchases: "1 purchase", emphasis: false, total: false },
-      { key: "later", label: COMMITTED_LABEL.LATER, amount: "R$ 1.200", purchases: NO_VALUE, emphasis: false, total: false },
-      { key: "total", label: COMMITTED_LABEL.TOTAL, amount: "R$ 1.500", purchases: "", emphasis: false, total: true },
+      { key: "month:2027-01", label: "January 2027", amount: "R$ 100", purchases: "1 purchase", emphasis: false, total: false, amountMoney: true },
+      { key: "month:2027-03", label: "March 2027", amount: "R$ 200", purchases: "1 purchase", emphasis: false, total: false, amountMoney: true },
+      { key: "later", label: COMMITTED_LABEL.LATER, amount: "R$ 1.200", purchases: NO_VALUE, emphasis: false, total: false, amountMoney: true },
+      { key: "total", label: COMMITTED_LABEL.TOTAL, amount: "R$ 1.500", purchases: "", emphasis: false, total: true, amountMoney: true },
     ]);
   });
 
@@ -83,12 +83,12 @@ describe("committedRows", () => {
     );
     const rows = committedRows(committed({ months, total_cents: 210_000 }), CURRENT);
     expect(rows).toEqual([
-      { key: "month:2027-01", label: "January 2027", amount: "R$ 100", purchases: "0 purchases", emphasis: false, total: false },
-      { key: "month:2027-02", label: "February 2027", amount: "R$ 200", purchases: "2 purchases", emphasis: false, total: false },
-      { key: "month:2027-03", label: "March 2027", amount: "R$ 300", purchases: "0 purchases", emphasis: false, total: false },
-      { key: "month:2027-04", label: "April 2027", amount: "R$ 400", purchases: "2 purchases", emphasis: false, total: false },
-      { key: "later", label: COMMITTED_LABEL.LATER, amount: "R$ 1.100", purchases: NO_VALUE, emphasis: false, total: false },
-      { key: "total", label: COMMITTED_LABEL.TOTAL, amount: "R$ 2.100", purchases: "", emphasis: false, total: true },
+      { key: "month:2027-01", label: "January 2027", amount: "R$ 100", purchases: "0 purchases", emphasis: false, total: false, amountMoney: true },
+      { key: "month:2027-02", label: "February 2027", amount: "R$ 200", purchases: "2 purchases", emphasis: false, total: false, amountMoney: true },
+      { key: "month:2027-03", label: "March 2027", amount: "R$ 300", purchases: "0 purchases", emphasis: false, total: false, amountMoney: true },
+      { key: "month:2027-04", label: "April 2027", amount: "R$ 400", purchases: "2 purchases", emphasis: false, total: false, amountMoney: true },
+      { key: "later", label: COMMITTED_LABEL.LATER, amount: "R$ 1.100", purchases: NO_VALUE, emphasis: false, total: false, amountMoney: true },
+      { key: "total", label: COMMITTED_LABEL.TOTAL, amount: "R$ 2.100", purchases: "", emphasis: false, total: true, amountMoney: true },
     ]);
   });
 
