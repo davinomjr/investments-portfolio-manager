@@ -1,9 +1,15 @@
+import { sectionTitleId } from "@/components/cashflow-section";
 import { STATUS_TONE_STYLE, statusLine } from "@/lib/cashflow-status";
-import type { CashflowStatus } from "@/lib/cashflow-types";
+import { REVIEW_SECTION_NUMBER, reviewPillText } from "@/lib/cashflow-review";
+import type { CashflowStatus, Review } from "@/lib/cashflow-types";
 
-export function CashflowHeader({ status, now }: { status: CashflowStatus; now: Date }) {
+const REVIEW_PILL_CLASS =
+  "inline-flex items-center rounded-full border border-amber-300/60 bg-amber-300/15 px-3 py-1 text-sm font-semibold text-amber-100 underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-white";
+
+export function CashflowHeader({ status, now, review }: { status: CashflowStatus; now: Date; review: Review }) {
   const line = statusLine(status, now);
   const style = STATUS_TONE_STYLE[line.tone];
+  const pill = reviewPillText(review.total);
 
   return (
     <header className="flex flex-col gap-3">
@@ -19,6 +25,13 @@ export function CashflowHeader({ status, now }: { status: CashflowStatus; now: D
         <span className="min-w-0 break-words">{line.outcome}</span>
         {line.syncing ? <span className="min-w-0 break-words text-white/45">· syncing</span> : null}
       </p>
+      {pill !== null ? (
+        <p>
+          <a href={`#${sectionTitleId(REVIEW_SECTION_NUMBER)}`} className={REVIEW_PILL_CLASS}>
+            {pill}
+          </a>
+        </p>
+      ) : null}
     </header>
   );
 }

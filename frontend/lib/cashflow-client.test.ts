@@ -50,6 +50,8 @@ describe("URL building", () => {
   it("reviewUrl keeps the reason and page, and omits them when absent", () => {
     expect(reviewUrl()).toBe(`${API_BASE}/cashflow/review`);
     expect(reviewUrl("bank_transfers", 3)).toBe(`${API_BASE}/cashflow/review?reason=bank_transfers&page=3`);
+    expect(reviewUrl("exchange", 2, 100)).toBe(`${API_BASE}/cashflow/review?reason=exchange&page=2&page_size=100`);
+    expect(reviewUrl(undefined, undefined, 100)).toBe(`${API_BASE}/cashflow/review?page_size=100`);
   });
 
   it("searchUrl encodes q and keeps the page", () => {

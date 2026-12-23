@@ -58,10 +58,11 @@ export function transactionsUrl(filter: TransactionFilter = {}): string {
   ]);
 }
 
-export function reviewUrl(reason?: ReviewReason, page?: number): string {
+export function reviewUrl(reason?: ReviewReason, page?: number, pageSize?: number): string {
   return buildUrl("/cashflow/review", [
     ["reason", reason],
     ["page", page],
+    ["page_size", pageSize],
   ]);
 }
 
@@ -105,8 +106,8 @@ export function fetchCashflowTransactions(filter: TransactionFilter = {}): Promi
   return requestJson(transactionsUrl(filter), undefined, CASHFLOW_LOAD_FAILED_MESSAGE);
 }
 
-export function fetchCashflowReview(reason?: ReviewReason, page?: number): Promise<CashflowReviewPage> {
-  return requestJson(reviewUrl(reason, page), undefined, CASHFLOW_LOAD_FAILED_MESSAGE);
+export function fetchCashflowReview(reason?: ReviewReason, page?: number, pageSize?: number): Promise<CashflowReviewPage> {
+  return requestJson(reviewUrl(reason, page, pageSize), undefined, CASHFLOW_LOAD_FAILED_MESSAGE);
 }
 
 export function fetchCashflowSearch(q: string, page?: number): Promise<CashflowTransactionsPage> {
