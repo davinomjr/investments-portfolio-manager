@@ -6,8 +6,10 @@ import {
   reviewPillText,
   reviewReasonFor,
   reviewRowView,
+  focusPendingOnStart,
   mergeReviewItems,
   reloadPages,
+  shouldRestoreTabFocus,
   reviewTabs,
 } from "./cashflow-review";
 import { moreText } from "./cashflow-drilldown";
@@ -134,6 +136,22 @@ describe("reloadPages", () => {
     expect(reloadPages(0)).toEqual([1]);
     expect(reloadPages(1)).toEqual([1]);
     expect(reloadPages(3)).toEqual([1, 2, 3]);
+  });
+});
+
+describe("tab focus decision", () => {
+  it("marks focus pending when a reload starts inside the queue, and never clears it on a later start", () => {
+    expect(focusPendingOnStart(false, true)).toBe(true);
+    expect(focusPendingOnStart(false, false)).toBe(false);
+    expect(focusPendingOnStart(true, false)).toBe(true);
+    expect(focusPendingOnStart(true, true)).toBe(true);
+  });
+
+  it("restores focus to the tab only when a settled reload was pending and focus is lost", () => {
+    expect(shouldRestoreTabFocus(true, true)).toBe(true);
+    expect(shouldRestoreTabFocus(true, false)).toBe(false);
+    expect(shouldRestoreTabFocus(false, true)).toBe(false);
+    expect(shouldRestoreTabFocus(false, false)).toBe(false);
   });
 });
 

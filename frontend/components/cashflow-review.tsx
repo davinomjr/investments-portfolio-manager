@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { sectionTitleId } from "@/components/cashflow-section";
 import { Money } from "@/components/money";
 import { moreText } from "@/lib/cashflow-drilldown";
@@ -10,11 +10,13 @@ import {
   REVIEW_PAGE_SIZE,
   REVIEW_SECTION_NUMBER,
   REVIEW_TAB_ALL,
+  focusPendingOnStart,
   mergeReviewItems,
   reloadPages,
   reviewReasonFor,
   reviewRowView,
   reviewTabs,
+  shouldRestoreTabFocus,
   type ReviewRowView,
   type ReviewTab,
 } from "@/lib/cashflow-review";
@@ -43,9 +45,11 @@ type QueueState = {
   status: "loading" | "ready" | "error";
   loadingMore: boolean;
   error: string | null;
+  // Counts settled reloads, so focus is checked once the DOM shows the settled rows.
+  settles: number;
 };
 
-const INITIAL_QUEUE: QueueState = { items: [], total: 0, page: 0, status: "loading", loadingMore: false, error: null };
+const INITIAL_QUEUE: QueueState = { items: [], total: 0, page: 0, status: "loading", loadingMore: false, error: null, settles: 0 };
 
 function errorText(error: unknown): string {
   return error instanceof Error && error.message !== "" ? error.message : REVIEW_LABEL.LOAD_FAILED;
@@ -68,9 +72,10 @@ export function CashflowReview({
   const tabs = reviewTabs(review);
   const refreshKey = `${refreshVersion}|${JSON.stringify(review)}`;
 
-  function focusActiveTab() {
+  // Stable, so the queue's focus check does not re-run on every render of this component.
+  const focusActiveTab = useCallback(() => {
     groupRef.current?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus();
-  }
+  }, []);
 
   return (
     <>
@@ -109,15 +114,15 @@ function ReviewQueue({
   const containerRef = useRef<HTMLDivElement>(null);
   // Mirrors state.page for the fetch effect, which must not re-run when it changes.
   const loadedPages = useRef(0);
-  // Set when a reload starts with focus inside the queue, so a focused row that the
-  // reload removed hands focus back to the active tab.
-  const focusInQueue = useRef(false);
+  // Set when a reload starts with focus in the queue; a focused row the reload removes hands
+  // focus back to the active tab once the reload settles.
+  const focusPending = useRef(false);
   const reason = reviewReasonFor(tab);
 
   useEffect(() => {
     let cancelled = false;
     const pages = reloadPages(loadedPages.current);
-    focusInQueue.current = containerRef.current?.contains(document.activeElement) ?? false;
+    focusPending.current = focusPendingOnStart(focusPending.current, containerRef.current?.contains(document.activeElement) ?? false);
     Promise.all(pages.map((page) => fetchCashflowReview(reason, page, REVIEW_PAGE_SIZE)))
       .then((results) => {
         if (cancelled) return;
@@ -125,14 +130,22 @@ function ReviewQueue({
         for (const result of results) items = mergeReviewItems(items, result.items);
         const last = results[results.length - 1];
         loadedPages.current = pages.length;
-        setState({ items, total: last.total, page: pages.length, status: "ready", loadingMore: false, error: null });
+        setState((previous) => ({
+          items,
+          total: last.total,
+          page: pages.length,
+          status: "ready",
+          loadingMore: false,
+          error: null,
+          settles: previous.settles + 1,
+        }));
       })
       .catch((error: unknown) => {
         if (cancelled) return;
         setState((previous) =>
           previous.page === 0
-            ? { ...INITIAL_QUEUE, status: "error", error: errorText(error) }
-            : { ...previous, loadingMore: false, error: errorText(error) },
+            ? { ...INITIAL_QUEUE, status: "error", error: errorText(error), settles: previous.settles + 1 }
+            : { ...previous, loadingMore: false, error: errorText(error), settles: previous.settles + 1 },
         );
       });
     return () => {
@@ -141,15 +154,15 @@ function ReviewQueue({
   }, [reason, refreshKey, attempt]);
 
   useEffect(() => {
-    if (!focusInQueue.current) return;
-    focusInQueue.current = false;
     const active = document.activeElement;
-    if (active === null || active === document.body) onFocusLost();
-  }, [state, onFocusLost]);
+    const focusLost = active === null || active === document.body;
+    if (shouldRestoreTabFocus(focusPending.current, focusLost)) onFocusLost();
+    focusPending.current = false;
+  }, [state.settles, onFocusLost]);
 
   function retry() {
-    focusInQueue.current = true;
-    setState((previous) => (previous.page === 0 ? INITIAL_QUEUE : { ...previous, error: null }));
+    focusPending.current = true;
+    setState((previous) => (previous.page === 0 ? { ...INITIAL_QUEUE, settles: previous.settles } : { ...previous, error: null }));
     setAttempt((value) => value + 1);
   }
 

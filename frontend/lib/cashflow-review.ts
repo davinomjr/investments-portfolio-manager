@@ -79,6 +79,18 @@ export function mergeReviewItems<T extends { id: string }>(existing: T[], incomi
   return merged;
 }
 
+// A reload that starts with focus in the queue marks focus pending. A later start never
+// clears the mark, so a Retry that unmounts its own button still gets focus back.
+export function focusPendingOnStart(pending: boolean, focusInQueue: boolean): boolean {
+  return pending || focusInQueue;
+}
+
+// Focus goes to the active tab only when a reload settles with focus pending and the focused
+// element gone (focus is back on the page body, or nowhere).
+export function shouldRestoreTabFocus(pending: boolean, focusLost: boolean): boolean {
+  return pending && focusLost;
+}
+
 // The pages to fetch to rebuild what is on screen: page 1 through the last loaded page,
 // and page 1 alone before anything is loaded.
 export function reloadPages(loadedPages: number): number[] {
