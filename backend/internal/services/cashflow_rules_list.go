@@ -20,6 +20,16 @@ type cashflowRuleStats struct {
 // CashflowRulesList returns the stored rules, newest first, with the classifier's counts, the owner
 // categories and the import status.
 func (s *Service) CashflowRulesList(ctx context.Context) (models.CashflowRulesList, error) {
+	// Owner categories are read before the rules. A rule saved in between then shows up in the rules read
+	// and never leaves a category it names looking unused. Each read runs on its own, with no transaction.
+	names, err := db.ListCashflowOwnerCategories(s.DB)
+	if err != nil {
+		return models.CashflowRulesList{}, err
+	}
+	overridden, err := db.CashflowOverrideCategories(ctx, s.DB)
+	if err != nil {
+		return models.CashflowRulesList{}, err
+	}
 	data, err := s.loadCashflow(ctx)
 	if err != nil {
 		return models.CashflowRulesList{}, err
@@ -54,14 +64,6 @@ func (s *Service) CashflowRulesList(ctx context.Context) (models.CashflowRulesLi
 		rules = append(rules, view)
 	}
 
-	names, err := db.ListCashflowOwnerCategories(s.DB)
-	if err != nil {
-		return models.CashflowRulesList{}, err
-	}
-	overridden, err := db.CashflowOverrideCategories(ctx, s.DB)
-	if err != nil {
-		return models.CashflowRulesList{}, err
-	}
 	categories := make([]models.CashflowOwnerCategory, 0, len(names))
 	for _, name := range names {
 		categories = append(categories, models.CashflowOwnerCategory{

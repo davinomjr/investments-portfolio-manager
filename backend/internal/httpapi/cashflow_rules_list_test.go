@@ -47,6 +47,7 @@ const (
 	cashflowRulesHTTPDetailKey  = "detail"
 	cashflowRulesHTTPNotFound   = "rule not found"
 	cashflowRulesHTTPBadID      = "invalid rule_id"
+	cashflowRulesHTTPFixedErr   = "could not load cash flow rules"
 )
 
 // newCashflowRulesHTTPFixture seeds one bank account, five stored rules (two of them refused by the
@@ -108,6 +109,11 @@ func newCashflowRulesHTTPFixture(t *testing.T) (*sql.DB, http.Handler) {
 // which the rules match on.
 func seedCashflowRulesRow(t *testing.T, database *sql.DB, id, description string, date time.Time, amount float64) {
 	t.Helper()
+	seedCashflowRulesRowStatus(t, database, id, description, date, amount, "POSTED")
+}
+
+func seedCashflowRulesRowStatus(t *testing.T, database *sql.DB, id, description string, date time.Time, amount float64, status string) {
+	t.Helper()
 	typ := cashflowHTTPTxDebit
 	if amount > 0 {
 		typ = cashflowHTTPTxCredit
@@ -119,7 +125,7 @@ func seedCashflowRulesRow(t *testing.T, database *sql.DB, id, description string
 		Description: testfixture.Description(description),
 		Amount:      amount,
 		Type:        typ,
-		Status:      "POSTED",
+		Status:      status,
 	})
 	if err != nil {
 		t.Fatalf("insert %s: %v", id, err)
@@ -318,16 +324,117 @@ func TestCashflowRulesNeedlesNotInLogs(t *testing.T) {
 	}
 	getCashflowTransactions(t, h, true, "?rule_id="+cashflowRulesHTTPRuleNone)
 
-	logged := strings.ToLower(buf.String())
-	for _, needle := range []string{"fake shop", "fake edited", "fake gone", "fake missing", "fake rl", "fake wrong", cashflowRulesHTTPRowShop1} {
-		if strings.Contains(logged, strings.ToLower(needle)) {
-			t.Errorf("log carries %q: %s", needle, buf.String())
+	assertNoRuleNeedles(t, buf.String())
+}
+
+// cashflowRulesNeedles are the fake match texts and owner names the fixtures use. None may reach a log.
+var cashflowRulesNeedles = []string{"fake shop", "fake edited", "fake gone", "fake missing", "fake wrong", "fake rl", cashflowRulesHTTPRowShop1}
+
+func assertNoRuleNeedles(t *testing.T, logged string) {
+	t.Helper()
+	lower := strings.ToLower(logged)
+	for _, needle := range cashflowRulesNeedles {
+		if strings.Contains(lower, strings.ToLower(needle)) {
+			t.Errorf("log carries %q: %s", needle, logged)
 		}
 	}
-	for _, url := range []string{cashflowRulesHTTPPath, "/cashflow/transactions?rule_id=" + cashflowRulesHTTPRuleA} {
-		for _, needle := range []string{"fake shop", "fake edited", "fake gone", "fake missing", "fake wrong"} {
-			if strings.Contains(strings.ToLower(url), needle) {
-				t.Errorf("request URL carries match text %q: %s", needle, url)
+}
+
+// TestCashflowRulesDatabaseErrorIsFixed500 breaks the stored rules read. The body is the fixed detail and
+// the log carries the fixed line only.
+func TestCashflowRulesDatabaseErrorIsFixed500(t *testing.T) {
+	var buf bytes.Buffer
+	prev := log.Writer()
+	log.SetOutput(&buf)
+	defer log.SetOutput(prev)
+
+	database, h := newCashflowRulesHTTPFixture(t)
+	if _, err := database.Exec(`DROP TABLE cashflow_rules`); err != nil {
+		t.Fatalf("drop cashflow_rules: %v", err)
+	}
+	rec := getCashflowRules(t, h, true)
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d, want 500: %s", rec.Code, rec.Body.String())
+	}
+	if body := mustDecodeJSON[map[string]string](t, rec.Body); body[cashflowRulesHTTPDetailKey] != cashflowRulesHTTPFixedErr {
+		t.Fatalf("detail = %q, want %q", body[cashflowRulesHTTPDetailKey], cashflowRulesHTTPFixedErr)
+	}
+	raw := strings.ToLower(rec.Body.String())
+	for _, leak := range []string{"sql", "no such", "table", "sqlite", "cashflow_rules"} {
+		if strings.Contains(raw, leak) {
+			t.Errorf("500 body leaks %q: %s", leak, rec.Body.String())
+		}
+	}
+	if !strings.Contains(buf.String(), "cashflow: rules failed") {
+		t.Fatalf("log lacks the fixed line: %s", buf.String())
+	}
+	assertNoRuleNeedles(t, buf.String())
+	if strings.Contains(buf.String(), "no such table") {
+		t.Errorf("log carries the database error text: %s", buf.String())
+	}
+}
+
+// TestCashflowRulesCountsAgreeWithFilterAndSummary checks overlapping rules, a committed row and an identity
+// row. For every rule the list count, the rule_id total and the summary's applied count are the same number.
+func TestCashflowRulesCountsAgreeWithFilterAndSummary(t *testing.T) {
+	database := newTestDB(t)
+	seedAccount(t, database, accountSeed{ID: cashflowHTTPBank, ItemID: cashflowHTTPItem, Type: cashflowHTTPBankType, Subtype: cashflowHTTPBankSubtype, HistoryCompleteAt: cashflowHTTPHistoryDone})
+	if _, err := database.Exec(cashflowHTTPSetHistorySQL, cashflowHTTPHistoryDone, cashflowHTTPBank); err != nil {
+		t.Fatalf("set history_first_complete_at: %v", err)
+	}
+	if _, err := database.Exec(cashflowRulesHTTPOwnerSQL, cashflowRulesHTTPSpendCat); err != nil {
+		t.Fatalf("insert owner category: %v", err)
+	}
+	// fake_rl_x is newer than fake_rl_y and matches the same shop rows, so it takes them.
+	rules := []struct {
+		id, match, class, category, direction string
+		position                              int
+	}{
+		{"fake_rl_x", "fake shop", "", cashflowRulesHTTPSpendCat, "", 5},
+		{"fake_rl_z", "fake edited", "investment_income", "", "debit", 4},
+		{"fake_rl_y", "fake", "exchange", "", "", 3},
+	}
+	for _, r := range rules {
+		if _, err := database.Exec(cashflowRulesHTTPInsertSQL, r.id, r.position, r.match, "BANK", r.direction, r.class, r.category, 1); err != nil {
+			t.Fatalf("insert rule %s: %v", r.id, err)
+		}
+	}
+	past := func(d int) time.Time { return time.Date(2026, time.November, d, 0, 0, 0, 0, cashflowHTTPBRT) }
+	seedCashflowRulesRow(t, database, "fake-rl-ov-s1", "fake shop one", past(5), -40)
+	seedCashflowRulesRow(t, database, "fake-rl-ov-s2", "fake shop two", past(6), -30)
+	seedCashflowRulesRow(t, database, "fake-rl-ov-p1", "fake plain", past(7), -5)
+	seedCashflowRulesRow(t, database, "fake-rl-ov-z1", "fake edited bare", past(8), -25)
+	// A future-dated pending row is committed: no rule takes it until its date.
+	seedCashflowRulesRowStatus(t, database, "fake-rl-ov-commit", "fake shop later", time.Date(2099, time.June, 1, 0, 0, 0, 0, cashflowHTTPBRT), -12, "PENDING")
+	// A salary row is an identity row: rules never change it.
+	seedCashflowRulesRow(t, database, "fake-rl-ov-salary", "fake shop salary", past(9), 3000)
+	if _, err := database.Exec(cashflowHTTPSetClassSQL, "", cashflowHTTPSalaryClass, "fake-rl-ov-salary"); err != nil {
+		t.Fatalf("classify salary row: %v", err)
+	}
+
+	h := newTransactionsHandler(database, cashflowHTTPItem)
+	list := cashflowRulesHTTPList(t, h)
+	summary := mustDecodeJSON[models.CashflowSummary](t, getCashflowSummary(t, h, true).Body)
+	applied := map[string]int{}
+	for _, c := range summary.Rules {
+		applied[c.ID] = c.Applied
+	}
+
+	wantCount := map[string]int{"fake_rl_x": 2, "fake_rl_y": 1, "fake_rl_z": 1}
+	if len(list.Rules) != len(rules) {
+		t.Fatalf("rules = %d, want %d", len(list.Rules), len(rules))
+	}
+	for _, r := range list.Rules {
+		page := cashflowTxPageOK(t, getCashflowTransactions(t, h, true, "?rule_id="+r.ID))
+		if r.Count != page.Total || page.Total != applied[r.ID] {
+			t.Errorf("%s: list count %d, filter total %d, summary applied %d; want all equal", r.ID, r.Count, page.Total, applied[r.ID])
+		}
+		if r.Count != wantCount[r.ID] {
+			t.Errorf("%s count = %d, want %d", r.ID, r.Count, wantCount[r.ID])
+		}
+		for _, it := range page.Items {
+			if it.ID == "fake-rl-ov-commit" || it.ID == "fake-rl-ov-salary" {
+				t.Errorf("%s decides %s, which is committed or an identity row", r.ID, it.ID)
 			}
 		}
 	}

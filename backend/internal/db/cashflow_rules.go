@@ -21,7 +21,7 @@ type ResolvedCashflowRule struct {
 
 // SkippedCashflowRule is a stored rule the validator refused. Match is its text, shown in the summary warning.
 type SkippedCashflowRule struct {
-	ID, Match, Problem string
+	Match, Problem string
 }
 
 // CashflowRuleStatus is one stored rule with the validator's verdict. Problem is "" when the rule applies.
@@ -66,7 +66,7 @@ func SplitCashflowRules(statuses []CashflowRuleStatus) ([]ResolvedCashflowRule, 
 	var skipped []SkippedCashflowRule
 	for _, st := range statuses {
 		if st.Problem != "" {
-			skipped = append(skipped, SkippedCashflowRule{ID: st.Stored.ID, Match: st.Stored.Match, Problem: st.Problem})
+			skipped = append(skipped, SkippedCashflowRule{Match: st.Stored.Match, Problem: st.Problem})
 			continue
 		}
 		rules = append(rules, st.Resolved)
@@ -125,8 +125,8 @@ func CashflowRuleEditable(f config.RuleFields, kinds map[string]string) bool {
 }
 
 const (
-	classInvestmentMoveName       = "investment_move"
-	classSamePersonTransferName   = "same_person_transfer"
+	classInvestmentMoveName       = config.ClassInvestmentMove
+	classSamePersonTransferName   = config.ClassSamePersonTransfer
 	classInvestmentIncomeName     = "investment_income"
 	cashflowOverrideCategoriesSQL = `SELECT DISTINCT o.category FROM transaction_overrides o
 		JOIN transactions t ON t.id = o.transaction_id
