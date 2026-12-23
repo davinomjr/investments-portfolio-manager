@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useRef, useState } from "react";
+import { useId, useRef, useState, type FocusEvent, type MouseEvent, type PointerEvent } from "react";
 import { CLOSE_TEXT, formatMonthLong, SO_FAR_TEXT } from "@/lib/cashflow-format";
 import { CARD_SOLID_BG_CLASS, CELL_BORDER_CLASS, DETAIL_INDENT_CLASS, HOVER_BUTTON_CLASS, HOVER_CELL_CLASS, HOVER_ROW_CLASS, MUTED_TEXT_CLASS, STICKY_EDGE_CLASS } from "@/lib/cashflow-style";
 import { detailRows, monthColumns, tableRows, type MonthColumn, type TableRow } from "@/lib/cashflow-twelve-months";
@@ -10,6 +10,8 @@ import { usePinnedDetail } from "@/lib/use-pinned-detail";
 import { CashflowSection, sectionTitleId } from "@/components/cashflow-section";
 import { CashflowTwelveMonthsChart } from "@/components/cashflow-twelve-months-chart";
 import { DetailLine } from "@/components/cashflow-detail-line";
+import { PreviewBox } from "@/components/cashflow-floating-box";
+import { useDetailOpenReport, usePreviewBlocked } from "@/components/cashflow-preview-gate";
 import { Money } from "@/components/money";
 
 const SECTION_NUMBER = 4;
@@ -21,19 +23,29 @@ type CashflowTwelveMonthsProps = {
   months: MonthSummary[];
 };
 
+type CellHandlers = {
+  onClick: (event: MouseEvent<HTMLTableCellElement>) => void;
+  onPointerEnter: (event: PointerEvent<HTMLTableCellElement>) => void;
+  onPointerLeave: () => void;
+};
+
 export function CashflowTwelveMonths({ months }: CashflowTwelveMonthsProps) {
   const panelId = useId();
   const titleId = `${panelId}-title`;
+  const previewId = `${panelId}-preview`;
   const lastTappedRef = useRef<string | null>(null);
   const [chartDismissSignal, setChartDismissSignal] = useState(0);
+  const [previewAnchor, setPreviewAnchor] = useState<HTMLElement | null>(null);
   const { registerButton, restoreFocus } = useFocusReturn();
 
   // The panel has its own Close button, an outside tap and Escape, so page
   // scroll must not close it: the panel sits below a table the reader scrolls.
-  const { pinned, tap, dismiss, containerRef } = usePinnedDetail({
+  const { pinned, preview, tap, dismiss, previewOpen, previewClear, containerRef } = usePinnedDetail({
     dismissOnScroll: false,
     onEscape: () => restoreFocus(lastTappedRef.current),
+    previewBlocked: usePreviewBlocked(panelId),
   });
+  useDetailOpenReport(panelId, pinned !== null);
 
   const handleTap = (key: string) => {
     lastTappedRef.current = key;
@@ -44,6 +56,11 @@ export function CashflowTwelveMonths({ months }: CashflowTwelveMonthsProps) {
   const closePanel = (key: string) => {
     dismiss();
     restoreFocus(key);
+  };
+
+  const openPreview = (key: string, element: HTMLElement) => {
+    setPreviewAnchor(element);
+    previewOpen(key);
   };
 
   if (months.length === 0) {
@@ -57,6 +74,13 @@ export function CashflowTwelveMonths({ months }: CashflowTwelveMonthsProps) {
   const columns = monthColumns(months);
   const rows = tableRows(months);
   const pinnedMonth = months.find((month) => month.month === pinned) ?? null;
+  const previewMonth = pinned === null ? months.find((month) => month.month === preview) ?? null : null;
+
+  const cellHandlers = (month: string): CellHandlers => ({
+    onClick: () => handleTap(month),
+    onPointerEnter: (event) => openPreview(month, event.currentTarget),
+    onPointerLeave: () => previewClear(month),
+  });
 
   return (
     <CashflowSection number={SECTION_NUMBER} title={SECTION_TITLE}>
@@ -64,42 +88,56 @@ export function CashflowTwelveMonths({ months }: CashflowTwelveMonthsProps) {
 
       {/* The pin container holds only the table and its panel, so a chart tap is an outside tap here. */}
       <section ref={containerRef} className="flex min-w-0 flex-col gap-5">
-      <div className="min-w-0 overflow-x-auto">
-        <table aria-labelledby={sectionTitleId(SECTION_NUMBER)} className="w-full min-w-[48rem] border-separate border-spacing-0 text-sm tabular-nums">
-          <thead>
-            <tr>
-              <th scope="col" className={`${STICKY_EDGE_CLASS} ${CARD_SOLID_BG_CLASS} px-3 py-2 text-left font-normal ${MUTED_TEXT_CLASS}`}>
-                <span className="sr-only">{LINE_HEADER_TEXT}</span>
-              </th>
-              {columns.map((column) => (
-                <MonthHeader
-                  key={column.month}
-                  column={column}
-                  expanded={pinned === column.month}
-                  panelId={panelId}
-                  onTap={handleTap}
-                  registerButton={registerButton}
-                />
+        <div className="min-w-0 overflow-x-auto">
+          <table aria-labelledby={sectionTitleId(SECTION_NUMBER)} className="w-full min-w-[48rem] border-separate border-spacing-0 text-sm tabular-nums">
+            <thead>
+              <tr>
+                <th scope="col" className={`${STICKY_EDGE_CLASS} ${CARD_SOLID_BG_CLASS} px-3 py-2 text-left font-normal ${MUTED_TEXT_CLASS}`}>
+                  <span className="sr-only">{LINE_HEADER_TEXT}</span>
+                </th>
+                {columns.map((column) => (
+                  <MonthHeader
+                    key={column.month}
+                    column={column}
+                    expanded={pinned === column.month}
+                    describedBy={preview === column.month ? previewId : undefined}
+                    panelId={panelId}
+                    onTap={handleTap}
+                    onOpenPreview={openPreview}
+                    onClearPreview={previewClear}
+                    registerButton={registerButton}
+                  />
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => (
+                <TwelveMonthRow key={row.key} row={row} columns={columns} cellHandlers={cellHandlers} />
               ))}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row) => (
-              <TwelveMonthRow key={row.key} row={row} columns={columns} />
-            ))}
-          </tbody>
-        </table>
-      </div>
+            </tbody>
+          </table>
+        </div>
 
-      {pinnedMonth !== null ? (
-        <PinnedPanel
-          month={pinnedMonth}
-          panelId={panelId}
-          titleId={titleId}
-          onClose={() => closePanel(pinnedMonth.month)}
-        />
-      ) : null}
+        {pinnedMonth !== null ? (
+          <PinnedPanel
+            month={pinnedMonth}
+            panelId={panelId}
+            titleId={titleId}
+            onClose={() => closePanel(pinnedMonth.month)}
+          />
+        ) : null}
       </section>
+
+      {previewMonth !== null ? (
+        <PreviewBox id={previewId} label={formatMonthLong(previewMonth.month)} anchor={previewAnchor}>
+          <h3 className="min-w-0 break-words text-base font-semibold">{formatMonthLong(previewMonth.month)}</h3>
+          <ul className="mt-2 flex min-w-0 flex-col">
+            {detailRows(previewMonth).map((line) => (
+              <DetailLine key={line.key} line={line} money={line.money} />
+            ))}
+          </ul>
+        </PreviewBox>
+      ) : null}
     </CashflowSection>
   );
 }
@@ -107,14 +145,20 @@ export function CashflowTwelveMonths({ months }: CashflowTwelveMonthsProps) {
 function MonthHeader({
   column,
   expanded,
+  describedBy,
   panelId,
   onTap,
+  onOpenPreview,
+  onClearPreview,
   registerButton,
 }: {
   column: MonthColumn;
   expanded: boolean;
+  describedBy: string | undefined;
   panelId: string;
   onTap: (key: string) => void;
+  onOpenPreview: (key: string, element: HTMLElement) => void;
+  onClearPreview: (key: string) => void;
   registerButton: (key: string, element: HTMLButtonElement | null) => void;
 }) {
   return (
@@ -124,7 +168,12 @@ function MonthHeader({
         type="button"
         aria-expanded={expanded}
         aria-controls={panelId}
+        aria-describedby={describedBy}
         onClick={() => onTap(column.month)}
+        onPointerEnter={(event: PointerEvent<HTMLButtonElement>) => onOpenPreview(column.month, event.currentTarget)}
+        onPointerLeave={() => onClearPreview(column.month)}
+        onFocus={(event: FocusEvent<HTMLButtonElement>) => onOpenPreview(column.month, event.currentTarget)}
+        onBlur={() => onClearPreview(column.month)}
         className={`flex min-h-11 w-full flex-col items-center justify-center gap-0.5 rounded-xl border px-2 py-1 transition-colors ${
           expanded ? "border-white/40 bg-white/15 text-white" : `border-transparent text-white/75 ${HOVER_BUTTON_CLASS}`
         }`}
@@ -137,7 +186,17 @@ function MonthHeader({
   );
 }
 
-function TwelveMonthRow({ row, columns }: { row: TableRow; columns: MonthColumn[] }) {
+// Body cells are not tab stops: the month headers already are, so keyboard focus
+// reaches the same month's preview there. A cell tap or click opens the same detail.
+function TwelveMonthRow({
+  row,
+  columns,
+  cellHandlers,
+}: {
+  row: TableRow;
+  columns: MonthColumn[];
+  cellHandlers: (month: string) => CellHandlers;
+}) {
   const mutedClass = row.muted ? MUTED_TEXT_CLASS : "";
   return (
     <tr className={HOVER_ROW_CLASS}>
@@ -150,6 +209,7 @@ function TwelveMonthRow({ row, columns }: { row: TableRow; columns: MonthColumn[
       {row.cells.map((cell, index) => (
         <td
           key={columns[index].month}
+          {...cellHandlers(columns[index].month)}
           className={`whitespace-nowrap ${CELL_BORDER_CLASS} px-3 py-2 text-right ${HOVER_CELL_CLASS} ${columns[index].current ? "italic" : ""} ${mutedClass}`}
         >
           {cell.money ? <Money>{cell.text}</Money> : cell.text}
@@ -198,4 +258,3 @@ function PinnedPanel({
     </section>
   );
 }
-
