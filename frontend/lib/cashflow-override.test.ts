@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { CashflowTransaction, OverrideCategories } from "./cashflow-types";
+import type { CashflowTransaction, NaturalKind, OverrideCategories } from "./cashflow-types";
 import { OVERRIDE_KIND } from "./cashflow-types";
 import {
   NATURAL_KIND,
@@ -10,6 +10,7 @@ import {
   monthOffsetOptions,
   reviewActionFor,
   type OverrideForm,
+  type ReviewAction,
 } from "./cashflow-override";
 
 const CATEGORIES: OverrideCategories = {
@@ -27,12 +28,13 @@ function row(overrides: Partial<CashflowTransaction> = {}): CashflowTransaction 
     description: "fake description",
     cents: -1000,
     bucket: "spending",
+    natural_kind: OVERRIDE_KIND.SPENDING,
     sub: "",
     category: "fake-spend-a",
     review_reason: "",
     effective_month: "2026-03",
     effective_date: "2026-03-14",
-    status: "posted",
+    status: "POSTED",
     override: null,
     ...overrides,
   };
@@ -56,16 +58,24 @@ describe("formFromRow", () => {
 });
 
 describe("categoryOptions", () => {
-  it.each([
+  it.each<[string, NaturalKind, string[]]>([
     [OVERRIDE_KIND.SPENDING, "income", CATEGORIES.spending],
     [OVERRIDE_KIND.INCOME, "spending", CATEGORIES.income],
     [OVERRIDE_KIND.MOVE, "spending", []],
     [OVERRIDE_KIND.INVESTMENT_INCOME, "income", []],
     [NATURAL_KIND, "spending", CATEGORIES.spending],
     [NATURAL_KIND, "income", CATEGORIES.income],
-    [NATURAL_KIND, "committed", []],
-  ])("kind %s on bucket %s", (kind, bucket, want) => {
-    expect(categoryOptions(kind, bucket, CATEGORIES)).toEqual(want);
+    [NATURAL_KIND, "move", []],
+    [NATURAL_KIND, "", []],
+  ])("kind %s with natural kind %s", (kind, naturalKind, want) => {
+    expect(categoryOptions(kind as OverrideForm["kind"], naturalKind, CATEGORIES)).toEqual(want);
+  });
+
+  // A committed row is counted as its natural kind once it is posted, so its natural choice
+  // offers that kind's categories, not none.
+  it("a committed row's natural choice follows its natural kind", () => {
+    const committed = row({ bucket: "committed", natural_kind: OVERRIDE_KIND.SPENDING });
+    expect(categoryOptions(NATURAL_KIND, committed.natural_kind, CATEGORIES)).toEqual(CATEGORIES.spending);
   });
 });
 
@@ -100,44 +110,59 @@ describe("reviewActionFor", () => {
 });
 
 describe("buildOverridePatch", () => {
+  const patch = (r: CashflowTransaction, form: OverrideForm, action: ReviewAction = REVIEW_ACTION.SAVE) =>
+    buildOverridePatch(r, form, action, CATEGORIES);
+
   it("sends an empty body when nothing changed on save", () => {
     const r = row();
-    expect(buildOverridePatch(r, formFor(r), REVIEW_ACTION.SAVE)).toEqual({});
+    expect(patch(r, formFor(r))).toEqual({});
   });
 
   it("sends only the changed category, which marks reviewed on the server", () => {
     const r = row();
-    expect(buildOverridePatch(r, formFor(r, { category: "fake-spend-b" }), REVIEW_ACTION.SAVE)).toEqual({
-      category: "fake-spend-b",
+    expect(patch(r, formFor(r, { category: "fake-spend-b" }))).toEqual({ category: "fake-spend-b" });
+  });
+
+  it("an empty category clears the override category", () => {
+    const r = row();
+    expect(patch(r, formFor(r, { category: "" }))).toEqual({ category: null });
+  });
+
+  it("a kind change to a stored state the backend accepts sends the kind and nulls the category", () => {
+    // A move row stores no category: a kind with a category would be rejected.
+    const r = row({ category: "Uncategorized", override: { category: "", month_offset: null, kind: OVERRIDE_KIND.MOVE, reviewed: true } });
+    expect(patch(r, formFor(r, { kind: NATURAL_KIND }))).toEqual({ kind: null, category: null });
+  });
+
+  it("a kind change to natural keeps a category that fits the natural kind", () => {
+    const r = row({ override: { category: "", month_offset: null, kind: OVERRIDE_KIND.MOVE, reviewed: true } });
+    expect(patch(r, formFor(r, { kind: NATURAL_KIND }))).toEqual({ kind: null, category: "fake-spend-a" });
+  });
+
+  it("an explicit income kind sends the chosen valid category even when it is unchanged", () => {
+    const r = row({ category: "fake-income-a" });
+    expect(patch(r, formFor(r, { kind: OVERRIDE_KIND.INCOME }))).toEqual({
+      kind: OVERRIDE_KIND.INCOME,
+      category: "fake-income-a",
     });
   });
 
-  it("sends a kind change and nulls it back to natural", () => {
-    const r = row({ override: { category: "fake-spend-a", month_offset: null, kind: OVERRIDE_KIND.MOVE, reviewed: true } });
-    expect(buildOverridePatch(r, formFor(r, { kind: NATURAL_KIND }), REVIEW_ACTION.SAVE)).toEqual({ kind: null });
-    expect(buildOverridePatch(row(), formFor(row(), { kind: OVERRIDE_KIND.INCOME }), REVIEW_ACTION.SAVE)).toEqual({
-      kind: OVERRIDE_KIND.INCOME,
-    });
+  it("a kind change to move clears the category", () => {
+    const r = row();
+    expect(patch(r, formFor(r, { kind: OVERRIDE_KIND.MOVE }))).toEqual({ kind: OVERRIDE_KIND.MOVE, category: null });
   });
 
   it("sends a non-zero month offset and nulls it when moved back to 0", () => {
     const r = row();
-    expect(buildOverridePatch(r, formFor(r, { monthOffset: 1 }), REVIEW_ACTION.SAVE)).toEqual({ month_offset: 1 });
+    expect(patch(r, formFor(r, { monthOffset: 1 }))).toEqual({ month_offset: 1 });
     const moved = row({ override: { category: "", month_offset: -1, kind: null, reviewed: null } });
-    expect(buildOverridePatch(moved, formFor(moved, { monthOffset: 0 }), REVIEW_ACTION.SAVE)).toEqual({
-      month_offset: null,
-    });
-  });
-
-  it("nulls the category when the owner clears it to the seed mapping", () => {
-    const r = row();
-    expect(buildOverridePatch(r, formFor(r, { category: "" }), REVIEW_ACTION.SAVE)).toEqual({ category: null });
+    expect(patch(moved, formFor(moved, { monthOffset: 0 }))).toEqual({ month_offset: null });
   });
 
   it("Mark Reviewed sends reviewed:true with the changed fields", () => {
     const r = row();
-    expect(buildOverridePatch(r, formFor(r), REVIEW_ACTION.MARK_REVIEWED)).toEqual({ reviewed: true });
-    expect(buildOverridePatch(r, formFor(r, { monthOffset: -1 }), REVIEW_ACTION.MARK_REVIEWED)).toEqual({
+    expect(patch(r, formFor(r), REVIEW_ACTION.MARK_REVIEWED)).toEqual({ reviewed: true });
+    expect(patch(r, formFor(r, { monthOffset: -1 }), REVIEW_ACTION.MARK_REVIEWED)).toEqual({
       month_offset: -1,
       reviewed: true,
     });
@@ -145,6 +170,6 @@ describe("buildOverridePatch", () => {
 
   it("Mark Unreviewed sends reviewed:false", () => {
     const r = row({ override: { category: "", month_offset: null, kind: OVERRIDE_KIND.SPENDING, reviewed: true } });
-    expect(buildOverridePatch(r, formFor(r), REVIEW_ACTION.MARK_UNREVIEWED)).toEqual({ reviewed: false });
+    expect(patch(r, formFor(r), REVIEW_ACTION.MARK_UNREVIEWED)).toEqual({ reviewed: false });
   });
 });

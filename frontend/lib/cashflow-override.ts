@@ -1,4 +1,4 @@
-import type { CashflowTransaction, OverrideCategories, OverrideKind } from "./cashflow-types";
+import type { CashflowTransaction, NaturalKind, OverrideCategories, OverrideKind } from "./cashflow-types";
 import { OVERRIDE_KIND } from "./cashflow-types";
 import type { OverridePatch } from "./cashflow-client";
 
@@ -53,10 +53,10 @@ export function formFromRow(row: CashflowTransaction): OverrideForm {
   };
 }
 
-// The categories an owner can pick for a kind. Move and investment income take none, and a
-// natural kind follows the row's bucket.
-export function categoryOptions(kind: KindChoice, bucket: string, categories: OverrideCategories): string[] {
-  const resolved = kind === NATURAL_KIND ? bucket : kind;
+// The categories an owner can pick for a kind. Move and investment income take none, and the
+// natural choice follows the row's natural kind, not its bucket.
+export function categoryOptions(kind: KindChoice, naturalKind: NaturalKind, categories: OverrideCategories): string[] {
+  const resolved = kind === NATURAL_KIND ? naturalKind : kind;
   if (resolved === OVERRIDE_KIND.SPENDING) return categories.spending;
   if (resolved === OVERRIDE_KIND.INCOME) return categories.income;
   return [];
@@ -79,14 +79,24 @@ export function reviewActionFor(row: CashflowTransaction): ReviewAction {
 
 // Only changed fields are sent. Writing a field marks the row reviewed on the server, so Save
 // sends no reviewed key; the review actions send it explicitly.
-export function buildOverridePatch(row: CashflowTransaction, form: OverrideForm, action: ReviewAction): OverridePatch {
+//
+// A kind change always sends the category the form shows when it fits the new kind, even if it
+// is unchanged, because the stored category can differ from the one displayed. Otherwise the
+// category is cleared. Writing a category alone sends just that category.
+export function buildOverridePatch(
+  row: CashflowTransaction,
+  form: OverrideForm,
+  action: ReviewAction,
+  categories: OverrideCategories,
+): OverridePatch {
   const initial = formFromRow(row);
   const patch: OverridePatch = {};
-  if (form.category !== initial.category) {
-    patch.category = form.category === "" ? null : form.category;
-  }
   if (form.kind !== initial.kind) {
     patch.kind = form.kind === NATURAL_KIND ? null : form.kind;
+    const fits = categoryOptions(form.kind, row.natural_kind, categories).includes(form.category);
+    patch.category = fits ? form.category : null;
+  } else if (form.category !== initial.category) {
+    patch.category = form.category === "" ? null : form.category;
   }
   if (form.monthOffset !== initial.monthOffset) {
     patch.month_offset = form.monthOffset === NO_OFFSET ? null : form.monthOffset;

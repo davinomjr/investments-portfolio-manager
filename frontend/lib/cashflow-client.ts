@@ -1,3 +1,9 @@
+import {
+  CASHFLOW_LOAD_FAILED_MESSAGE,
+  CASHFLOW_SAVE_FAILED_MESSAGE,
+  CashflowFetchError,
+  STATUS_UNAUTHORIZED,
+} from "./cashflow-messages";
 import type {
   CashflowReviewPage,
   CashflowTransaction,
@@ -8,20 +14,8 @@ import type {
 
 export const API_BASE = (process.env.NEXT_PUBLIC_BASE_PATH ?? "") + (process.env.NEXT_PUBLIC_API_BASE_URL ?? "/api");
 
-const STATUS_UNAUTHORIZED = 401;
-const NOT_SIGNED_IN_MESSAGE = "Not signed in.";
-const LOAD_FAILED_MESSAGE = "Could not load cash flow.";
-const SAVE_FAILED_MESSAGE = "Could not save override.";
-
-export class CashflowRequestError extends Error {
-  readonly status: number;
-
-  constructor(status: number, message: string) {
-    super(message);
-    this.name = "CashflowRequestError";
-    this.status = status;
-  }
-}
+// Status of a request that never got a response, such as a dropped connection.
+const STATUS_NO_RESPONSE = 0;
 
 // The override PATCH body. An absent key is unchanged, null clears the field.
 export type OverridePatch = {
@@ -79,31 +73,41 @@ export function overrideUrl(id: string): string {
   return `${API_BASE}/transactions/${encodeURIComponent(id)}/override`;
 }
 
-// A 401 keeps its fixed text. Any other failure carries the API's detail, falling back to
-// the fixed text when the body has none or is not JSON.
+// Every failure becomes a CashflowFetchError: a 401 keeps its sign-in text, another non-2xx
+// carries the API's detail, and a missing response or a body that is not JSON gets the fallback.
+// The raw SyntaxError or TypeError never reaches the caller.
 async function requestJson<T>(url: string, init: RequestInit | undefined, fallback: string): Promise<T> {
-  const response = await fetch(url, init);
+  let response: Response;
+  try {
+    response = await fetch(url, init);
+  } catch {
+    throw new CashflowFetchError(STATUS_NO_RESPONSE, fallback);
+  }
   if (!response.ok) {
     if (response.status === STATUS_UNAUTHORIZED) {
-      throw new CashflowRequestError(response.status, NOT_SIGNED_IN_MESSAGE);
+      throw new CashflowFetchError(response.status);
     }
     const payload: unknown = await response.json().catch(() => null);
     const detail = (payload as { detail?: unknown } | null)?.detail;
-    throw new CashflowRequestError(response.status, typeof detail === "string" && detail !== "" ? detail : fallback);
+    throw new CashflowFetchError(response.status, typeof detail === "string" && detail !== "" ? detail : fallback);
   }
-  return response.json() as Promise<T>;
+  try {
+    return (await response.json()) as T;
+  } catch {
+    throw new CashflowFetchError(response.status, fallback);
+  }
 }
 
 export function fetchCashflowTransactions(filter: TransactionFilter = {}): Promise<CashflowTransactionsPage> {
-  return requestJson(transactionsUrl(filter), undefined, LOAD_FAILED_MESSAGE);
+  return requestJson(transactionsUrl(filter), undefined, CASHFLOW_LOAD_FAILED_MESSAGE);
 }
 
 export function fetchCashflowReview(reason?: ReviewReason, page?: number): Promise<CashflowReviewPage> {
-  return requestJson(reviewUrl(reason, page), undefined, LOAD_FAILED_MESSAGE);
+  return requestJson(reviewUrl(reason, page), undefined, CASHFLOW_LOAD_FAILED_MESSAGE);
 }
 
 export function fetchCashflowSearch(q: string, page?: number): Promise<CashflowTransactionsPage> {
-  return requestJson(searchUrl(q, page), undefined, LOAD_FAILED_MESSAGE);
+  return requestJson(searchUrl(q, page), undefined, CASHFLOW_LOAD_FAILED_MESSAGE);
 }
 
 export function patchTransactionOverride(id: string, patch: OverridePatch): Promise<CashflowTransaction> {
@@ -114,6 +118,6 @@ export function patchTransactionOverride(id: string, patch: OverridePatch): Prom
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(patch),
     },
-    SAVE_FAILED_MESSAGE,
+    CASHFLOW_SAVE_FAILED_MESSAGE,
   );
 }

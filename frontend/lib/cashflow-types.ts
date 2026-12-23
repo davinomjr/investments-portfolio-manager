@@ -231,6 +231,45 @@ export const OVERRIDE_KIND = {
 } as const;
 export type OverrideKind = (typeof OVERRIDE_KIND)[keyof typeof OVERRIDE_KIND];
 
+// A row's kind without the owner's override: "" when the row is not counted yet.
+export type NaturalKind = OverrideKind | "";
+
+export const BUCKET = {
+  SPENDING: "spending",
+  INCOME: "income",
+  MOVE: "move",
+  INVESTMENT_INCOME: "investment_income",
+  NOT_COUNTED_YET: "not_counted_yet",
+  COMMITTED: "committed",
+} as const;
+export type CashflowBucket = (typeof BUCKET)[keyof typeof BUCKET];
+
+export const TRANSACTION_SUB = {
+  OWN_TRANSFER: "own_transfer",
+  OTHER_MANUAL: "other_manual",
+  CARD_PAYMENT: "card_payment",
+  INVESTMENT_TAX: "investment_tax",
+  AUTOMATIC_SWEEP: "automatic_sweep",
+  LIQUIDITY_IN: "liquidity_in",
+  LIQUIDITY_OUT: "liquidity_out",
+  INVESTMENT_IN: "investment_in",
+  INVESTMENT_OUT: "investment_out",
+  NONE: "",
+} as const;
+export type TransactionSub = (typeof TRANSACTION_SUB)[keyof typeof TRANSACTION_SUB];
+
+export const TRANSACTION_STATUS = {
+  PENDING: "PENDING",
+  POSTED: "POSTED",
+} as const;
+export type TransactionStatus = (typeof TRANSACTION_STATUS)[keyof typeof TRANSACTION_STATUS];
+
+export const ACCOUNT_TYPE = {
+  BANK: "BANK",
+  CREDIT: "CREDIT",
+} as const;
+export type AccountType = (typeof ACCOUNT_TYPE)[keyof typeof ACCOUNT_TYPE];
+
 export type OverrideCategories = {
   spending: string[];
   income: string[];
@@ -244,21 +283,25 @@ export type CashflowTransactionOverride = {
   reviewed: boolean | null;
 };
 
+// review_reason is "" for a row outside the queue.
+export type TransactionReviewReason = ReviewReason | "";
+
 export type CashflowTransaction = {
   id: string;
   account_id: string;
   account: string;
-  account_type: string;
+  account_type: AccountType;
   date: string;
   description: string;
   cents: number;
-  bucket: string;
-  sub: string;
+  bucket: CashflowBucket;
+  natural_kind: NaturalKind;
+  sub: TransactionSub;
   category: string;
-  review_reason: string;
+  review_reason: TransactionReviewReason;
   effective_month: string;
   effective_date: string;
-  status: string;
+  status: TransactionStatus;
   override: CashflowTransactionOverride | null;
 };
 

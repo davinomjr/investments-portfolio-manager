@@ -2,38 +2,33 @@ package services
 
 import (
 	"context"
+	"sort"
 
 	"investments-portfolio-manager/backend/internal/models"
 )
 
-// cashflowOverrideCategoriesSQL lists the seed by name, so the summary lists come out sorted.
-const cashflowOverrideCategoriesSQL = `SELECT name, kind FROM cashflow_categories ORDER BY name`
-
-// cashflowOverrideCategories reads the seeded categories an override may pick, split by kind.
+// cashflowOverrideCategories lists the seeded categories an override may pick, sorted by name,
+// split by kind. The lists are never nil.
 func (s *Service) cashflowOverrideCategories(ctx context.Context) (models.CashflowOverrideCategories, error) {
-	out := models.CashflowOverrideCategories{Spending: []string{}, Income: []string{}}
-	rows, err := s.DB.QueryContext(ctx, cashflowOverrideCategoriesSQL)
+	spending, income, err := s.loadCashflowCategoryKinds(ctx)
 	if err != nil {
 		return models.CashflowOverrideCategories{}, err
 	}
-	defer func() { _ = rows.Close() }()
-	for rows.Next() {
-		var name, kind string
-		if err := rows.Scan(&name, &kind); err != nil {
-			return models.CashflowOverrideCategories{}, err
-		}
-		if name == categoryUncategorized {
-			continue
-		}
-		switch kind {
-		case kindSpending:
-			out.Spending = append(out.Spending, name)
-		case kindIncome:
-			out.Income = append(out.Income, name)
+	return models.CashflowOverrideCategories{
+		Spending: sortedCategoryNames(spending),
+		Income:   sortedCategoryNames(income),
+	}, nil
+}
+
+// sortedCategoryNames returns the names in sorted order without the Uncategorized fallback,
+// which is never a choice.
+func sortedCategoryNames(set map[string]bool) []string {
+	names := make([]string, 0, len(set))
+	for name := range set {
+		if name != categoryUncategorized {
+			names = append(names, name)
 		}
 	}
-	if err := rows.Err(); err != nil {
-		return models.CashflowOverrideCategories{}, err
-	}
-	return out, nil
+	sort.Strings(names)
+	return names
 }

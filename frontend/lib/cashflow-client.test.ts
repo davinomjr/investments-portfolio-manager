@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { CashflowFetchError } from "./cashflow-messages";
 import {
   API_BASE,
-  CashflowRequestError,
   fetchCashflowReview,
   fetchCashflowSearch,
   fetchCashflowTransactions,
@@ -82,14 +82,35 @@ describe("fetchers", () => {
   it("a 400 throws the API's detail text", async () => {
     stubFetch(jsonResponse({ detail: "invalid month" }, 400));
     const err = await fetchCashflowTransactions({ month: "2026-13" }).catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(CashflowRequestError);
-    expect((err as CashflowRequestError).status).toBe(400);
+    expect(err).toBeInstanceOf(CashflowFetchError);
+    expect((err as CashflowFetchError).status).toBe(400);
     expect((err as Error).message).toBe("invalid month");
   });
 
   it("a non-JSON failure falls back to the fixed load text", async () => {
     stubFetch(new Response("<html>fake</html>", { status: 500 }));
     await expect(fetchCashflowReview()).rejects.toThrow(LOAD_FAILED);
+  });
+
+  it("a rejected fetch throws the fixed fallback, never the raw TypeError", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("fake network failure")));
+    const err = await fetchCashflowSearch("fake").catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(CashflowFetchError);
+    expect((err as CashflowFetchError).status).toBe(0);
+    expect((err as Error).message).toBe(LOAD_FAILED);
+  });
+
+  it("a 2xx with a body that is not JSON throws the fixed fallback, never a SyntaxError", async () => {
+    stubFetch(new Response("<html>fake</html>", { status: 200 }));
+    const err = await fetchCashflowReview().catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(CashflowFetchError);
+    expect((err as CashflowFetchError).status).toBe(200);
+    expect((err as Error).message).toBe(LOAD_FAILED);
+  });
+
+  it("a PATCH that is rejected in flight throws the save fallback", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("fake network failure")));
+    await expect(patchTransactionOverride(FAKE_ID, {})).rejects.toThrow(SAVE_FAILED);
   });
 
   it("a 401 keeps the sign-in text", async () => {
