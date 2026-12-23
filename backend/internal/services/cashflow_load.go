@@ -20,7 +20,7 @@ const (
 		ORDER BY a.id`
 	cashflowTransactionsSQL = `SELECT t.id, t.account_id, a.type, t.date, t.description, t.type, t.status,
 		t.pluggy_category_id, t.installment_number, t.total_installments, t.source_class, t.own_transfer, t.amount, t.amount_account_currency, t.bill_id,
-		o.transaction_id, o.category, o.month_offset, o.kind, o.reviewed
+		o.transaction_id, o.category, o.month_offset, o.kind, o.reviewed, o.move_type
 		FROM transactions t
 		JOIN accounts a ON a.id = t.account_id
 		LEFT JOIN transaction_overrides o ON o.transaction_id = t.id
@@ -166,18 +166,18 @@ func (s *Service) loadCashflowInputs(ctx context.Context, placeholders string, a
 	var out []cashflowInput
 	for rows.Next() {
 		var (
-			r                  cashflowRow
-			accountType        string
-			ownTransfer        int
-			amountAccount      sql.NullFloat64
-			overrideID         sql.NullString
-			category, kind     sql.NullString
-			monthOffset, rvwd  sql.NullInt64
-			installment, total sql.NullInt64
+			r                        cashflowRow
+			accountType              string
+			ownTransfer              int
+			amountAccount            sql.NullFloat64
+			overrideID               sql.NullString
+			category, kind, moveType sql.NullString
+			monthOffset, rvwd        sql.NullInt64
+			installment, total       sql.NullInt64
 		)
 		if err := rows.Scan(&r.ID, &r.AccountID, &accountType, &r.Date, &r.Description, &r.Type, &r.Status,
 			&r.PluggyCategoryID, &installment, &total, &r.SourceClass, &ownTransfer, &r.Amount, &amountAccount, &r.BillID,
-			&overrideID, &category, &monthOffset, &kind, &rvwd); err != nil {
+			&overrideID, &category, &monthOffset, &kind, &rvwd, &moveType); err != nil {
 			return nil, fmt.Errorf("scan cashflow transaction: %w", err)
 		}
 		if installment.Valid {
@@ -203,6 +203,9 @@ func (s *Service) loadCashflowInputs(ctx context.Context, placeholders string, a
 			if kind.Valid {
 				k := kind.String
 				override.Kind = &k
+			}
+			if kind.String == kindMove && moveType.Valid {
+				override.MoveType = moveType.String
 			}
 			if rvwd.Valid {
 				b := rvwd.Int64 != 0
