@@ -44,4 +44,4 @@ Brazilian stock portfolio manager (Pluggy Open Finance + IBKR): Go API (SQLite),
 - Don't call production (`davinomjr.com/investments` and the Railway services). The one exception is read-only database queries through the owner's `prod-query.sh`, only when the owner asks for them in the session and approves each run. Query counts, ids and dates, never descriptions, amounts or other document or account data. Never write, trigger a sync or touch variables.
 
 ## Checks
-- `make test` runs the backend unit tests. There are no frontend or worker tests yet.
+- `make test` runs the backend unit tests. In `frontend/`, `npm test` runs the unit tests of the pure helpers in `lib/` and `npm run build` type-checks the app; CI runs `npm test` in the `frontend` job. There are no worker tests yet.
