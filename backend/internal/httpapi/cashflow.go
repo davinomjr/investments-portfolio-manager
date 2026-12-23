@@ -65,18 +65,21 @@ func (s *Server) handleCashflowOverride(w http.ResponseWriter, r *http.Request) 
 
 // Query parameter names and their fixed 400 details. A detail never echoes the value.
 const (
-	cashflowTxParamMonth       = "month"
-	cashflowTxParamCategory    = "category"
-	cashflowTxParamBucket      = "bucket"
-	cashflowTxParamThroughDay  = "through_day"
-	cashflowTxParamPage        = "page"
-	cashflowTxParamPageSize    = "page_size"
-	cashflowTxDetailMonth      = "invalid month"
-	cashflowTxDetailCategory   = "invalid category"
-	cashflowTxDetailBucket     = "invalid bucket"
-	cashflowTxDetailThroughDay = "invalid through_day"
-	cashflowTxDetailPage       = "invalid page"
-	cashflowTxDetailPageSize   = "invalid page_size"
+	cashflowTxParamMonth         = "month"
+	cashflowTxParamCategory      = "category"
+	cashflowTxParamBucket        = "bucket"
+	cashflowTxParamThroughDay    = "through_day"
+	cashflowTxParamPage          = "page"
+	cashflowTxParamPageSize      = "page_size"
+	cashflowTxParamRuleID        = "rule_id"
+	cashflowTxDetailMonth        = "invalid month"
+	cashflowTxDetailCategory     = "invalid category"
+	cashflowTxDetailBucket       = "invalid bucket"
+	cashflowTxDetailThroughDay   = "invalid through_day"
+	cashflowTxDetailPage         = "invalid page"
+	cashflowTxDetailPageSize     = "invalid page_size"
+	cashflowTxDetailRuleID       = "invalid rule_id"
+	cashflowTxDetailRuleNotFound = "rule not found"
 
 	cashflowReviewParamReason  = "reason"
 	cashflowReviewDetailReason = "invalid reason"
@@ -111,6 +114,10 @@ func (s *Server) handleCashflowTransactions(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	page, err := s.Service.CashflowTransactions(r.Context(), f)
+	if errors.Is(err, services.ErrCashflowRuleNotFound) {
+		writeErr(w, cashflowTxDetailRuleNotFound, http.StatusNotFound)
+		return
+	}
 	if err != nil {
 		log.Printf("cashflow: transactions failed")
 		writeErr(w, "could not load cash flow transactions", http.StatusInternalServerError)
@@ -140,6 +147,12 @@ func parseCashflowTransactionFilter(q url.Values) (services.CashflowTransactionF
 			return f, cashflowTxDetailBucket
 		}
 		f.Bucket = q.Get(cashflowTxParamBucket)
+	}
+	if q.Has(cashflowTxParamRuleID) {
+		if q.Get(cashflowTxParamRuleID) == "" {
+			return f, cashflowTxDetailRuleID
+		}
+		f.RuleID = q.Get(cashflowTxParamRuleID)
 	}
 	if q.Has(cashflowTxParamThroughDay) {
 		day, ok := parseUnsigned(q.Get(cashflowTxParamThroughDay))
@@ -176,6 +189,18 @@ func parseCashflowPaging(q url.Values) (page, size int, bad string) {
 		size = n
 	}
 	return page, size, ""
+}
+
+// handleCashflowRules returns the stored description rules, newest first, with their counts, the owner
+// categories and the import status. A failed read answers 500 with fixed text and no error detail.
+func (s *Server) handleCashflowRules(w http.ResponseWriter, r *http.Request) {
+	list, err := s.Service.CashflowRulesList(r.Context())
+	if err != nil {
+		log.Printf("cashflow: rules failed")
+		writeErr(w, "could not load cash flow rules", http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, list, nil, http.StatusOK)
 }
 
 // cashflowSearchMaxQueryBytes caps the decoded q, in UTF-8 bytes after percent-decoding, so a
