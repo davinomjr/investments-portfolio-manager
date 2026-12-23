@@ -41,6 +41,12 @@ export type BillRow = {
   match: BillMatch;
 };
 
+export const BILLS_SHOWN = 6;
+
+export function splitBills<T>(rows: T[], limit: number): { shown: T[]; older: T[] } {
+  return { shown: rows.slice(0, limit), older: rows.slice(limit) };
+}
+
 export function dueDateText(date: string, currentYear: number): string {
   const parsed = parseCalendarDate(date);
   if (parsed === null) return NO_VALUE;
