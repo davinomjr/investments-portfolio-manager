@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useId, useState, type FormEvent } from "react";
 import { CashflowSearchResults } from "@/components/cashflow-search-results";
 import { sectionTitleId } from "@/components/cashflow-section";
@@ -7,10 +8,12 @@ import { STATUS_TONE_STYLE, statusLine } from "@/lib/cashflow-status";
 import { REVIEW_SECTION_NUMBER, reviewPillText } from "@/lib/cashflow-review";
 import { SEARCH_LABEL, searchQuery } from "@/lib/cashflow-search";
 import type { CashflowStatus, Review } from "@/lib/cashflow-types";
-import { HOVER_AMBER_CHIP_CLASS, HOVER_BUTTON_CLASS } from "@/lib/cashflow-style";
+import { HOVER_AMBER_CHIP_CLASS, HOVER_BUTTON_CLASS, HOVER_CHIP_CLASS } from "@/lib/cashflow-style";
 
 const REVIEW_PILL_CLASS =
   `inline-flex items-center rounded-full border border-amber-300/60 bg-amber-300/15 px-3 py-1 text-sm font-semibold text-amber-100 underline-offset-2 [@media(hover:hover)]:hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-white ${HOVER_AMBER_CHIP_CLASS}`;
+const RULES_LINK_CLASS =
+  `inline-flex items-center rounded-full border border-white/20 px-3 py-1 text-sm font-medium text-white/85 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white ${HOVER_CHIP_CLASS}`;
 const SEARCH_INPUT_CLASS =
   "min-w-0 flex-1 rounded-2xl border border-white/20 bg-white/5 px-3 py-2 text-sm text-white placeholder:text-white/45 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white";
 const SEARCH_BUTTON_CLASS =
@@ -38,6 +41,11 @@ export function CashflowHeader({ status, now, review }: { status: CashflowStatus
         <h1 className="mt-2 break-words text-3xl font-semibold leading-tight sm:text-4xl md:text-5xl">Monthly Cash Flow</h1>
         <p className="mt-3 max-w-2xl break-words text-sm leading-6 text-white/60">
           Income, spending and what you kept, from your connected accounts.
+        </p>
+        <p className="mt-3">
+          <Link href="/cashflow/rules" className={RULES_LINK_CLASS}>
+            Rules
+          </Link>
         </p>
       </div>
       <p className={`flex min-w-0 flex-wrap items-center gap-2 text-sm font-semibold ${style.text}`}>
