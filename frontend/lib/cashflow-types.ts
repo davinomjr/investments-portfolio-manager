@@ -222,6 +222,64 @@ export type Moves = {
   lines: { line: MoveLine; cents: number[] }[];
 };
 
+// The kinds an owner override can set. Natural (no override) is not a kind on the wire.
+export const OVERRIDE_KIND = {
+  SPENDING: "spending",
+  INCOME: "income",
+  MOVE: "move",
+  INVESTMENT_INCOME: "investment_income",
+} as const;
+export type OverrideKind = (typeof OVERRIDE_KIND)[keyof typeof OVERRIDE_KIND];
+
+export type OverrideCategories = {
+  spending: string[];
+  income: string[];
+};
+
+// A nil field is unset. Category is the owner's chosen name, "" when only the kind is set.
+export type CashflowTransactionOverride = {
+  category: string;
+  month_offset: number | null;
+  kind: OverrideKind | null;
+  reviewed: boolean | null;
+};
+
+export type CashflowTransaction = {
+  id: string;
+  account_id: string;
+  account: string;
+  account_type: string;
+  date: string;
+  description: string;
+  cents: number;
+  bucket: string;
+  sub: string;
+  category: string;
+  review_reason: string;
+  effective_month: string;
+  effective_date: string;
+  status: string;
+  override: CashflowTransactionOverride | null;
+};
+
+export type CashflowTransactionsPage = {
+  items: CashflowTransaction[];
+  total: number;
+  page: number;
+  page_size: number;
+};
+
+export type CashflowReviewItem = CashflowTransaction & {
+  reason: ReviewReason;
+};
+
+export type CashflowReviewPage = {
+  items: CashflowReviewItem[];
+  total: number;
+  page: number;
+  page_size: number;
+};
+
 export type Observability = {
   uncategorized_rows: number;
   orphan_overrides: number;
@@ -273,5 +331,6 @@ export type CashflowSummary = {
   review: Review;
   moves: Moves;
   observability: Observability;
+  override_categories: OverrideCategories;
   outputs: Outputs;
 };
