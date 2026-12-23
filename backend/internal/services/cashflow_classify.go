@@ -336,8 +336,12 @@ func cashflowMatchRule(in cashflowInput) (db.ResolvedCashflowRule, bool) {
 // category that does not fit the resulting kind is dropped, so the mapped category or Uncategorized applies.
 func cashflowApplyRule(in cashflowInput, rule db.ResolvedCashflowRule) cashflowInput {
 	entry := cashflowClassEntry{Class: rule.Class, Category: in.Classes[in.Row.PluggyCategoryID].Category}
-	if rule.Category != "" {
+	switch {
+	case rule.Category != "":
 		entry.Category = rule.Category
+	case !cashflowCategoryFitsClass(in, rule.Class, entry.Category):
+		// The seed category is kept only when it belongs to the rule's kind.
+		entry.Category = ""
 	}
 	classes := make(map[string]cashflowClassEntry, len(in.Classes)+1)
 	for id, e := range in.Classes {
@@ -354,11 +358,17 @@ func cashflowApplyRule(in cashflowInput, rule db.ResolvedCashflowRule) cashflowI
 }
 
 func cashflowOverrideFits(in cashflowInput, class string) bool {
+	return cashflowCategoryFitsClass(in, class, in.Override.Category)
+}
+
+// cashflowCategoryFitsClass reports whether category is of the kind the class takes.
+// Classes that take no category never fit.
+func cashflowCategoryFitsClass(in cashflowInput, class, category string) bool {
 	switch class {
 	case classSpending:
-		return in.SpendingCategories[in.Override.Category]
+		return in.SpendingCategories[category]
 	case classIncome:
-		return in.IncomeCategories[in.Override.Category]
+		return in.IncomeCategories[category]
 	}
 	return false
 }

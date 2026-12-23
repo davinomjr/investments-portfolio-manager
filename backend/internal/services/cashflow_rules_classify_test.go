@@ -272,3 +272,100 @@ func TestCashflowRuleCardRows(t *testing.T) {
 		})
 	}
 }
+
+// A class-only rule keeps the mapped category only when it fits the rule's class kind.
+func TestCashflowRuleClassOnlyCategory(t *testing.T) {
+	tests := []struct {
+		name       string
+		acct, typ  string
+		catID      string
+		rule       db.ResolvedCashflowRule
+		wantBucket cashflowBucket
+		wantCat    string
+		wantReason string
+	}{
+		{
+			name: "income class on a debit row mapped to spending falls to Uncategorized",
+			acct: accountTypeBank, typ: txTypeDebit, catID: ruleTestCatSeedSpending,
+			rule:       ruleTestRule("r_inc", "merchant m", accountTypeBank, "", classIncome, ""),
+			wantBucket: bucketSpending, wantCat: categoryUncategorized, wantReason: reasonUncategorized,
+		},
+		{
+			name: "income class on a credit row mapped to spending falls to Uncategorized",
+			acct: accountTypeBank, typ: txTypeCredit, catID: ruleTestCatSeedSpending,
+			rule:       ruleTestRule("r_inc", "merchant m", accountTypeBank, "", classIncome, ""),
+			wantBucket: bucketSpending, wantCat: categoryUncategorized, wantReason: reasonUncategorized,
+		},
+		{
+			name: "income class on an unmapped credit row falls to Uncategorized",
+			acct: accountTypeBank, typ: txTypeCredit, catID: "",
+			rule:       ruleTestRule("r_inc", "merchant m", accountTypeBank, "", classIncome, ""),
+			wantBucket: bucketSpending, wantCat: categoryUncategorized, wantReason: reasonUncategorized,
+		},
+		{
+			name: "income class keeps a mapped income category",
+			acct: accountTypeBank, typ: txTypeCredit, catID: ruleTestCatSeedSalary,
+			rule:       ruleTestRule("r_inc", "merchant m", accountTypeBank, "", classIncome, ""),
+			wantBucket: bucketIncome, wantCat: "Salary",
+		},
+		{
+			name: "spending class keeps a mapped spending category",
+			acct: accountTypeBank, typ: txTypeDebit, catID: ruleTestCatSeedSpending,
+			rule:       ruleTestRule("r_spend", "merchant m", accountTypeBank, "", classSpending, ""),
+			wantBucket: bucketSpending, wantCat: "Groceries",
+		},
+		{
+			name: "spending class on a row mapped to income falls to Uncategorized",
+			acct: accountTypeBank, typ: txTypeDebit, catID: ruleTestCatSeedSalary,
+			rule:       ruleTestRule("r_spend", "merchant m", accountTypeBank, "", classSpending, ""),
+			wantBucket: bucketSpending, wantCat: categoryUncategorized, wantReason: reasonUncategorized,
+		},
+		{
+			name: "income category rule on a credit row",
+			acct: accountTypeBank, typ: txTypeCredit, catID: "",
+			rule:       ruleTestRule("r_inc_cat", "merchant m", accountTypeBank, "", classIncome, "Salary"),
+			wantBucket: bucketIncome, wantCat: "Salary",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			row := ruleTestRow("merchant m charge", tt.typ, "", tt.catID)
+			got := classifyCashflow(ruleTestInput(tt.acct, row, tt.rule))
+			if got.Bucket != tt.wantBucket || got.Category != tt.wantCat || got.ReviewReason != tt.wantReason {
+				t.Errorf("got bucket=%q cat=%q reason=%q, want bucket=%q cat=%q reason=%q",
+					got.Bucket, got.Category, got.ReviewReason, tt.wantBucket, tt.wantCat, tt.wantReason)
+			}
+			if got.RuleID != tt.rule.Rule.ID {
+				t.Errorf("rule id = %q, want %q", got.RuleID, tt.rule.Rule.ID)
+			}
+		})
+	}
+}
+
+// A rule added after rows were loaded changes past months' summary with no sync.
+func TestCashflowRulesRetroactiveSummary(t *testing.T) {
+	svc := cfSumFixture(t)
+	cashflowLoadTx(t, svc, testfixture.Row{
+		ID: "fake-bill-09", AccountID: cashflowLoadBankID, Date: "2026-09-15",
+		Description: testfixture.Description("bill payment text of issuer c"),
+		Amount:      -70, Type: txTypeDebit, Status: txStatusPosted,
+	}, "")
+	before := cfSumMonth(t, cfSumMust(t, svc), "2026-09")
+
+	rules, err := db.ResolveCashflowRules(svc.DB, []config.CashflowRule{{
+		ID: "issuer_c_bill", Match: "bill payment text", AccountType: config.RuleAccountBank,
+		Direction: config.RuleDirectionDebit, Class: classCardPayment,
+	}})
+	if err != nil {
+		t.Fatalf("ResolveCashflowRules: %v", err)
+	}
+	svc.CashflowRules = rules
+	after := cfSumMonth(t, cfSumMust(t, svc), "2026-09")
+
+	if got := before.SpendingCents - after.SpendingCents; got != 7000 {
+		t.Errorf("spending dropped by %d cents, want 7000", got)
+	}
+	if got := after.SurplusCents - before.SurplusCents; got != 7000 {
+		t.Errorf("surplus rose by %d cents, want 7000", got)
+	}
+}
