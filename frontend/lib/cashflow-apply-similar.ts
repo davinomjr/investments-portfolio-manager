@@ -14,7 +14,7 @@ import {
 import { ruleFormCanSave, type RuleFormState } from "./cashflow-rule-state";
 import { ACCOUNT_TYPE, MOVE_TYPE, OVERRIDE_KIND, type CashflowTransaction, type MoveType, type OverrideCategories } from "./cashflow-types";
 
-export const APPLY_SIMILAR_LABEL = "Apply to similar transactions";
+export const APPLY_SIMILAR_LABEL = "Apply to all similar transactions";
 export const APPLY_SIMILAR_MATCH_LABEL = "Match Text";
 // The server's reason for a row with no result. The form computes it itself, so this is the only text it may show for that case.
 export const NO_RESULT_REASON = "Choose what similar transactions should become.";
@@ -73,7 +73,8 @@ export function similarDraft(
   return {
     ...emptyRuleDraft(),
     match: text.match,
-    matchEdited: text.matchEdited,
+    // An unedited suggestion is its own stored text, so it is sent as it is; an edited one never equals it.
+    storedMatch: text.matchEdited ? '' : text.match,
     account: similarAccount(row),
     direction: similarDirection(row),
     ...similarChoice(form, categories, newCategory),
