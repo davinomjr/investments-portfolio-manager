@@ -117,7 +117,9 @@ func checkRuleProperties(t *testing.T, in cashflowInput, spending, income map[st
 	// exclusion applies. Every other row is unchanged, with no rule id.
 	matches := string(rule.Rule.AccountType) == in.AccountType &&
 		(rule.Rule.Direction == "" || (rule.Rule.Direction == config.RuleDirectionDebit) == (in.Row.Type == txTypeDebit))
-	excluded := committed || kindSet || identityRow(in)
+	// An override category that exists is a manual edit, so no rule decides the row.
+	manualCategory := in.Override != nil && (spending[in.Override.Category] || income[in.Override.Category])
+	excluded := committed || kindSet || manualCategory || identityRow(in)
 	if !matches || excluded {
 		if got.RuleID != "" || got != base {
 			t.Fatalf("%s: row must be unchanged: got %+v, base %+v", label, got, base)
@@ -203,7 +205,7 @@ func TestCashflowRuleOverrideFitsResultingKind(t *testing.T) {
 			name: "income class on a debit lands in spending and keeps a spending override", acct: accountTypeBank, typ: txTypeDebit, catID: ruleTestCatSeedGeneric,
 			rule:       ruleTestRule("r_inc", "merchant m", accountTypeBank, "", classIncome, ""),
 			override:   "Groceries",
-			wantBucket: bucketSpending, wantCat: "Groceries", wantReason: reasonUncategorized,
+			wantBucket: bucketSpending, wantCat: "Groceries", wantReason: reasonBankTransfers,
 		},
 		{
 			name: "income class on a credit without a category drops an income override", acct: accountTypeBank, typ: txTypeCredit, catID: "",
@@ -221,7 +223,7 @@ func TestCashflowRuleOverrideFitsResultingKind(t *testing.T) {
 			name: "same-person rule moves the row and drops the spending override", acct: accountTypeBank, typ: txTypeDebit, catID: ruleTestCatSeedGeneric,
 			rule:       ruleTestRule("r_same", "merchant m", accountTypeBank, "", classSamePersonTransfer, ""),
 			override:   "Groceries",
-			wantBucket: bucketMove, wantSub: subOwnTransfer, wantCat: "",
+			wantBucket: bucketSpending, wantCat: "Groceries", wantReason: reasonBankTransfers,
 		},
 	}
 	for _, tt := range tests {
@@ -233,8 +235,9 @@ func TestCashflowRuleOverrideFitsResultingKind(t *testing.T) {
 				t.Errorf("got bucket=%q sub=%q cat=%q reason=%q, want bucket=%q sub=%q cat=%q reason=%q",
 					got.Bucket, got.Sub, got.Category, got.ReviewReason, tt.wantBucket, tt.wantSub, tt.wantCat, tt.wantReason)
 			}
-			if got.RuleID != tt.rule.Rule.ID {
-				t.Errorf("rule id = %q, want %q", got.RuleID, tt.rule.Rule.ID)
+			// The override category exists, so no rule decides the row.
+			if got.RuleID != "" {
+				t.Errorf("rule id = %q, want none", got.RuleID)
 			}
 		})
 	}

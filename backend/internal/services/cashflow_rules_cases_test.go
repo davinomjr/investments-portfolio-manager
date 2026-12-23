@@ -191,22 +191,22 @@ func TestCashflowRulesCasesClassify(t *testing.T) {
 			wantBucket: bucketSpending, wantCat: casesCatSubs, wantRule: casesRuleMerchantID,
 		},
 		{
-			name: "non-fitting override is dropped under a bank class rule: mapped category applies",
+			name: "existing category override takes no rule: seed category applies",
 			in: func() cashflowInput {
 				in := ruleTestInput(accountTypeBank, ruleTestRow(casesRuleGrocer, txTypeDebit, "", ruleTestCatSeedSpending), groceryRule)
 				in.Override = &cashflowOverride{Category: casesCatSalary}
 				return in
 			}(),
-			wantBucket: bucketSpending, wantCat: casesCatGroc, wantRule: casesRuleGrocerID,
+			wantBucket: bucketSpending, wantCat: casesCatGroc,
 		},
 		{
-			name: "non-fitting override is dropped under a card category rule: rule category applies",
+			name: "existing category override takes no card rule: seed category applies",
 			in: func() cashflowInput {
 				in := ruleTestInput(accountTypeCredit, ruleTestRow(casesRuleMerchant, txTypeDebit, "", ruleTestCatSeedSpending), subsRule)
 				in.Override = &cashflowOverride{Category: casesCatSalary}
 				return in
 			}(),
-			wantBucket: bucketSpending, wantCat: casesCatSubs, wantRule: casesRuleMerchantID,
+			wantBucket: bucketSpending, wantCat: casesCatGroc,
 		},
 	}
 	for _, tt := range tests {
