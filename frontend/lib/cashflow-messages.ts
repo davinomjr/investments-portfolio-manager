@@ -6,6 +6,8 @@ export const CASHFLOW_LOAD_FAILED_MESSAGE = "Could not load cash flow.";
 export const CASHFLOW_SAVE_FAILED_MESSAGE = "Could not save override.";
 export const RULE_SAVE_FAILED_MESSAGE = "Could not save the rule.";
 export const RULE_PREVIEW_FAILED_MESSAGE = "Could not check this rule.";
+export const RULE_DELETE_FAILED_MESSAGE = "Could not delete the rule. Nothing was deleted.";
+export const CATEGORY_DELETE_FAILED_MESSAGE = "Could not delete the category. Nothing was deleted.";
 
 export const STATUS_UNAUTHORIZED = 401;
 const STATUS_INTERNAL_ERROR = 500;

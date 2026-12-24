@@ -3,14 +3,17 @@ import { CashflowFetchError } from "./cashflow-messages";
 import {
   API_BASE,
   createCashflowRule,
+  deleteCashflowCategory,
+  deleteCashflowRule,
   fetchCashflowRules,
   previewCashflowRule,
+  previewCashflowRuleDelete,
   rulesPreviewUrl,
   rulesUrl,
   ruleUrl,
   updateCashflowRule,
 } from "./cashflow-client";
-import type { RuleBody } from "./cashflow-rule-form";
+import { isRuleChanged, isRuleGone, type RuleBody } from "./cashflow-rule-form";
 
 const FAKE_ID = "r-fake1";
 const FAKE_MATCH = "FAKE NEEDLE";
@@ -40,6 +43,61 @@ describe("rule URLs", () => {
     for (const url of [rulesUrl(), rulesPreviewUrl(), ruleUrl(FAKE_ID)]) {
       expect(url).not.toContain("NEEDLE");
     }
+  });
+});
+
+describe("delete requests", () => {
+  it("DELETEs a rule with its revision in the body and reads no body back", async () => {
+    const mock = stubFetch(new Response(null, { status: 204 }));
+    await expect(deleteCashflowRule(FAKE_ID, 6)).resolves.toBeUndefined();
+    expect(mock).toHaveBeenCalledWith(ruleUrl(FAKE_ID), {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ revision: 6 }),
+    });
+  });
+
+  it("a stale revision is recognised as a rule change, so the dialog reloads it", async () => {
+    stubFetch(jsonResponse({ detail: "rule changed" }, 409));
+    const failure = await deleteCashflowRule(FAKE_ID, 1).catch((error: unknown) => error);
+    expect(isRuleChanged(failure)).toBe(true);
+    expect(isRuleGone(failure)).toBe(false);
+  });
+
+  it("a rule that no longer exists is recognised as gone", async () => {
+    stubFetch(jsonResponse({ detail: "rule not found" }, 404));
+    const failure = await deleteCashflowRule(FAKE_ID, 1).catch((error: unknown) => error);
+    expect(isRuleGone(failure)).toBe(true);
+  });
+
+  it("a failed delete without a detail uses the delete text", async () => {
+    stubFetch(new Response("", { status: 500 }));
+    await expect(deleteCashflowRule(FAKE_ID, 1)).rejects.toThrow("Could not delete the rule. Nothing was deleted.");
+  });
+
+  it("the delete preview posts the rule id alone to the preview endpoint", async () => {
+    const mock = stubFetch(jsonResponse({ delete: { to_original: 1, to_older_rule: 0 } }));
+    await previewCashflowRuleDelete(FAKE_ID);
+    expect(mock).toHaveBeenCalledWith(rulesPreviewUrl(), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ rule_id: FAKE_ID }),
+    });
+  });
+
+  it("DELETEs an owner category by name in the body", async () => {
+    const mock = stubFetch(new Response(null, { status: 204 }));
+    await deleteCashflowCategory("FAKE CATEGORY");
+    expect(mock).toHaveBeenCalledWith(`${API_BASE}/cashflow/categories`, {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "FAKE CATEGORY" }),
+    });
+  });
+
+  it("a category in use is refused with the API's detail", async () => {
+    stubFetch(jsonResponse({ detail: "category is in use" }, 409));
+    await expect(deleteCashflowCategory("FAKE CATEGORY")).rejects.toMatchObject({ status: 409 });
   });
 });
 
