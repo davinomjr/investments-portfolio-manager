@@ -239,6 +239,20 @@ type CashflowRuleView struct {
 	Revision      int     `json:"revision"`
 	Editable      bool    `json:"editable"`
 	InvalidReason *string `json:"invalid_reason"`
+	// Facts is null for an invalid rule. Its counts are over every month.
+	Facts *CashflowRuleFacts `json:"facts"`
+}
+
+// CashflowRuleFacts says what a rule fits and why it decides none of some rows. Fits is the sum of the
+// other five: each row it fits and does not decide counts once, under the first of Edited, Protected,
+// Future and Newer that applies.
+type CashflowRuleFacts struct {
+	Fits      int `json:"fits"`
+	Decided   int `json:"decided"`
+	Edited    int `json:"edited"`
+	Protected int `json:"protected"`
+	Future    int `json:"future"`
+	Newer     int `json:"newer"`
 }
 
 // CashflowOwnerCategory is an owner category. InUse is true when an override of an existing transaction or any stored rule names it.
