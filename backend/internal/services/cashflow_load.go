@@ -48,10 +48,14 @@ type cashflowData struct {
 	HeldOutItems []string
 	// Accounts of the held-out items, for the warning count.
 	HeldOutAccounts int
-	Inputs          []cashflowInput
-	Classes         map[string]cashflowClassEntry
-	Markers         []string
-	SeedCategories  map[string]bool
+	// ProviderHeld is the provider item id when it is configured and listed: held out whole, even when all its accounts are reais.
+	ProviderHeld string
+	// ProviderNotListed is set when the provider item is configured but not in the connected items: the feature is off.
+	ProviderNotListed bool
+	Inputs            []cashflowInput
+	Classes           map[string]cashflowClassEntry
+	Markers           []string
+	SeedCategories    map[string]bool
 	// Seed categories of kind income, copied into every classifier input.
 	IncomeCategories   map[string]bool
 	SpendingCategories map[string]bool
@@ -100,6 +104,8 @@ func (s *Service) loadCashflowOn(ctx context.Context, q cashflowRowsQuerier) (ca
 	}
 	rules, skipped := db.SplitCashflowRules(statuses)
 	data := cashflowData{Today: today, Classes: classes, Markers: s.Config.Cashflow.LiquidityMarkers, SeedCategories: seed, IncomeCategories: income, SpendingCategories: spending, Rules: rules, SkippedRules: skipped, StoredRules: statuses}
+	data.ProviderHeld = s.providerItemHeld()
+	data.ProviderNotListed = s.providerNotListed()
 
 	items, err := loadCashflowScope(ctx, q, s.Config.PluggyItemIDs, &data)
 	if err != nil {
@@ -162,7 +168,7 @@ func loadCashflowScope(ctx context.Context, q cashflowRowsQuerier, configured []
 			continue
 		}
 		seen[item] = true
-		if foreign[item] {
+		if foreign[item] || (data.ProviderHeld != "" && item == data.ProviderHeld) {
 			data.HeldOutItems = append(data.HeldOutItems, item)
 			data.HeldOutAccounts += accounts[item]
 			continue

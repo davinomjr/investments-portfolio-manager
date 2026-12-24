@@ -161,7 +161,7 @@ func (s *Service) fetchPluggyInvestments(ctx context.Context) ([]PluggyInvestmen
 		return nil, err
 	}
 	all := make([]PluggyInvestment, 0)
-	for _, itemID := range s.Config.PluggyItemIDs {
+	for _, itemID := range s.positionItemIDs() {
 		if err := s.checkPluggyItem(ctx, client, apiKey, itemID); err != nil {
 			return nil, err
 		}

@@ -59,6 +59,7 @@ func (s *Service) CashflowSummary(ctx context.Context) (models.CashflowSummary, 
 	summary.Outputs.InvestedUnreliable = summary.InvestedUnreliable
 	summary.Warnings = append(summary.Warnings, cashflowRowWarnings(d, rows, cfg.SourceComplete())...)
 	summary.Warnings = append(summary.Warnings, cashflowHeldOutWarnings(d)...)
+	summary.Warnings = append(summary.Warnings, cashflowProviderNotListedWarnings(d)...)
 	summary.Rules = d.cashflowRuleCounts(rows)
 	summary.Warnings = append(summary.Warnings, cashflowSkippedRuleWarnings(d.SkippedRules)...)
 	summary.RulesImport = cashflowRulesImportStatus(s.CashflowRuleFailure)
