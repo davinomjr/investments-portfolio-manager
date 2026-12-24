@@ -57,7 +57,9 @@ type cashflowData struct {
 	Inputs            []cashflowInput
 	Classes           map[string]cashflowClassEntry
 	Markers           []string
-	SeedCategories    map[string]bool
+	// Provider markers, the same lists the ready gate reads.
+	ProviderRSUMarkers, ProviderBrokerMarkers []string
+	SeedCategories                            map[string]bool
 	// Seed categories of kind income, copied into every classifier input.
 	IncomeCategories   map[string]bool
 	SpendingCategories map[string]bool
@@ -110,6 +112,8 @@ func (s *Service) loadCashflowOn(ctx context.Context, q cashflowRowsQuerier) (ca
 	data.ProviderHeld = s.providerItemHeld()
 	data.ProviderNotListed = s.providerNotListed()
 	data.ActiveItem = s.providerActiveItem
+	data.ProviderRSUMarkers = s.Config.Cashflow.ProviderRSUMarkers
+	data.ProviderBrokerMarkers = s.Config.Cashflow.ProviderBrokerMarkers
 
 	items, err := loadCashflowScope(ctx, q, s.Config.PluggyItemIDs, &data)
 	if err != nil {
@@ -325,6 +329,10 @@ func loadCashflowInputsOn(ctx context.Context, q cashflowRowsQuerier, placeholde
 			Override:        override,
 			Classes:         data.Classes,
 			Markers:         data.Markers,
+			ProviderActive:  data.ActiveItem != "",
+			Provider:        data.ActiveItem != "" && itemID == data.ActiveItem,
+			ProviderRSU:     data.ProviderRSUMarkers,
+			ProviderBroker:  data.ProviderBrokerMarkers,
 			Today:           data.Today,
 			Rules:           data.Rules,
 			// Seed kinds for the rule override fit check.

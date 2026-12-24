@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"investments-portfolio-manager/backend/internal/config"
 	"investments-portfolio-manager/backend/internal/db"
 	"investments-portfolio-manager/backend/internal/models"
 	"investments-portfolio-manager/backend/internal/testfixture"
@@ -198,7 +199,12 @@ func cashflowSearchHas(t *testing.T, items []models.CashflowTransaction, id stri
 func TestCashflowConvertRateWrittenBetweenReads(t *testing.T) {
 	svc, path := cashflowConvertFixture(t, true, true)
 	cashflowConvertStoreRate(t, svc, "2026-12-09", "5.1")
-	cashflowConvertRow(t, svc, "fake-usd-debit", cfConvRateDay, -4.20, fxDollarCurrency)
+	// The probe is decided by a description rule (step 6), so its reais amount reaches the months.
+	cashflowLoadTx(t, svc, testfixture.Row{ID: "fake-usd-debit", AccountID: cfConvUSDID, Date: cfConvRateDay, Description: testfixture.Description("fake probe"), Amount: -4.20, Type: txTypeDebit, Status: txStatusPosted}, "")
+	if _, err := svc.DB.ExecContext(context.Background(), `UPDATE transactions SET currency = ? WHERE id = ?`, fxDollarCurrency, "fake-usd-debit"); err != nil {
+		t.Fatalf("set currency: %v", err)
+	}
+	cashflowTestStoreRules(t, svc, []config.CashflowRule{{ID: "r-0a01", Match: "fake probe", AccountType: accountTypeBank, Class: classSpending, Category: "Shopping"}})
 	before, err := cashflowSummaryWithin(t, svc, cashflowSnapshotTimeout)
 	if err != nil {
 		t.Fatalf("CashflowSummary before: %v", err)

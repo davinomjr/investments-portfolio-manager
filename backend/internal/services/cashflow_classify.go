@@ -58,6 +58,8 @@ const (
 	reasonNoReaisAmount = "no_reais_amount"
 	// A dollar row with no usable rate yet; it leaves the queue once a rate exists.
 	reasonExchangeRateMissing = "exchange_rate_missing"
+	// A dollar row of the provider item that no step counts yet.
+	reasonForeignAccount = "foreign_account_transaction"
 )
 
 // Account types as the Pluggy API spells them. Matched exactly, not case-folded.
@@ -138,7 +140,12 @@ type cashflowInput struct {
 	Override        *cashflowOverride
 	Classes         map[string]cashflowClassEntry
 	Markers         []string
-	Today           string // BRT YYYY-MM-DD
+	// ProviderActive is set while the provider item is read. Provider is set on its own accounts' rows.
+	ProviderActive bool
+	Provider       bool
+	// Provider markers, matched by providerMarkerMatch.
+	ProviderRSU, ProviderBroker []string
+	Today                       string // BRT YYYY-MM-DD
 	// Seed categories of kind income. An override category in this set replaces a source income category.
 	IncomeCategories map[string]bool
 	// Seed categories of kind spending. Without a kind override, a spending row keeps its stored category only when it is in this set.
@@ -232,6 +239,11 @@ func cashflowNoAmountResult(in cashflowInput) (cashflowResult, bool) {
 func classifyCashflow(in cashflowInput) cashflowResult {
 	if res, ok := cashflowNoAmountResult(in); ok {
 		return res
+	}
+	if in.Provider && !cashflowIsCommitted(in) && !cashflowKindOverridden(in) {
+		if res, decided := cashflowProviderSteps(in); decided {
+			return res
+		}
 	}
 	rule, ok := cashflowRuleFor(in)
 	if !ok {

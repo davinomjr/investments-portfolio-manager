@@ -33,6 +33,7 @@ export const REVIEW_REASON_LABEL: Record<ReviewReason, string> = {
   [REVIEW_REASON.OWN_ACCOUNT_ELSEWHERE]: "Own Account Elsewhere",
   [REVIEW_REASON.NO_REAIS_AMOUNT]: "No Amount in Reais",
   [REVIEW_REASON.EXCHANGE_RATE_MISSING]: "Exchange Rate Missing",
+  [REVIEW_REASON.FOREIGN_ACCOUNT]: "Foreign Account Transaction",
 };
 
 const REASON_ORDER: ReviewReason[] = [
@@ -43,7 +44,11 @@ const REASON_ORDER: ReviewReason[] = [
 ];
 
 // Listed only while the counts carry it: the server omits it at zero.
-const OPTIONAL_REASONS: ReviewReason[] = [REVIEW_REASON.NO_REAIS_AMOUNT, REVIEW_REASON.EXCHANGE_RATE_MISSING];
+const OPTIONAL_REASONS: ReviewReason[] = [
+  REVIEW_REASON.NO_REAIS_AMOUNT,
+  REVIEW_REASON.EXCHANGE_RATE_MISSING,
+  REVIEW_REASON.FOREIGN_ACCOUNT,
+];
 
 export type ReviewTabView = {
   tab: ReviewTab;
