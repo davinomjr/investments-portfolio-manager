@@ -5,6 +5,7 @@ import {
   ruleCardView,
   ruleCountText,
   ruleMatchLine,
+  ruleNoticeText,
   ruleResultText,
   ruleScopeText,
   rulesLoadError,
@@ -82,30 +83,33 @@ describe("ruleCardView", () => {
       scope: "Bank accounts · money out",
       countText: "3 transactions",
       lastMatchText: "Last match 2026-11-03",
-      warning: null,
+      notice: null,
       skipped: false,
       reason: null,
     });
   });
 
-  it("warns when a working rule matches nothing", () => {
-    const view = ruleCardView(rule({ count: 0, last_match_date: null }));
-    expect(view.warning).toBe(RULES_PAGE_LABEL.NO_MATCH_WARNING);
-    expect(view.lastMatchText).toBeNull();
+  it("shows no notice for a working rule with no facts that matches rows", () => {
+    expect(ruleCardView(rule()).notice).toBeNull();
   });
 
-  it("marks a skipped rule without a no-match warning, even at zero", () => {
+  it("marks a skipped rule without a notice, even at zero", () => {
     const view = ruleCardView(rule({ count: 0, last_match_date: null, invalid_reason: "unknown category", editable: false }));
     expect(view.skipped).toBe(true);
     expect(view.reason).toBe("unknown category");
-    expect(view.warning).toBeNull();
+    expect(view.notice).toBeNull();
   });
 
   it("keeps the skipped reason and the count of a skipped rule that still has rows", () => {
     const view = ruleCardView(rule({ count: 2, invalid_reason: "unknown category" }));
     expect(view.skipped).toBe(true);
     expect(view.countText).toBe("2 transactions");
-    expect(view.warning).toBeNull();
+    expect(view.notice).toBeNull();
+  });
+
+  it("takes the notice from the facts", () => {
+    const facts = { fits: 2, decided: 0, edited: 2, protected: 0, future: 0, newer: 0, not_needed: false };
+    expect(ruleCardView(rule({ count: 0, facts })).notice).toBe("Fits 2 transactions but decides none: 2 edited by hand");
   });
 
   it("takes the scope from the account and direction", () => {
@@ -129,10 +133,47 @@ describe("rulesLoadError", () => {
   });
 });
 
+describe("ruleNoticeText", () => {
+  type Facts = NonNullable<CashflowRuleView["facts"]>;
+  const none: Facts = { fits: 0, decided: 0, edited: 0, protected: 0, future: 0, newer: 0, not_needed: false };
+  const decidesSome: Facts = { ...none, fits: 3, decided: 3 };
+  const cases: [string, Partial<CashflowRuleView>, string | null][] = [
+    ["no facts, zero rows", { count: 0, facts: undefined }, "No transactions match"],
+    ["no facts, some rows", { count: 4, facts: undefined }, null],
+    ["null facts, zero rows", { count: 0, facts: null }, "No transactions match"],
+    ["invalid rule, zero facts", { count: 0, invalid_reason: "unknown category", facts: null }, null],
+    ["invalid rule with facts", { count: 2, invalid_reason: "unknown category", facts: { ...decidesSome, not_needed: true } }, null],
+    ["fits none", { count: 0, facts: none }, "No transactions match"],
+    ["decides some, nothing to say", { count: 3, facts: decidesSome }, null],
+    ["not needed, one", { count: 1, facts: { ...decidesSome, fits: 1, decided: 1, not_needed: true } }, "Not needed right now: its transaction gets the same result without it"],
+    ["not needed, many", { count: 3, facts: { ...decidesSome, not_needed: true } }, "Not needed right now: its transactions get the same result without it"],
+    ["not needed, one decided of three fits", { count: 1, facts: { ...decidesSome, fits: 3, decided: 1, newer: 2, not_needed: true } }, "Not needed right now: its transaction gets the same result without it"],
+    ["decides none, one edited", { count: 0, facts: { ...none, fits: 1, edited: 1 } }, "Fits 1 transaction but decides none: 1 edited by hand"],
+    ["decides none, many edited", { count: 0, facts: { ...none, fits: 2, edited: 2 } }, "Fits 2 transactions but decides none: 2 edited by hand"],
+    ["decides none, one protected", { count: 0, facts: { ...none, fits: 1, protected: 1 } }, "Fits 1 transaction but decides none: 1 that rules never change"],
+    ["decides none, one future", { count: 0, facts: { ...none, fits: 1, future: 1 } }, "Fits 1 transaction but decides none: 1 dated in the future"],
+    ["decides none, one newer", { count: 0, facts: { ...none, fits: 1, newer: 1 } }, "Fits 1 transaction but decides none: 1 covered by a newer rule"],
+    [
+      "decides none, mix in order",
+      { count: 0, facts: { ...none, fits: 6, edited: 1, protected: 2, future: 0, newer: 3 } },
+      "Fits 6 transactions but decides none: 1 edited by hand, 2 that rules never change, 3 covered by a newer rule",
+    ],
+    [
+      "decides none, every part",
+      { count: 0, facts: { ...none, fits: 4, edited: 1, protected: 1, future: 1, newer: 1 } },
+      "Fits 4 transactions but decides none: 1 edited by hand, 1 that rules never change, 1 dated in the future, 1 covered by a newer rule",
+    ],
+  ];
+
+  it.each(cases)("%s", (_name, fields, expected) => {
+    expect(ruleNoticeText(rule(fields))).toBe(expected);
+  });
+});
+
 describe("rowsEmptyText", () => {
   it.each([
     [true, "This rule is not working, so it applies to no transactions."],
-    [false, "No transactions match this rule."],
+    [false, "This rule decides no transactions."],
   ])("skipped %s reads %j", (skipped, expected) => {
     expect(rowsEmptyText(skipped)).toBe(expected);
   });

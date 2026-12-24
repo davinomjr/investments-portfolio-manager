@@ -408,6 +408,17 @@ export type CashflowSummary = {
   outputs: Outputs;
 };
 
+// What a rule fits and why it decides none of some rows, over every month. Absent from an old backend.
+export type CashflowRuleFacts = {
+  fits: number;
+  decided: number;
+  edited: number;
+  protected: number;
+  future: number;
+  newer: number;
+  not_needed: boolean;
+};
+
 // A stored description rule as GET /cashflow/rules lists it. Editable is false for a shape the form cannot express.
 export type CashflowRuleView = {
   id: string;
@@ -422,6 +433,8 @@ export type CashflowRuleView = {
   revision: number;
   editable: boolean;
   invalid_reason: string | null;
+  // Null for an invalid rule; undefined when the backend predates the field.
+  facts?: CashflowRuleFacts | null;
 };
 
 export type CashflowRulesList = {
