@@ -93,9 +93,8 @@ func (s *Service) cashflowSnapshot(ctx context.Context) (cashflowData, map[cashf
 	if err != nil {
 		return cashflowData{}, nil, err
 	}
-	if err := tx.Commit(); err != nil {
-		return cashflowData{}, nil, fmt.Errorf("commit cashflow snapshot: %w", err)
-	}
+	// Nothing was written, so the deferred rollback is the only close: it runs before this function returns,
+	// and it also releases the connection when a read fails.
 	return d, raw, nil
 }
 

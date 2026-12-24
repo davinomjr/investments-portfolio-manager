@@ -109,3 +109,26 @@ func TestCashflowSummaryIgnoresWriteBetweenSnapshotReads(t *testing.T) {
 		t.Fatalf("the write did not reach the next summary; the test proves nothing")
 	}
 }
+
+// A failed read inside the snapshot must still release the only connection. Background is used on purpose:
+// a cancelled context would trigger the rollback by itself and hide a missing one.
+func TestCashflowSnapshotReleasesConnectionAfterFailedRead(t *testing.T) {
+	svc, _ := cashflowSnapshotService(t)
+	ctx := context.Background()
+	if _, err := svc.DB.ExecContext(ctx, `ALTER TABLE transaction_overrides RENAME TO transaction_overrides_broken`); err != nil {
+		t.Fatalf("break the overrides table: %v", err)
+	}
+	if _, err := svc.CashflowSummary(ctx); err == nil {
+		t.Fatal("CashflowSummary succeeded on a broken table")
+	}
+	// Every call after the failure is bounded, so a leaked connection fails the test instead of hanging it.
+	bounded, cancel := context.WithTimeout(ctx, cashflowSnapshotTimeout)
+	defer cancel()
+	if _, err := svc.DB.ExecContext(bounded, `ALTER TABLE transaction_overrides_broken RENAME TO transaction_overrides`); err != nil {
+		t.Fatalf("a write after the failed summary did not finish: %v", err)
+	}
+	var one int
+	if err := svc.DB.QueryRowContext(bounded, `SELECT 1`).Scan(&one); err != nil {
+		t.Fatalf("a query after the failed summary did not finish: %v", err)
+	}
+}

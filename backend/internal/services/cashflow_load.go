@@ -65,7 +65,7 @@ func (s *Service) loadCashflow(ctx context.Context) (cashflowData, error) {
 	return s.loadCashflowOn(ctx, s.DB)
 }
 
-// cashflowRowsQuerier is *sql.DB or *sql.Conn. A rule save reads the whole state on its locked connection,
+// cashflowRowsQuerier is *sql.DB, *sql.Conn or *sql.Tx. A rule save reads the whole state on its locked connection,
 // because the pool holds one connection and a read through it would wait forever.
 type cashflowRowsQuerier interface {
 	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
