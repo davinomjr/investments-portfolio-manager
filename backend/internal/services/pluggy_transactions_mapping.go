@@ -459,7 +459,7 @@ var pluggyTransactionUpdateAssignments = []string{
 	"description_raw = excluded.description_raw",
 	"amount = excluded.amount",
 	"amount_account_currency = excluded.amount_account_currency",
-	"currency = excluded.currency",
+	"currency = CASE WHEN excluded.currency = '' AND currency NOT IN ('', 'BRL') THEN currency ELSE excluded.currency END",
 	"type = excluded.type",
 	"status = excluded.status",
 	"pluggy_category = excluded.pluggy_category",

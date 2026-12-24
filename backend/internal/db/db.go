@@ -120,7 +120,7 @@ func Migrate(database *sql.DB) error {
 		);`,
 		// No number/owner/tax number on purpose: the repo is public and those
 		// are personal data.
-		// currency defaults to 'BRL' and the sync binds 'BRL' when Pluggy sends none.
+		// currency defaults to 'BRL'; the sync stores '' when Pluggy sends none, and readers read '' as BRL.
 		// balance_due_date, balance_close_date and updated_at are written '' when
 		// absent; balance, credit_limit, available_credit_limit and minimum_payment are NULL.
 		// history_complete_at is set by the transactions sync, never this upsert.

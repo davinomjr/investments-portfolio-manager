@@ -106,7 +106,7 @@ func cashflowObservabilityFromRows(d cashflowData, rows []cashflowClassified) mo
 		if r.Result.Category == categoryUncategorized {
 			out.UncategorizedRows++
 		}
-		if r.Input.Row.CurrencyDefaulted {
+		if r.Input.Row.Currency == "" {
 			out.RowsWithoutCurrency++
 		}
 	}

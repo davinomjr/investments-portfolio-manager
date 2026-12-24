@@ -100,8 +100,8 @@ type cashflowRow struct {
 	Amount                float64
 	AmountAccountCurrency *float64
 	OwnTransfer           bool
-	// True when the stored currency was empty and the row is read as BRL.
-	CurrencyDefaulted bool
+	// The stored currency, empty when Pluggy sent none. Readers apply the default; the loader does not.
+	Currency string
 	// Nil when Pluggy sends no installment plan for the row.
 	InstallmentNumber, TotalInstallments *int
 }

@@ -222,7 +222,7 @@ func (s *Service) upsertPluggyAccounts(ctx context.Context, itemID string, accou
 				subtype = excluded.subtype,
 				name = excluded.name,
 				marketing_name = excluded.marketing_name,
-				currency = excluded.currency,
+				currency = CASE WHEN excluded.currency = '' AND currency NOT IN ('', 'BRL') THEN currency ELSE excluded.currency END,
 				balance = excluded.balance,
 				credit_limit = excluded.credit_limit,
 				available_credit_limit = excluded.available_credit_limit,

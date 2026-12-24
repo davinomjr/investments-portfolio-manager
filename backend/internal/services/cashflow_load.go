@@ -9,9 +9,6 @@ import (
 	"investments-portfolio-manager/backend/internal/db"
 )
 
-// cashflowDefaultCurrency is what an empty stored currency reads as. Pluggy sometimes omits it.
-const cashflowDefaultCurrency = "BRL"
-
 // The IN list is the only part that varies, so it is filled in with placeholders at query time.
 const (
 	cashflowAccountsSQL = `SELECT a.id, a.name, a.type, a.subtype, a.currency, COALESCE(a.history_complete_at, ''), COALESCE(a.history_first_complete_at, ''),
@@ -43,7 +40,7 @@ type cashflowAccount struct {
 type cashflowData struct {
 	Today    string // BRT YYYY-MM-DD
 	Accounts []cashflowAccount
-	// Stored currency of each in-scope account, keyed by id; empty reads as BRL.
+	// Stored currency of each in-scope account, keyed by id, as stored: empty means Pluggy sent none.
 	AccountCurrency map[string]string
 	Inputs          []cashflowInput
 	Classes         map[string]cashflowClassEntry
@@ -166,7 +163,7 @@ func loadCashflowSeedCategoriesOn(ctx context.Context, q cashflowRowsQuerier) (m
 	return out, nil
 }
 
-// loadCashflowAccountsOn returns the accounts and, keyed by id, their stored currency read as BRL when empty.
+// loadCashflowAccountsOn returns the accounts and, keyed by id, their stored currency as stored (empty stays empty).
 func loadCashflowAccountsOn(ctx context.Context, q cashflowRowsQuerier, placeholders string, args []any) ([]cashflowAccount, map[string]string, error) {
 	rows, err := q.QueryContext(ctx, fmt.Sprintf(cashflowAccountsSQL, placeholders), args...)
 	if err != nil {
@@ -182,9 +179,6 @@ func loadCashflowAccountsOn(ctx context.Context, q cashflowRowsQuerier, placehol
 		)
 		if err := rows.Scan(&a.ID, &a.Name, &a.Type, &a.Subtype, &curCode, &a.HistoryCompleteAt, &a.HistoryFirstCompleteAt, &a.FirstDate, &a.TxCount); err != nil {
 			return nil, nil, fmt.Errorf("scan cashflow account: %w", err)
-		}
-		if curCode == "" {
-			curCode = cashflowDefaultCurrency
 		}
 		currency[a.ID] = curCode
 		out = append(out, a)
@@ -207,7 +201,6 @@ func loadCashflowInputsOn(ctx context.Context, q cashflowRowsQuerier, placeholde
 			r                        cashflowRow
 			accountType              string
 			ownTransfer              int
-			currency                 string
 			amountAccount            sql.NullFloat64
 			overrideID               sql.NullString
 			category, kind, moveType sql.NullString
@@ -215,12 +208,9 @@ func loadCashflowInputsOn(ctx context.Context, q cashflowRowsQuerier, placeholde
 			installment, total       sql.NullInt64
 		)
 		if err := rows.Scan(&r.ID, &r.AccountID, &accountType, &r.Date, &r.Description, &r.Type, &r.Status,
-			&r.PluggyCategoryID, &installment, &total, &r.SourceClass, &ownTransfer, &r.Amount, &amountAccount, &currency, &r.BillID,
+			&r.PluggyCategoryID, &installment, &total, &r.SourceClass, &ownTransfer, &r.Amount, &amountAccount, &r.Currency, &r.BillID,
 			&overrideID, &category, &monthOffset, &kind, &rvwd, &moveType); err != nil {
 			return nil, fmt.Errorf("scan cashflow transaction: %w", err)
-		}
-		if currency == "" {
-			r.CurrencyDefaulted = true
 		}
 		if installment.Valid {
 			v := int(installment.Int64)
