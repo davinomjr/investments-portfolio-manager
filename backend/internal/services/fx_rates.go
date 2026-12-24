@@ -53,13 +53,11 @@ func validFxBuy(buy string) bool {
 	return fxDecimalPattern.MatchString(buy) && strings.Trim(buy, "0.") != ""
 }
 
-// storeFxRates saves the rates of one fetch and extends the currency's
-// coverage in one transaction. A stored rate is never replaced, and no day
-// inside the covered range is inserted later, so a final rate never moves. An
-// empty reply changes nothing. A backwards reply must reach the last covered
-// day, or nothing is stored. The last covered day is the newest rate returned,
-// so a day published later is still fetched; the first covered day moves back
-// to requestedFrom but the last day never moves backwards.
+// storeFxRates saves one fetch and extends the currency's coverage in one
+// transaction. A stored rate is never replaced, so a final rate never moves.
+// An empty reply changes nothing, and a backwards reply must reach the last
+// covered day. The last covered day is the newest rate returned, so a day
+// published later is still fetched.
 func (s *Service) storeFxRates(ctx context.Context, currency, requestedFrom string, rates []fxRate) error {
 	if len(rates) == 0 {
 		return nil
