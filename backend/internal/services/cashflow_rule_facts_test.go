@@ -253,7 +253,7 @@ func factsRowFromBytes(b []byte, n int) cashflowInput {
 	accounts := []string{accountTypeBank, accountTypeCredit}
 	types := []string{txTypeDebit, txTypeCredit}
 	sources := []string{"", sourceSalary, sourceProviderOut, sourceOwnConnected}
-	seeds := []string{ruleTestCatSeedGeneric, ruleTestCatSeedSpending, ruleTestCatSeedSalary}
+	seeds := []string{ruleTestCatSeedGeneric, ruleTestCatSeedSpending, ruleTestCatSeedSalary, ruleTestCatSeedCard}
 	row := ruleTestRow(descs[int(b[0])%len(descs)], types[int(b[2])%len(types)], sources[int(b[4])%len(sources)], seeds[int(b[6])%len(seeds)])
 	row.ID = fmt.Sprintf("fz-%d", n)
 	row.Date = factsPastDate
@@ -562,6 +562,26 @@ func TestCashflowRuleNotNeeded(t *testing.T) {
 			want: true,
 		},
 		{
+			name:  "own transfer rule over a card payment row changes only the sub",
+			rules: []db.ResolvedCashflowRule{ruleTestRule("r_own", "merchant m", accountTypeBank, "", classSamePersonTransfer, "")},
+			inputs: []cashflowInput{{
+				Row:         ruleTestRow("merchant m charge", txTypeDebit, "", ruleTestCatSeedCard),
+				AccountType: accountTypeBank,
+			}},
+			id:   "r_own",
+			want: false,
+		},
+		{
+			name:  "spending rule without category over a generic transfer row changes only the review reason",
+			rules: []db.ResolvedCashflowRule{ruleTestRule("r_spend", "merchant m", accountTypeBank, "", classSpending, "")},
+			inputs: []cashflowInput{{
+				Row:         ruleTestRow("merchant m charge", txTypeDebit, "", ruleTestCatSeedGeneric),
+				AccountType: accountTypeBank,
+			}},
+			id:   "r_spend",
+			want: false,
+		},
+		{
 			name:   "kind edit keeps the row, so nothing is decided",
 			rules:  []db.ResolvedCashflowRule{spendingRule("r_only", "merchant m")},
 			inputs: []cashflowInput{{Row: spendingRow("merchant m charge").Row, AccountType: accountTypeBank, Override: &cashflowOverride{Kind: kindPtr(kindMove)}}},
@@ -586,12 +606,15 @@ func FuzzCashflowRuleNotNeeded(f *testing.F) {
 	f.Add([]byte{1, 1, 0, 1, 1, 1, 1, 2, 0, 2, 2, 2, 2, 3, 1, 0, 0, 3, 3, 4, 0, 1, 2, 4, 4})
 	f.Add([]byte{3, 0, 1, 2, 3, 4, 2, 0, 1, 0, 3, 3, 1, 2, 0, 2, 4, 1, 1, 1, 0, 0, 0, 2, 4})
 	f.Add([]byte{0, 1, 2, 0, 0, 0, 1, 1, 0, 2, 0, 0, 2, 2, 2, 2, 2, 2, 3, 0, 0, 0, 0, 0, 0})
+	// A posted bank debit with the spending seed: r_g decides it and removing r_g changes nothing, so r_g is flagged.
+	f.Add([]byte{2, 0, 0, 0, 0, 0, 1})
 	f.Fuzz(func(t *testing.T, data []byte) {
 		rules := []db.ResolvedCashflowRule{
 			ruleTestRule("r_e", "merchant m e", accountTypeBank, "", classSpending, factsCategory),
 			ruleTestRule("r_m", "merchant m", accountTypeBank, "", classSpending, "Subscriptions"),
 			ruleTestRule("r_c", "merchant n", accountTypeCredit, "", classSpending, factsCategory),
 			ruleTestRule("r_s", "merchant m", accountTypeBank, "", classSamePersonTransfer, ""),
+			ruleTestRule("r_mv", "merchant m", accountTypeBank, "", classCardPayment, ""),
 			ruleTestRule("r_g", "merchant", accountTypeBank, "", classSpending, factsCategory),
 		}
 		var inputs []cashflowInput
