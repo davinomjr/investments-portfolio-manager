@@ -139,9 +139,18 @@ func (f *provE2EFixture) providerCfg() config.CashflowConfig {
 // setRows serves the dollar account's page: the RSU credit (three days ago) and the broker debit (two days ago).
 func (f *provE2EFixture) setRows(withRSU bool) {
 	f.t.Helper()
+	f.setRowsWith(withRSU, true)
+}
+
+// setRowsWith serves the dollar account's page with the RSU credit and the broker debit each present or not.
+func (f *provE2EFixture) setRowsWith(withRSU, withBroker bool) {
+	f.t.Helper()
 	rsuDay := f.today.AddDate(0, 0, -3).Format(time.DateOnly)
 	brokerDay := f.today.AddDate(0, 0, -2).Format(time.DateOnly)
-	raws := []string{provE2EDollarTx(provE2EBrokerID, brokerDay, provE2EBrokerText, "DEBIT", -4)}
+	var raws []string
+	if withBroker {
+		raws = append(raws, provE2EDollarTx(provE2EBrokerID, brokerDay, provE2EBrokerText, "DEBIT", -4))
+	}
 	if withRSU {
 		raws = append(raws, provE2EDollarTx(provE2ERSUID, rsuDay, provE2ERSUText, "CREDIT", 10))
 	}
@@ -220,6 +229,7 @@ func (f *provE2EFixture) figures() string {
 	}
 	s.Warnings = kept
 	s.Status = models.CashflowStatus{}
+	s.Observability.Accounts = nil
 	raw, err := json.Marshal(s)
 	if err != nil {
 		f.t.Fatalf("encode summary: %v", err)
@@ -317,5 +327,57 @@ func TestProviderE2EOffEqualsBaselineWithoutSync(t *testing.T) {
 	f.useConfig(config.CashflowConfig{})
 	if got, want := f.figures(), f.baseline(); got != want {
 		t.Errorf("summary with the variables removed differs from the baseline")
+	}
+}
+
+// Each state that keeps the gate closed leaves the summary equal to the baseline: a missing RSU row, a missing
+// broker row, and a provider item that is configured but not listed.
+func TestProviderE2ENotReadyStatesEqualBaseline(t *testing.T) {
+	tests := []struct {
+		name  string
+		setup func(f *provE2EFixture)
+	}{
+		{name: "no RSU row", setup: func(f *provE2EFixture) { f.setRowsWith(false, true) }},
+		{name: "no broker row", setup: func(f *provE2EFixture) { f.setRowsWith(true, false) }},
+		{name: "not listed", setup: func(f *provE2EFixture) { f.cfg.PluggyItemIDs = []string{provE2EBankItem} }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newProvE2E(t)
+			tt.setup(f)
+			f.useConfig(f.providerCfg())
+			f.sync()
+			if f.readyStamp() != "" {
+				t.Fatalf("gate opened in state %q", tt.name)
+			}
+			if got, want := f.figures(), f.baseline(); got != want {
+				t.Errorf("summary differs from the baseline")
+			}
+		})
+	}
+}
+
+// Once ready, a new empty dollar account and a history refetch neither switch the state back nor change a figure.
+func TestProviderE2EReadyStaysAfterNewEmptyAccount(t *testing.T) {
+	f := newProvE2E(t)
+	f.useConfig(f.providerCfg())
+	f.sync()
+	stamp := f.readyStamp()
+	if stamp == "" {
+		t.Fatalf("gate not open before the new account")
+	}
+	before := f.figures()
+	f.fake.SetAccounts(provE2EItem,
+		fmt.Sprintf(`{"id":%q,"type":"BANK","subtype":"CHECKING_ACCOUNT","name":"Conta Dolar Fake","currencyCode":"USD","balance":10}`, provE2EAccount),
+		fmt.Sprintf(`{"id":%q,"type":"BANK","subtype":"CHECKING_ACCOUNT","name":"Conta Dolar Fake 2","currencyCode":"USD","balance":0}`, "acc-prov-e2e-usd-2"))
+	if _, err := f.db.Exec(`UPDATE accounts SET history_complete_at = NULL WHERE item_id = ?`, provE2EItem); err != nil {
+		t.Fatalf("clear history: %v", err)
+	}
+	f.sync()
+	if got := f.readyStamp(); got != stamp {
+		t.Fatalf("ready_at changed from %q to %q", stamp, got)
+	}
+	if after := f.figures(); after != before {
+		t.Errorf("figures changed after the new empty account")
 	}
 }
