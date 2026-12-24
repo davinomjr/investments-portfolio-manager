@@ -42,6 +42,8 @@ const (
 	cashflowSubHTTPOwnID   = "fake-sub-own"
 	cashflowSubHTTPOtherID = "fake-sub-other"
 	cashflowSubHTTPSpendID = "fake-sub-spend"
+	// A second investment_in row, used only by the paging test.
+	cashflowSubHTTPInExtraID = "fake-sub-in-extra"
 )
 
 // seedCashflowSubFixture seeds one row per sub in the previous month and returns that month.
@@ -115,8 +117,8 @@ func newCashflowSubHandler(database *sql.DB) http.Handler {
 	return New(services.New(database, cfg), cfg)
 }
 
-// The nine valid subs, each with the one fixture row it should return. The list is written out
-// here on purpose, so a sub added to the classifier must also be added to the filter test.
+// The nine valid subs, each with the one fixture row it should return. The list is written by
+// hand and is not checked against cashflowKnownSubs.
 var cashflowSubHTTPWant = []struct {
 	sub string
 	ids []string
@@ -162,20 +164,32 @@ func TestCashflowTransactionsSubCombinesWithOtherFilters(t *testing.T) {
 		rec := getCashflowTransactions(t, h, true, "?sub=investment_in&bucket=spending")
 		cashflowTxSameIDs(t, "investment_in in spending", cashflowTxPageOK(t, rec).Items)
 	})
-	t.Run("paging across one sub", func(t *testing.T) {
-		seen := []string{}
-		for page := 1; page <= 2; page++ {
-			rec := getCashflowTransactions(t, h, true, "?sub=investment_in&page_size=1&page="+strconv.Itoa(page))
-			p := cashflowTxPageOK(t, rec)
-			if p.Total != 1 {
-				t.Fatalf("total = %d, want 1 for investment_in", p.Total)
-			}
-			seen = append(seen, cashflowTxIDsOf(p.Items)...)
+}
+
+// TestCashflowTransactionsSubPagesAcrossOneSub gives investment_in two rows so that page 2 is
+// not empty, and checks that paging returns both, newest first, without repeats.
+func TestCashflowTransactionsSubPagesAcrossOneSub(t *testing.T) {
+	database := newTestDB(t)
+	prev := seedCashflowSubFixture(t, database)
+	insertSubRow(t, database, cashflowSubHTTPInExtraID, prev.AddDate(0, 0, 11), -120, cashflowSubHTTPInvestCat, "", 0)
+	h := newCashflowSubHandler(database)
+
+	seen := []string{}
+	for page := 1; page <= 2; page++ {
+		rec := getCashflowTransactions(t, h, true, "?sub=investment_in&page_size=1&page="+strconv.Itoa(page))
+		p := cashflowTxPageOK(t, rec)
+		if p.Total != 2 {
+			t.Fatalf("total = %d, want 2 for investment_in", p.Total)
 		}
-		if len(seen) != 1 || seen[0] != cashflowSubHTTPInID {
-			t.Fatalf("paged ids = %v, want [%s]", seen, cashflowSubHTTPInID)
+		if len(p.Items) != 1 {
+			t.Fatalf("page %d has %d items, want 1", page, len(p.Items))
 		}
-	})
+		seen = append(seen, cashflowTxIDsOf(p.Items)...)
+	}
+	want := []string{cashflowSubHTTPInExtraID, cashflowSubHTTPInID}
+	if len(seen) != len(want) || seen[0] != want[0] || seen[1] != want[1] {
+		t.Fatalf("paged ids = %v, want %v", seen, want)
+	}
 }
 
 func TestCashflowTransactionsSubInvalidIs400(t *testing.T) {

@@ -65,6 +65,8 @@ func invListService(t *testing.T) *Service {
 		{id: "fake-inv-12-after", date: "2026-12-25", status: txStatusPosted, category: invListInvestCat, amount: -300.00},
 		{id: "fake-inv-out-12-after", date: "2026-12-28", status: txStatusPosted, category: invListInvestCat, amount: 200.00},
 		{id: "fake-committed-12", date: "2026-12-30", status: txStatusPending, category: invListInvestCat, amount: -700.00},
+		{id: "fake-inv-12-day18", date: "2026-12-18", status: txStatusPosted, category: invListInvestCat, amount: -200.00},
+		{id: "fake-committed-moved-12", date: "2027-01-05", status: txStatusPending, category: invListInvestCat, amount: -400.00},
 	}
 	for _, r := range rows {
 		desc := r.desc
@@ -82,6 +84,7 @@ func invListService(t *testing.T) *Service {
 		args  []any
 	}{
 		{invListMonthOffSQL, []any{"fake-moved-10-09", -1}},
+		{invListMonthOffSQL, []any{"fake-committed-moved-12", -1}},
 		{invListKindSQL, []any{"fake-over-10"}},
 	} {
 		if _, err := svc.DB.ExecContext(context.Background(), sql.query, sql.args...); err != nil {
@@ -105,7 +108,7 @@ var invListExpected = map[string]invListWant{
 	"2026-09": {inCents: -(100000 + 25050 + 60000), outCents: 40000, applied: 185050, redeemed: 40000, net: 145050, inRows: 3, outRows: 1},
 	"2026-10": {inCents: -(80000 + 9000), outCents: 15025 + 5000, applied: 89000, redeemed: 20025, net: 68975, inRows: 2, outRows: 2},
 	"2026-11": {inCents: -123456, outCents: 99999, applied: 123456, redeemed: 99999, net: 23457, inRows: 1, outRows: 1},
-	"2026-12": {inCents: -50000, outCents: 10000, applied: 50000, redeemed: 10000, net: 40000, throughDay: 18, inRows: 1, outRows: 1},
+	"2026-12": {inCents: -70000, outCents: 10000, applied: 70000, redeemed: 10000, net: 60000, throughDay: 18, inRows: 2, outRows: 1},
 }
 
 // invListListAll pages through one month's rows of one direction at invListPage rows a page.
