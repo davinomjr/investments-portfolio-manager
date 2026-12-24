@@ -1,11 +1,14 @@
 "use client";
 
 import { useState } from "react";
+import { ChevronRight } from "lucide-react";
 import { CashflowDrilldown } from "@/components/cashflow-drilldown";
+import { CashflowInvestedPanel } from "@/components/cashflow-invested-panel";
 import { Money } from "@/components/money";
 import { sectionTitleId } from "@/components/cashflow-section";
 import type { DrilldownTarget, DrilldownTotals } from "@/lib/cashflow-drilldown";
-import { HOVER_CELL_CLASS, HOVER_ROW_CLASS, MUTED_TEXT_CLASS, TEXT_BUTTON_CLASS } from "@/lib/cashflow-style";
+import { INVESTED_LABEL, investedTotals } from "@/lib/cashflow-invested";
+import { HOVER_BUTTON_CLASS, HOVER_CELL_CLASS, HOVER_ROW_CLASS, MUTED_TEXT_CLASS, TEXT_BUTTON_CLASS } from "@/lib/cashflow-style";
 import { categoryRowsOf, cardsOf, monthsUsedNote, thisMonthHeading, usualHeader } from "@/lib/cashflow-this-month";
 import type { CategoriesReport, ThisMonth } from "@/lib/cashflow-types";
 
@@ -14,9 +17,12 @@ const SECTION_NUMBER = 1;
 
 export function CashflowThisMonth({ thisMonth, categoriesReport }: { thisMonth: ThisMonth; categoriesReport: CategoriesReport }) {
   const [target, setTarget] = useState<DrilldownTarget | null>(null);
+  const [investedOpen, setInvestedOpen] = useState(false);
   const cards = cardsOf(thisMonth);
   const categories = categoryRowsOf(thisMonth);
   const note = monthsUsedNote(thisMonth.months_used, thisMonth.day);
+  // Null from an older API: the figure stays plain text and has no panel.
+  const invested = investedTotals(thisMonth.invested_applied_cents, thisMonth.invested_redeemed_cents);
 
   // The header total stops at today, so the list is cut to the same day.
   function openCategory(index: number) {
@@ -46,7 +52,22 @@ export function CashflowThisMonth({ thisMonth, categoriesReport }: { thisMonth: 
           <div key={card.title} className="flex min-w-0 flex-col gap-2 rounded-2xl border border-white/10 bg-white/5 p-4">
             <p className={`break-words text-xs uppercase tracking-[0.2em] ${MUTED_TEXT_CLASS}`}>{card.title}</p>
             <p className="break-words text-xl font-semibold leading-tight sm:text-2xl">
-              {card.valueMoney ? <Money>{card.value}</Money> : card.value}
+              {card.flows !== null && invested !== null ? (
+                // The visible chevron is the sign; the name omits the amount so a screen reader does not read it twice.
+                <button
+                  type="button"
+                  onClick={() => setInvestedOpen(true)}
+                  aria-label={`${card.title}${INVESTED_LABEL.OPEN_SUFFIX}`}
+                  className={`inline-flex max-w-full items-center gap-2 rounded-lg text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-white ${HOVER_BUTTON_CLASS}`}
+                >
+                  <Money>{card.value}</Money>
+                  <ChevronRight aria-hidden="true" className="h-4 w-4 shrink-0 text-white/70" />
+                </button>
+              ) : card.valueMoney ? (
+                <Money>{card.value}</Money>
+              ) : (
+                card.value
+              )}
             </p>
             {card.flows !== null ? (
               <p className={`break-words text-xs ${MUTED_TEXT_CLASS}`}>
@@ -104,6 +125,14 @@ export function CashflowThisMonth({ thisMonth, categoriesReport }: { thisMonth: 
 
       {target !== null ? (
         <CashflowDrilldown key={`${target.month}|${target.category}`} target={target} totals={totalsFor(target)} onClose={() => setTarget(null)} />
+      ) : null}
+
+      {investedOpen && invested !== null ? (
+        <CashflowInvestedPanel
+          scope={{ month: thisMonth.month, throughDay: thisMonth.day }}
+          totals={invested}
+          onClose={() => setInvestedOpen(false)}
+        />
       ) : null}
     </div>
   );

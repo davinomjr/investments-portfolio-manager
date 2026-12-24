@@ -11,11 +11,22 @@ import {
   moreText,
   type DrilldownRow,
 } from "@/lib/cashflow-drilldown";
+import { pageMatchesSub } from "@/lib/cashflow-invested";
 import { REVIEW_LABEL, mergeReviewItems, reloadPages } from "@/lib/cashflow-review";
 import { HOVER_BUTTON_CLASS, HOVER_CELL_CLASS, HOVER_CHIP_CLASS, HOVER_ROW_CLASS, MUTED_TEXT_CLASS, TEXT_BUTTON_CLASS } from "@/lib/cashflow-style";
-import type { CashflowTransaction } from "@/lib/cashflow-types";
+import type { CashflowTransaction, CashflowTransactionsPage } from "@/lib/cashflow-types";
 
 export type PagedListFilter = Omit<TransactionFilter, "page" | "pageSize">;
+
+// Merges the pages in order. A page with a row of another sub means the server ignored the filter, so it is an error.
+function rowsOfPages(results: CashflowTransactionsPage[], sub: TransactionFilter["sub"]): CashflowTransaction[] {
+  let items: CashflowTransaction[] = [];
+  for (const result of results) {
+    if (!pageMatchesSub(result.items, sub)) throw new Error(DRILLDOWN_LABEL.LOAD_FAILED);
+    items = mergeReviewItems(items, result.items);
+  }
+  return items;
+}
 
 export type CashflowTransactionList = {
   items: CashflowTransaction[];
@@ -56,18 +67,20 @@ export function useCashflowTransactionList(filter: PagedListFilter): CashflowTra
   const [attempt, setAttempt] = useState(0);
   // Mirrors state.page for the fetch effect, which must not re-run when it changes.
   const loadedPages = useRef(0);
+  // Bumped by every reload. A Load More started before it must not merge rows into the reloaded list.
+  const generation = useRef(0);
   const { refreshVersion } = useCashflowOverrides();
   // A key, not the object, so the effect re-runs on a filter change and not on every render.
   const filterKey = JSON.stringify(filter);
 
   useEffect(() => {
     let cancelled = false;
+    generation.current += 1;
     const pages = reloadPages(loadedPages.current);
     Promise.all(pages.map((page) => fetchCashflowTransactions({ ...filter, page, pageSize: DRILLDOWN_PAGE_SIZE })))
       .then((results) => {
         if (cancelled) return;
-        let items: CashflowTransaction[] = [];
-        for (const result of results) items = mergeReviewItems(items, result.items);
+        const items = rowsOfPages(results, filter.sub);
         const last = results[results.length - 1];
         loadedPages.current = pages.length;
         setState({ items, total: last.total, page: pages.length, status: "ready", loadingMore: false, error: null });
@@ -93,19 +106,24 @@ export function useCashflowTransactionList(filter: PagedListFilter): CashflowTra
   function loadMore() {
     if (state.loadingMore || state.status !== "ready") return;
     const nextPage = loadedPages.current + 1;
+    const started = generation.current;
     setState((previous) => ({ ...previous, loadingMore: true, error: null }));
     fetchCashflowTransactions({ ...filter, page: nextPage, pageSize: DRILLDOWN_PAGE_SIZE })
       .then((page) => {
+        // The filter or a save changed while this page loaded: its rows belong to the old list.
+        if (started !== generation.current) return;
+        const rows = rowsOfPages([page], filter.sub);
         loadedPages.current = nextPage;
         setState((previous) => ({
           ...previous,
-          items: mergeReviewItems(previous.items, page.items),
+          items: mergeReviewItems(previous.items, rows),
           total: page.total,
           page: nextPage,
           loadingMore: false,
         }));
       })
       .catch((error: unknown) => {
+        if (started !== generation.current) return;
         setState((previous) => ({ ...previous, loadingMore: false, error: errorText(error) }));
       });
   }
@@ -122,18 +140,21 @@ export function useCashflowTransactionList(filter: PagedListFilter): CashflowTra
 }
 
 // Rows open an override form through onSelectRow; without it the rows are read-only.
+// toRow maps a row for a list that shows its amounts or tags differently; the default is the drill-down row.
 export function CashflowTransactionTable({
   list,
   emptyText,
   onSelectRow,
+  toRow = drilldownRow,
 }: {
   list: CashflowTransactionList;
   emptyText: string;
   onSelectRow?: (item: CashflowTransaction) => void;
+  toRow?: (item: CashflowTransaction) => DrilldownRow;
 }) {
   const more = moreText(list.total, list.items.length);
   const rows: DrilldownRow[] = list.items.map((item) => ({
-    ...drilldownRow(item),
+    ...toRow(item),
     onSelect: onSelectRow ? () => onSelectRow(item) : undefined,
   }));
 

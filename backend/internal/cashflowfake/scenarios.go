@@ -25,6 +25,8 @@ const (
 	ScenarioReview          Scenario = "review"
 	// ScenarioRules is the review data with the description rules set in CASHFLOW_RULES.
 	ScenarioRules Scenario = "rules"
+	// ScenarioInvested adds Put In rows over one page and a Taken Out row to this month.
+	ScenarioInvested Scenario = "invested"
 )
 
 const (
@@ -80,7 +82,7 @@ func ParseScenario(s string) (Scenario, error) {
 	sc := Scenario(s)
 	switch sc {
 	case ScenarioHealthy, ScenarioFailed, ScenarioRunning, ScenarioStale, ScenarioUnhealthy,
-		ScenarioItemOnly, ScenarioPartialAccounts, ScenarioDueNow, ScenarioReview, ScenarioRules:
+		ScenarioItemOnly, ScenarioPartialAccounts, ScenarioDueNow, ScenarioReview, ScenarioRules, ScenarioInvested:
 		return sc, nil
 	}
 	return "", errors.New(errUnknownScenario)
@@ -126,6 +128,8 @@ func Apply(ctx context.Context, database *sql.DB, scenario Scenario, now time.Ti
 			return err
 		}
 		return addRulesRows(ctx, database, now)
+	case ScenarioInvested:
+		return addInvested(ctx, database, now)
 	}
 	return errors.New(errUnknownScenario)
 }
