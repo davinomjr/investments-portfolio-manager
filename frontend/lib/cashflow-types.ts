@@ -43,6 +43,8 @@ export const REVIEW_REASON = {
   OWN_ACCOUNT_ELSEWHERE: "own_account_elsewhere",
   // A row with no amount in reais: in no total, its amount is null.
   NO_REAIS_AMOUNT: "no_reais_amount",
+  // A dollar row waiting for its rate: in no total until a rate exists.
+  EXCHANGE_RATE_MISSING: "exchange_rate_missing",
 } as const;
 export type ReviewReason = (typeof REVIEW_REASON)[keyof typeof REVIEW_REASON];
 

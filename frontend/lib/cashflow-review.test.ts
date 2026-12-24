@@ -79,6 +79,16 @@ describe("reviewTabs", () => {
   });
 });
 
+describe("reviewTabs for a dollar row without a rate", () => {
+  it("lists the exchange rate tab only while the counts carry it", () => {
+    const withRow = reviewTabs({ total: 1, by_reason: { [REVIEW_REASON.EXCHANGE_RATE_MISSING]: 1 } });
+    const tab = withRow.find((t) => t.tab === REVIEW_REASON.EXCHANGE_RATE_MISSING);
+    expect(tab?.label).toBe("Exchange Rate Missing");
+    expect(tab?.count).toBe(1);
+    expect(reviewTabs({ total: 0, by_reason: {} }).find((t) => t.tab === REVIEW_REASON.EXCHANGE_RATE_MISSING)).toBeUndefined();
+  });
+});
+
 describe("reviewReasonFor", () => {
   it("omits the reason for the All tab and passes a reason through", () => {
     expect(reviewReasonFor(REVIEW_TAB_ALL)).toBeUndefined();

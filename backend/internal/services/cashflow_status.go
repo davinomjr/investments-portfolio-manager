@@ -112,7 +112,7 @@ func (s *Service) cashflowUnhealthyItems(ctx context.Context) ([]models.Cashflow
 	}
 	// A held-out item is still listed as unhealthy, but its update time does not move data_stops_at:
 	// the figures do not read it.
-	read, err := loadCashflowScope(ctx, s.DB, s.Config.PluggyItemIDs, &cashflowData{ProviderHeld: s.providerItemHeld()})
+	read, err := loadCashflowScope(ctx, s.DB, s.Config.PluggyItemIDs, &cashflowData{ProviderHeld: s.providerItemHeld(), ActiveItem: s.providerActiveItem})
 	if err != nil {
 		return nil, "", err
 	}

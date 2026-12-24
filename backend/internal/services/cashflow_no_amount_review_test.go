@@ -148,10 +148,16 @@ func TestCashflowRuleRefusesNoAmountRow(t *testing.T) {
 type dropHoldOut struct{ db *sql.DB }
 
 func (q dropHoldOut) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
-	if i := strings.Index(query, "AND NOT EXISTS"); i >= 0 {
+	if i := strings.Index(query, "AND (a.item_id = ?"); i >= 0 {
+		// The clause that was cut holds the last placeholder, the active item id.
 		query = query[:i]
+		args = args[:len(args)-1]
 	}
 	return q.db.QueryContext(ctx, query, args...)
+}
+
+func (q dropHoldOut) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
+	return q.db.QueryRowContext(ctx, query, args...)
 }
 
 // The raw sums take a reais row at its own amount, even in an account in dollars with an account amount.

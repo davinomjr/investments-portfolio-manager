@@ -50,6 +50,8 @@ type cashflowData struct {
 	HeldOutAccounts int
 	// ProviderHeld is the provider item id when it is configured and listed: held out whole, even when all its accounts are reais.
 	ProviderHeld string
+	// ActiveItem is the provider item whose foreign accounts are read and converted. Empty means none.
+	ActiveItem string
 	// ProviderNotListed is set when the provider item is configured but not in the connected items: the feature is off.
 	ProviderNotListed bool
 	Inputs            []cashflowInput
@@ -81,6 +83,7 @@ func (s *Service) loadCashflow(ctx context.Context) (cashflowData, error) {
 // because the pool holds one connection and a read through it would wait forever.
 type cashflowRowsQuerier interface {
 	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
 }
 
 // loadCashflowOn is loadCashflow over q.
@@ -106,6 +109,7 @@ func (s *Service) loadCashflowOn(ctx context.Context, q cashflowRowsQuerier) (ca
 	data := cashflowData{Today: today, Classes: classes, Markers: s.Config.Cashflow.LiquidityMarkers, SeedCategories: seed, IncomeCategories: income, SpendingCategories: spending, Rules: rules, SkippedRules: skipped, StoredRules: statuses}
 	data.ProviderHeld = s.providerItemHeld()
 	data.ProviderNotListed = s.providerNotListed()
+	data.ActiveItem = s.providerActiveItem
 
 	items, err := loadCashflowScope(ctx, q, s.Config.PluggyItemIDs, &data)
 	if err != nil {
@@ -168,7 +172,7 @@ func loadCashflowScope(ctx context.Context, q cashflowRowsQuerier, configured []
 			continue
 		}
 		seen[item] = true
-		if foreign[item] || (data.ProviderHeld != "" && item == data.ProviderHeld) {
+		if (foreign[item] && item != data.ActiveItem) || (data.ProviderHeld != "" && item == data.ProviderHeld) {
 			data.HeldOutItems = append(data.HeldOutItems, item)
 			data.HeldOutAccounts += accounts[item]
 			continue
@@ -330,7 +334,25 @@ func loadCashflowInputsOn(ctx context.Context, q cashflowRowsQuerier, placeholde
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("iterate cashflow transactions: %w", err)
 	}
+	// The cursor is closed before the rate lookups: a pooled connection runs one query at a time.
+	rows.Close()
+	for i := range out {
+		if data.ActiveItem == "" || !cashflowIsDollarOfForeignAccount(out[i].AccountCurrency, out[i].Row) {
+			continue
+		}
+		conv, err := cashflowConvertDollarRow(ctx, q, out[i].Row)
+		if err != nil {
+			return nil, fmt.Errorf("convert cashflow dollar row: %w", err)
+		}
+		out[i].Row.Conversion = &conv
+	}
 	return out, nil
+}
+
+// cashflowIsDollarOfForeignAccount is a dollar row in an account that is not in reais. Only the active provider
+// item has such accounts in scope, so these rows are its dollar rows.
+func cashflowIsDollarOfForeignAccount(accountCurrency string, row cashflowRow) bool {
+	return currencyOrDefault(accountCurrency) != defaultCurrency && currencyOrDefault(row.Currency) == fxDollarCurrency
 }
 
 // classifyAll runs the pure classifier over every input, keeping the input order.

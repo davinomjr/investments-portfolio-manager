@@ -43,6 +43,10 @@ type Service struct {
 	// snapshot. Tests use it to write through another handle. Nil in production.
 	cashflowSnapshotHook func()
 
+	// providerActiveItem, when set, is the provider item whose hold-out is lifted and whose dollar rows convert. Tests
+	// set it; no production path does yet, so the provider item stays held out.
+	providerActiveItem string
+
 	// fxBaseURL, when set, replaces the Central Bank host of the rate fetch. Tests use it; empty in production.
 	fxBaseURL string
 
