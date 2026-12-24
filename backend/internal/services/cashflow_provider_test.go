@@ -1,6 +1,7 @@
 package services
 
 import (
+	"context"
 	"reflect"
 	"testing"
 
@@ -32,11 +33,16 @@ func TestProviderItemHeldAndNotListed(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			svc := providerTestService(tt.listed, tt.providerID)
-			if got := svc.providerItemHeld(); got != tt.wantHeld {
-				t.Errorf("providerItemHeld=%q, want %q", got, tt.wantHeld)
+			svc.DB = providerStateDB(t)
+			state, err := svc.providerStateOn(context.Background(), svc.DB)
+			if err != nil {
+				t.Fatalf("providerStateOn: %v", err)
 			}
-			if got := svc.providerNotListed(); got != tt.wantNotList {
-				t.Errorf("providerNotListed=%v, want %v", got, tt.wantNotList)
+			if state.Held != tt.wantHeld {
+				t.Errorf("Held=%q, want %q", state.Held, tt.wantHeld)
+			}
+			if state.NotListed != tt.wantNotList {
+				t.Errorf("NotListed=%v, want %v", state.NotListed, tt.wantNotList)
 			}
 		})
 	}

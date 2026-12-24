@@ -185,6 +185,7 @@ const (
 	CashflowWarningLiquidityMarkersMissing  CashflowWarningCode = "liquidity_markers_missing"
 	CashflowWarningForeignAccountHeldOut    CashflowWarningCode = "foreign_account_held_out"
 	CashflowWarningProviderNotListed        CashflowWarningCode = "provider_item_not_listed"
+	CashflowWarningProviderNotReady         CashflowWarningCode = "provider_item_not_ready"
 	CashflowWarningReserveMissing           CashflowWarningCode = "reserve_missing"
 	CashflowWarningLiquidityTickerMissing   CashflowWarningCode = "liquidity_ticker_missing"
 	CashflowWarningCreditsWithoutSource     CashflowWarningCode = "credits_without_source"

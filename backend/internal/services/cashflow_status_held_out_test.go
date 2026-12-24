@@ -11,7 +11,11 @@ func TestCashflowHeldOutUnhealthyItemDoesNotMoveDataStopsAt(t *testing.T) {
 	ctx := context.Background()
 	mustExecPrivacy(t, svc.DB, `UPDATE pluggy_items SET status = 'OUTDATED', last_updated_at = '2026-10-01T00:00:00Z' WHERE item_id = ?`, goldItemForeign)
 
-	items, earliest, err := svc.cashflowUnhealthyItems(ctx)
+	state, err := svc.providerStateOn(ctx, svc.DB)
+	if err != nil {
+		t.Fatalf("provider state: %v", err)
+	}
+	items, earliest, err := svc.cashflowUnhealthyItems(ctx, state)
 	if err != nil {
 		t.Fatalf("cashflowUnhealthyItems: %v", err)
 	}

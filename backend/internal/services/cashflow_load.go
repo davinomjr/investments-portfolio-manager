@@ -90,8 +90,18 @@ type cashflowRowsQuerier interface {
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
 }
 
-// loadCashflowOn is loadCashflow over q.
+// loadCashflowOn is loadCashflow over q. It reads the provider state first, on q, and every later read of this
+// load uses that one value.
 func (s *Service) loadCashflowOn(ctx context.Context, q cashflowRowsQuerier) (cashflowData, error) {
+	state, err := s.providerStateOn(ctx, q)
+	if err != nil {
+		return cashflowData{}, err
+	}
+	return s.loadCashflowWith(ctx, q, state)
+}
+
+// loadCashflowWith is loadCashflowOn with the provider state the caller read once for its request or write.
+func (s *Service) loadCashflowWith(ctx context.Context, q cashflowRowsQuerier, state providerState) (cashflowData, error) {
 	today := s.pluggyNow().In(snapshotLocation).Format(cashflowDayLayout)
 	classes, err := loadCashflowClassesOn(ctx, q)
 	if err != nil {
@@ -111,9 +121,9 @@ func (s *Service) loadCashflowOn(ctx context.Context, q cashflowRowsQuerier) (ca
 	}
 	rules, skipped := db.SplitCashflowRules(statuses)
 	data := cashflowData{Today: today, Classes: classes, Markers: s.Config.Cashflow.LiquidityMarkers, SeedCategories: seed, IncomeCategories: income, SpendingCategories: spending, Rules: rules, SkippedRules: skipped, StoredRules: statuses}
-	data.ProviderHeld = s.providerItemHeld()
-	data.ProviderNotListed = s.providerNotListed()
-	data.ActiveItem = s.providerActiveItem
+	data.ProviderHeld = state.Held
+	data.ProviderNotListed = state.NotListed
+	data.ActiveItem = state.Active
 	data.ProviderRSUMarkers = s.Config.Cashflow.ProviderRSUMarkers
 	data.ProviderBrokerMarkers = s.Config.Cashflow.ProviderBrokerMarkers
 

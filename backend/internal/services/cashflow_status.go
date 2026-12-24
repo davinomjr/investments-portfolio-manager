@@ -25,8 +25,9 @@ type cashflowJobRow struct {
 }
 
 // cashflowStatus reports data freshness and item health for the summary. A
-// failed terminal job counts at once; a completed one goes stale after a day.
-func (s *Service) cashflowStatus(ctx context.Context) (models.CashflowStatus, error) {
+// failed terminal job counts at once; a completed one goes stale after a day. It takes the provider state the
+// summary read, so the request reads it once.
+func (s *Service) cashflowStatus(ctx context.Context, state providerState) (models.CashflowStatus, error) {
 	now := s.pluggyNow()
 	out := models.CashflowStatus{UnhealthyItems: []models.CashflowUnhealthyItem{}}
 
@@ -62,7 +63,7 @@ func (s *Service) cashflowStatus(ctx context.Context) (models.CashflowStatus, er
 		completedDate = &date
 	}
 
-	unhealthy, earliest, err := s.cashflowUnhealthyItems(ctx)
+	unhealthy, earliest, err := s.cashflowUnhealthyItems(ctx, state)
 	if err != nil {
 		return models.CashflowStatus{}, err
 	}
@@ -105,14 +106,14 @@ func (s *Service) cashflowTerminalJob(ctx context.Context) (cashflowJobRow, bool
 // cashflowUnhealthyItems lists in-scope items that are not usable. The reason
 // is health_error when set, else the item status. It also returns the
 // earliest BRT date of their last update, or "" when none has a parseable one.
-func (s *Service) cashflowUnhealthyItems(ctx context.Context) ([]models.CashflowUnhealthyItem, string, error) {
+func (s *Service) cashflowUnhealthyItems(ctx context.Context, state providerState) ([]models.CashflowUnhealthyItem, string, error) {
 	inScope := make(map[string]bool, len(s.Config.PluggyItemIDs))
 	for _, id := range s.Config.PluggyItemIDs {
 		inScope[id] = true
 	}
 	// A held-out item is still listed as unhealthy, but its update time does not move data_stops_at:
 	// the figures do not read it.
-	read, err := loadCashflowScope(ctx, s.DB, s.Config.PluggyItemIDs, &cashflowData{ProviderHeld: s.providerItemHeld(), ActiveItem: s.providerActiveItem})
+	read, err := loadCashflowScope(ctx, s.DB, s.Config.PluggyItemIDs, &cashflowData{ProviderHeld: state.Held, ActiveItem: state.Active})
 	if err != nil {
 		return nil, "", err
 	}

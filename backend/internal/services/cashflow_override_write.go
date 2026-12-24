@@ -211,7 +211,11 @@ func runCashflowLockedWrite[T any](s *Service, ctx context.Context, apply func(l
 // applyCashflowOverrideLocked runs inside the BEGIN IMMEDIATE transaction opened by the caller. The row
 // is read here, and a new category is stored before the kinds are read, so the decision sees it.
 func (s *Service) applyCashflowOverrideLocked(ctx context.Context, conn *sql.Conn, id string, p CashflowOverridePatch) (models.CashflowTransaction, error) {
-	data, err := s.loadCashflowOn(ctx, conn)
+	state, err := s.providerStateOn(ctx, conn)
+	if err != nil {
+		return models.CashflowTransaction{}, err
+	}
+	data, err := s.loadCashflowWith(ctx, conn, state)
 	if err != nil {
 		return models.CashflowTransaction{}, err
 	}
@@ -245,7 +249,7 @@ func (s *Service) applyCashflowOverrideLocked(ctx context.Context, conn *sql.Con
 	if err := writeCashflowOverrideLocked(ctx, conn, id, next, remove, stamp); err != nil {
 		return models.CashflowTransaction{}, err
 	}
-	return s.cashflowTransactionOn(ctx, conn, id)
+	return s.cashflowTransactionOn(ctx, conn, id, state)
 }
 
 // cashflowRefuseNoAmountPatch refuses a kind or move type on a row with no amount in reais, and marking
@@ -546,8 +550,8 @@ func (s *Service) cashflowTransactionByID(ctx context.Context, id string) (model
 }
 
 // cashflowTransactionOn returns the row as the classifier now sees it, read on the locked connection.
-func (s *Service) cashflowTransactionOn(ctx context.Context, conn *sql.Conn, id string) (models.CashflowTransaction, error) {
-	data, err := s.loadCashflowOn(ctx, conn)
+func (s *Service) cashflowTransactionOn(ctx context.Context, conn *sql.Conn, id string, state providerState) (models.CashflowTransaction, error) {
+	data, err := s.loadCashflowWith(ctx, conn, state)
 	if err != nil {
 		return models.CashflowTransaction{}, err
 	}

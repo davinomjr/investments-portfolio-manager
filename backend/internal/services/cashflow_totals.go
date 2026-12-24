@@ -84,11 +84,15 @@ func cashflowClassifiedSums(rows []cashflowClassified) map[cashflowAccountMonth]
 // cashflowRawSums reads each in-scope row with plain SQL and derives its cents and month
 // without the classifier. Scope matches loadCashflow: no configured items means no rows.
 func (s *Service) cashflowRawSums(ctx context.Context) (map[cashflowAccountMonth]cashflowSum, error) {
-	return s.cashflowRawSumsOn(ctx, s.DB)
+	state, err := s.providerStateOn(ctx, s.DB)
+	if err != nil {
+		return nil, err
+	}
+	return s.cashflowRawSumsOn(ctx, s.DB, state)
 }
 
-// cashflowRawSumsOn is cashflowRawSums over q, so the summary can run it inside its snapshot.
-func (s *Service) cashflowRawSumsOn(ctx context.Context, q cashflowRowsQuerier) (map[cashflowAccountMonth]cashflowSum, error) {
+// cashflowRawSumsOn is cashflowRawSums over q with the state the loader used, so both sides decide alike.
+func (s *Service) cashflowRawSumsOn(ctx context.Context, q cashflowRowsQuerier, state providerState) (map[cashflowAccountMonth]cashflowSum, error) {
 	out := map[cashflowAccountMonth]cashflowSum{}
 	items := s.Config.PluggyItemIDs
 	if len(items) == 0 {
@@ -97,7 +101,7 @@ func (s *Service) cashflowRawSumsOn(ctx context.Context, q cashflowRowsQuerier) 
 	placeholders, args := cashflowInScope(items)
 	// The held-out provider item is excluded here too, with the same decision as loadCashflowScope. "" excludes nothing.
 	// The active item is the one exception to the foreign-account exclusion, as in the loader.
-	args = append(args, s.providerItemHeld(), s.providerActiveItem)
+	args = append(args, state.Held, state.Active)
 	rows, err := q.QueryContext(ctx, fmt.Sprintf(cashflowRawSumsSQL, placeholders), args...)
 	if err != nil {
 		return nil, fmt.Errorf("query cashflow raw sums: %w", err)
@@ -110,7 +114,7 @@ func (s *Service) cashflowRawSumsOn(ctx context.Context, q cashflowRowsQuerier) 
 			_ = rows.Close()
 			return nil, fmt.Errorf("scan cashflow raw sum: %w", err)
 		}
-		r.activeForeign = s.providerActiveItem != "" && itemID == s.providerActiveItem && r.accountCurrency != defaultCurrency
+		r.activeForeign = state.Active != "" && itemID == state.Active && r.accountCurrency != defaultCurrency
 		raw = append(raw, r)
 	}
 	if err := rows.Err(); err != nil {

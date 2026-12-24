@@ -34,7 +34,7 @@ func (s *Service) CashflowSummary(ctx context.Context) (models.CashflowSummary, 
 	if err := cashflowSummaryGate(rows, raw); err != nil {
 		return models.CashflowSummary{}, err
 	}
-	status, err := s.cashflowStatus(ctx)
+	status, err := s.cashflowStatus(ctx, providerState{Held: d.ProviderHeld, Active: d.ActiveItem})
 	if err != nil {
 		return models.CashflowSummary{}, err
 	}
@@ -60,6 +60,7 @@ func (s *Service) CashflowSummary(ctx context.Context) (models.CashflowSummary, 
 	summary.Warnings = append(summary.Warnings, cashflowRowWarnings(d, rows, cfg.SourceComplete())...)
 	summary.Warnings = append(summary.Warnings, cashflowHeldOutWarnings(d)...)
 	summary.Warnings = append(summary.Warnings, cashflowProviderNotListedWarnings(d)...)
+	summary.Warnings = append(summary.Warnings, cashflowProviderNotReadyWarnings(d)...)
 	summary.Rules = d.cashflowRuleCounts(rows)
 	summary.Warnings = append(summary.Warnings, cashflowSkippedRuleWarnings(d.SkippedRules)...)
 	summary.RulesImport = cashflowRulesImportStatus(s.CashflowRuleFailure)
@@ -91,7 +92,7 @@ func (s *Service) cashflowSnapshot(ctx context.Context) (cashflowData, map[cashf
 	if s.cashflowSnapshotHook != nil {
 		s.cashflowSnapshotHook()
 	}
-	raw, err := s.cashflowRawSumsOn(ctx, tx)
+	raw, err := s.cashflowRawSumsOn(ctx, tx, providerState{Held: d.ProviderHeld, Active: d.ActiveItem})
 	if err != nil {
 		return cashflowData{}, nil, err
 	}

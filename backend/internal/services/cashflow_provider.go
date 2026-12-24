@@ -4,18 +4,48 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 )
 
-// providerItemHeld is the provider item id when the provider account is configured and its item is listed,
-// else "". A held item is out of every figure until a later step makes it active.
-func (s *Service) providerItemHeld() string {
+// providerState is the provider account's state as one request sees it. Held is the configured, listed item while
+// it is not ready: out of every figure. Active is that item once it is ready: its rows are read and converted.
+// Both are "" when the feature is off. NotListed is set when the item is configured but not connected.
+type providerState struct {
+	Held, Active string
+	NotListed    bool
+}
+
+// providerStateSQL reads the one activation row. An absent row means the item is not active.
+const providerStateSQL = `SELECT item_id, COALESCE(ready_at, '') FROM cashflow_provider_activation WHERE id = 1`
+
+// providerStateOn reads the provider state over q. Callers read it once per request, on the connection that
+// holds their snapshot or write lock, so the pool is never asked for a second connection.
+func (s *Service) providerStateOn(ctx context.Context, q cashflowRowsQuerier) (providerState, error) {
 	id := s.Config.Cashflow.ProviderItemID
-	if id == "" || id == s.providerActiveItem || !s.providerListed(id) {
-		return ""
+	if id == "" {
+		return providerState{}, nil
 	}
-	return id
+	if !s.providerListed(id) {
+		return providerState{NotListed: true}, nil
+	}
+	var item, readyAt string
+	err := q.QueryRowContext(ctx, providerStateSQL).Scan(&item, &readyAt)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return providerState{}, fmt.Errorf("read provider state: %w", err)
+	}
+	if item == id && readyAt != "" && s.providerVariablesSet() {
+		return providerState{Active: id}, nil
+	}
+	return providerState{Held: id}, nil
+}
+
+// providerVariablesSet reports whether the three provider variables are all set. Startup refuses a partial set,
+// so this only guards a Service built in code.
+func (s *Service) providerVariablesSet() bool {
+	c := s.Config.Cashflow
+	return c.ProviderItemID != "" && len(c.ProviderRSUMarkers) > 0 && len(c.ProviderBrokerMarkers) > 0
 }
 
 // providerListed reports whether the item id is among the connected items.

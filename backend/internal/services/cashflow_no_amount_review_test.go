@@ -174,7 +174,7 @@ func TestCashflowRawSumsUseOwnAmountForReaisRowInDollarAccount(t *testing.T) {
 		amount_account_currency = -999.99, currency = 'BRL' WHERE id = 'na-brl-control'`); err != nil {
 		t.Fatalf("move control row: %v", err)
 	}
-	raw, err := svc.cashflowRawSumsOn(ctx, dropHoldOut{svc.DB})
+	raw, err := svc.cashflowRawSumsOn(ctx, dropHoldOut{svc.DB}, providerState{})
 	if err != nil {
 		t.Fatalf("cashflowRawSumsOn: %v", err)
 	}
