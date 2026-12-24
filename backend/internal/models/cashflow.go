@@ -373,15 +373,19 @@ type CashflowBill struct {
 // or month moves; KeepManualEdit counts matching rows a kind or existing category keeps. TransactionDecided is
 // set only when a transaction is named: false means the save would be refused.
 type CashflowRulePreview struct {
-	AccountType        string                     `json:"account_type"`
-	Matches            int                        `json:"matches"`
-	Total              int                        `json:"total"`
-	Changed            int                        `json:"changed"`
-	ChangedMonths      int                        `json:"changed_months"`
-	KeepManualEdit     int                        `json:"keep_manual_edit"`
-	TransactionDecided *bool                      `json:"transaction_decided"`
-	Months             []CashflowRulePreviewMonth `json:"months"`
-	Rows               CashflowRulePreviewRows    `json:"rows"`
+	AccountType        string `json:"account_type"`
+	Matches            int    `json:"matches"`
+	Total              int    `json:"total"`
+	Changed            int    `json:"changed"`
+	ChangedMonths      int    `json:"changed_months"`
+	KeepManualEdit     int    `json:"keep_manual_edit"`
+	TransactionDecided *bool  `json:"transaction_decided"`
+	// TransactionReason is why the named row cannot take the rule, in the form's words; null when it can.
+	TransactionReason *string `json:"transaction_reason"`
+	// SuggestedMatch is the text to offer for the named row when the draft has none.
+	SuggestedMatch *string                    `json:"suggested_match,omitempty"`
+	Months         []CashflowRulePreviewMonth `json:"months"`
+	Rows           CashflowRulePreviewRows    `json:"rows"`
 	// Overlap is set for a create or an edit; Delete is set for a delete.
 	Overlap *CashflowRulePreviewOverlap `json:"overlap,omitempty"`
 	Delete  *CashflowRulePreviewDelete  `json:"delete,omitempty"`

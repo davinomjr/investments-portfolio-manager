@@ -97,9 +97,29 @@ type CashflowRuleEdit struct {
 // ParseCashflowRuleBody decodes a rule save as one JSON object. Unknown keys, repeated keys, wrong types
 // and trailing data are an error, and so is a result object with an unknown key.
 func ParseCashflowRuleBody(body []byte) (CashflowRuleDraft, error) {
+	return parseCashflowCreateBody(body, false)
+}
+
+// parseCashflowCreateBody decodes a create body. lenient lets a body that names a transaction leave out match
+// and result, so a preview can answer before the form has either.
+func parseCashflowCreateBody(body []byte, lenient bool) (CashflowRuleDraft, error) {
 	top, err := cashflowStrictObject(body, "match", "account_type", "direction", "result", "new_category", "transaction_id", "month_offset")
 	if err != nil {
 		return CashflowRuleDraft{}, errRuleInvalid
+	}
+	if lenient {
+		_, hasTx, err := cashflowOptionalStringSet(top, "transaction_id")
+		if err != nil {
+			return CashflowRuleDraft{}, errRuleInvalid
+		}
+		if hasTx {
+			if raw, ok := top["match"]; !ok || string(raw) == "null" {
+				top["match"] = json.RawMessage(`""`)
+			}
+			if raw, ok := top["result"]; !ok || string(raw) == "null" {
+				top["result"] = json.RawMessage(`{}`)
+			}
+		}
 	}
 	d, err := cashflowParseRuleFields(top)
 	if err != nil {
@@ -161,7 +181,7 @@ func ParseCashflowRulePreviewBody(body []byte) (CashflowRulePreviewRequest, erro
 		return CashflowRulePreviewRequest{}, errRuleInvalid
 	}
 	if !hasID {
-		d, err := ParseCashflowRuleBody(body)
+		d, err := parseCashflowCreateBody(body, true)
 		return CashflowRulePreviewRequest{Draft: d}, err
 	}
 	if id == "" {
@@ -534,6 +554,13 @@ func (s *Service) applyCashflowRuleLocked(ctx context.Context, conn *sql.Conn, d
 		in = found
 	}
 
+	// The shape and the row's reason go first, as the preview checks them, so both refuse with the same error.
+	if d.TransactionIDSet && !cashflowRuleShapeValid(d) {
+		return models.CashflowRuleCreated{}, errRuleInvalid
+	}
+	if d.TransactionIDSet && cashflowRuleBlock(in, d, cashflowRuleKinds(data)) != "" {
+		return models.CashflowRuleCreated{}, errRuleNotDecided
+	}
 	id, err := db.NewCashflowRuleID()
 	if err != nil {
 		return models.CashflowRuleCreated{}, err

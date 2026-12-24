@@ -440,13 +440,7 @@ func cashflowRuleExcludedExceptCategory(in cashflowInput) bool {
 	if in.AccountType != accountTypeBank {
 		return false
 	}
-	if _, ok := cashflowSourceCategory(in.Row.SourceClass); ok && in.Row.Type == txTypeCredit {
-		return true
-	}
-	if in.Row.Type == txTypeDebit && in.Row.SourceClass == sourceProviderOut {
-		return true
-	}
-	return cashflowOwnAccountRow(in)
+	return cashflowIncomeSourceRow(in) || cashflowOwnAccountRow(in)
 }
 
 // cashflowRuledEntry is the class entry a rule gives the row. The seed category is kept only
