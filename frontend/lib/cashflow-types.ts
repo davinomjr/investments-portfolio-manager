@@ -41,6 +41,8 @@ export const REVIEW_REASON = {
   UNCATEGORIZED: "uncategorized",
   EXCHANGE: "exchange",
   OWN_ACCOUNT_ELSEWHERE: "own_account_elsewhere",
+  // A row with no amount in reais: in no total, its amount is null.
+  NO_REAIS_AMOUNT: "no_reais_amount",
 } as const;
 export type ReviewReason = (typeof REVIEW_REASON)[keyof typeof REVIEW_REASON];
 
@@ -219,7 +221,8 @@ export type Bill = {
 
 export type Review = {
   total: number;
-  by_reason: Record<ReviewReason, number>;
+  // A reason with no rows is absent from the response; absent reads as zero.
+  by_reason: Partial<Record<ReviewReason, number>>;
 };
 
 export type Moves = {
@@ -308,7 +311,8 @@ export type CashflowTransaction = {
   account_type: AccountType;
   date: string;
   description: string;
-  cents: number;
+  // Null when the row has no amount in reais: it is in no total and shows no figure.
+  cents: number | null;
   bucket: CashflowBucket;
   natural_kind: NaturalKind;
   sub: TransactionSub;

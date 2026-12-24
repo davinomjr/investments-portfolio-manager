@@ -31,6 +31,7 @@ export const REVIEW_REASON_LABEL: Record<ReviewReason, string> = {
   [REVIEW_REASON.UNCATEGORIZED]: "Uncategorized",
   [REVIEW_REASON.EXCHANGE]: "Exchange",
   [REVIEW_REASON.OWN_ACCOUNT_ELSEWHERE]: "Own Account Elsewhere",
+  [REVIEW_REASON.NO_REAIS_AMOUNT]: "No Amount in Reais",
 };
 
 const REASON_ORDER: ReviewReason[] = [
@@ -38,6 +39,7 @@ const REASON_ORDER: ReviewReason[] = [
   REVIEW_REASON.UNCATEGORIZED,
   REVIEW_REASON.EXCHANGE,
   REVIEW_REASON.OWN_ACCOUNT_ELSEWHERE,
+  REVIEW_REASON.NO_REAIS_AMOUNT,
 ];
 
 export type ReviewTabView = {

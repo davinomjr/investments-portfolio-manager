@@ -56,8 +56,9 @@ export function similarAccount(row: CashflowTransaction): RuleAccount {
 }
 
 // Money out is a debit and money in a credit, as the row's amount shows it.
+// A row with no amount has no sign; the rules page never offers one for such a row.
 export function similarDirection(row: CashflowTransaction): Exclude<RuleDirection, ""> {
-  return row.cents < 0 ? RULE_DIRECTION.DEBIT : RULE_DIRECTION.CREDIT;
+  return row.cents !== null && row.cents < 0 ? RULE_DIRECTION.DEBIT : RULE_DIRECTION.CREDIT;
 }
 
 // The result the override form has chosen. A picked kind is read as it is. Natural reads the row's own kind, and only

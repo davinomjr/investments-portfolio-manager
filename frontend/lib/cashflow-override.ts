@@ -94,7 +94,7 @@ export function moveTypeRequired(row: CashflowTransaction, kind: KindChoice): bo
 // money in typed Own transfer.
 export function countedOnOtherSide(row: CashflowTransaction, moveType: MoveTypeChoice): boolean {
   if (moveType === MOVE_TYPE.CARD_PAYMENT) return row.account_type === ACCOUNT_TYPE.CREDIT;
-  if (moveType === MOVE_TYPE.OWN_TRANSFER) return row.cents > 0;
+  if (moveType === MOVE_TYPE.OWN_TRANSFER) return row.cents !== null && row.cents > 0;
   return false;
 }
 
