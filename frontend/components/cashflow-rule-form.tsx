@@ -6,7 +6,7 @@ import { CashflowPreviewDetails } from "@/components/cashflow-preview-details";
 import { previewAnswerId } from "@/lib/cashflow-preview-rows";
 import { CashflowSidePanel } from "@/components/cashflow-side-panel";
 import { useCashflowOverrides } from "@/components/cashflow-override-context";
-import { fetchCashflowRules, previewCashflowRule, updateCashflowRule } from "@/lib/cashflow-client";
+import { createCashflowRule, fetchCashflowRules, previewCashflowRule, updateCashflowRule } from "@/lib/cashflow-client";
 import { CashflowFetchError, RULE_SAVE_FAILED_MESSAGE } from "@/lib/cashflow-messages";
 import {
   NEW_CATEGORY_LABEL,
@@ -46,11 +46,20 @@ import {
   type RuleDirection,
   type RuleResult,
 } from "@/lib/cashflow-rule-form";
-import { initialRuleForm, previewKeyFor, reduceRuleForm, ruleFormCanSave, type RuleFormAction, type RuleFormState } from "@/lib/cashflow-rule-state";
+import {
+  initialCreateForm,
+  initialRuleForm,
+  previewKeyFor,
+  reduceRuleForm,
+  ruleFormCanSave,
+  type RuleFormAction,
+  type RuleFormState,
+} from "@/lib/cashflow-rule-state";
 import { CONTROL_CLASS, FIELD_LABEL_CLASS, HOVER_AMBER_BUTTON_CLASS, HOVER_BUTTON_CLASS, MUTED_TEXT_CLASS, TEXT_BUTTON_CLASS } from "@/lib/cashflow-style";
 import type { CashflowRulePreview, CashflowRuleView } from "@/lib/cashflow-types";
 
 const PANEL_TITLE = "Edit Rule";
+const CREATE_PANEL_TITLE = "New Rule";
 const BACK_LABEL = "Back to Transaction";
 const CANCEL_LABEL = "Cancel";
 const SAVE_LABEL = "Save";
@@ -75,14 +84,14 @@ function errorText(error: unknown): string {
   return RULE_SAVE_FAILED_MESSAGE;
 }
 
-// The form for one editable stored rule. The reducer in lib decides which responses count; this component
-// only starts requests and shows the state. Save is on only for a ready draft with a preview of that draft.
+// The form for one stored rule, or for a new rule when rule is null. The reducer in lib decides which responses
+// count; this component only starts requests and shows the state. Save is on only for a ready draft with a preview of that draft.
 export function CashflowRuleForm({
   rule,
   onBack,
   onSaved,
 }: {
-  rule: CashflowRuleView;
+  rule: CashflowRuleView | null;
   onBack: () => void;
   onSaved: () => void;
 }) {
@@ -91,7 +100,10 @@ export function CashflowRuleForm({
   const [state, dispatch] = useReducer(
     (current: RuleFormState, action: RuleFormAction) => reduceRuleForm(current, action, categories),
     undefined,
-    () => initialRuleForm(rule, draftFromRule(rule, categories) ?? emptyRuleDraft()),
+    () =>
+      rule === null
+        ? initialCreateForm(emptyRuleDraft())
+        : initialRuleForm(rule, draftFromRule(rule, categories) ?? emptyRuleDraft()),
   );
   // The effect below must not re-run when the context hands over a new refresh function.
   const refreshRef = useRef(refreshCategories);
@@ -114,6 +126,7 @@ export function CashflowRuleForm({
   const existing = newCategoryOpen && draft.newCategory !== null ? existingSpendingCategory(draft.newCategory.name, categories) : null;
   const sideNote = draft.result === "" ? null : otherSideNote(draft.account, draft.direction, draft.result);
   const idHint = `${idBase}-hint`;
+  const isEdit = state.ruleId !== null;
 
   // The preview runs once the owner pauses typing. Its answer is dropped by the reducer when the draft has moved on.
   useEffect(() => {
@@ -121,7 +134,7 @@ export function CashflowRuleForm({
     const requestKey = key;
     let cancelled = false;
     const timer = setTimeout(() => {
-      previewCashflowRule(previewBody(rule.id, body))
+      previewCashflowRule(previewBody(state.ruleId, body))
         .then((data) => {
           if (!cancelled) dispatch({ type: "previewReady", key: requestKey, preview: data });
         })
@@ -143,7 +156,7 @@ export function CashflowRuleForm({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [body, key, rule.id, state.terminal]);
+  }, [body, key, state.ruleId, state.terminal]);
 
   function setNewCategory(newCategory: NewCategoryDraft | null) {
     dispatch({ type: "edit", draft: { ...draft, newCategory, category: newCategory === null ? draft.category : "" } });
@@ -170,7 +183,9 @@ export function CashflowRuleForm({
     if (body === null || !ruleFormCanSave(state, categories)) return;
     dispatch({ type: "saveStart" });
     try {
-      await updateCashflowRule(rule.id, body, state.revision);
+      // A create names no rule and sends no revision; an edit sends the revision the owner last read.
+      if (state.ruleId === null) await createCashflowRule(body);
+      else await updateCashflowRule(state.ruleId, body, state.revision);
       onSaved();
     } catch (failure) {
       if (isRuleGone(failure)) {
@@ -193,10 +208,12 @@ export function CashflowRuleForm({
 
   // A stale revision: read the rule again. A gone or no longer editable rule ends the form; otherwise the values stay and the preview runs again.
   async function reloadRule() {
+    const id = state.ruleId;
+    if (id === null) return;
     dispatch({ type: "reloadStart" });
     try {
       const list = await fetchCashflowRules();
-      const stored = list.rules.find((candidate) => candidate.id === rule.id);
+      const stored = list.rules.find((candidate) => candidate.id === id);
       if (stored === undefined) dispatch({ type: "gone" });
       else dispatch({ type: "reloaded", rule: stored });
     } catch {
@@ -239,10 +256,12 @@ export function CashflowRuleForm({
   const categoryId = `${idBase}-category`;
 
   return (
-    <CashflowSidePanel title={PANEL_TITLE} onClose={leave} closeDisabled={state.saving} footer={footer}>
-      <button type="button" onClick={leave} disabled={state.saving} className={`mb-4 ${TEXT_BUTTON_CLASS} text-sm ${MUTED_TEXT_CLASS}`}>
-        {BACK_LABEL}
-      </button>
+    <CashflowSidePanel title={isEdit ? PANEL_TITLE : CREATE_PANEL_TITLE} onClose={leave} closeDisabled={state.saving} footer={footer}>
+      {isEdit ? (
+        <button type="button" onClick={leave} disabled={state.saving} className={`mb-4 ${TEXT_BUTTON_CLASS} text-sm ${MUTED_TEXT_CLASS}`}>
+          {BACK_LABEL}
+        </button>
+      ) : null}
 
       <div className="flex flex-col gap-4">
         <div>
@@ -374,7 +393,7 @@ export function CashflowRuleForm({
             hasBody={body !== null}
             ready={ready}
             answerId={previewMatchesDraft(preview, key) ? previewAnswerId(key, preview.seq) : ""}
-            request={body === null ? null : previewBody(rule.id, body)}
+            request={body === null ? null : previewBody(state.ruleId, body)}
             failedMessage={failedMessage}
             onRetry={() => dispatch({ type: "retry" })}
             disabled={locked}

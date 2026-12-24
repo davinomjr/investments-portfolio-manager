@@ -42,6 +42,8 @@ export type TransactionFilter = {
   bucket?: string;
   // Keeps rows effective on or before this day of the month (1-31).
   throughDay?: number;
+  // The rows one stored rule decides, in every month. The id is the only rule data in the URL.
+  ruleId?: string;
   page?: number;
   pageSize?: number;
 };
@@ -64,6 +66,7 @@ export function transactionsUrl(filter: TransactionFilter = {}): string {
     ["category", filter.category],
     ["bucket", filter.bucket],
     ["through_day", filter.throughDay],
+    ["rule_id", filter.ruleId],
     ["page", filter.page],
     ["page_size", filter.pageSize],
   ]);

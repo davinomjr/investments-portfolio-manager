@@ -25,6 +25,12 @@ import {
 } from "./cashflow-types";
 
 export const APPLY_SIMILAR_LABEL = "Apply to all similar transactions";
+export const OVERRIDE_NOTE_TEXT = "An override changes only what is set and survives re-syncs.";
+
+// The override note describes a single-row override. With the box on, Save creates a rule instead, so the note is hidden.
+export function overrideNoteText(applyChecked: boolean): string | null {
+  return applyChecked ? null : OVERRIDE_NOTE_TEXT;
+}
 export const APPLY_SIMILAR_MATCH_LABEL = "Match Text";
 // The server's reason for a row with no result. The form computes it itself, so this is the only text it may show for that case.
 export const NO_RESULT_REASON = "Choose what similar transactions should become.";

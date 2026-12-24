@@ -9,7 +9,7 @@ import { Money } from "@/components/money";
 import { useCashflowOverrides } from "@/components/cashflow-override-context";
 import { CASHFLOW_SAVE_FAILED_MESSAGE } from "@/lib/cashflow-messages";
 import { fetchCashflowRules, patchTransactionOverride } from "@/lib/cashflow-client";
-import { applySubmitPlan, committedNotice } from "@/lib/cashflow-apply-similar";
+import { applySubmitPlan, committedNotice, overrideNoteText } from "@/lib/cashflow-apply-similar";
 import { ruleDraftHint } from "@/lib/cashflow-rule-form";
 import { useApplySimilar } from "@/lib/use-apply-similar";
 import { formatBrl } from "@/lib/cashflow-format";
@@ -66,7 +66,6 @@ const CANCEL_LABEL = "Cancel";
 const SAVE_LABEL = "Save";
 const MARK_REVIEWED_LABEL = "Mark Reviewed";
 const MARK_UNREVIEWED_LABEL = "Mark Unreviewed";
-const NOTE_TEXT = "An override changes only what is set and survives re-syncs.";
 const NO_CATEGORY_TEXT = "No category for this kind.";
 const CHOOSE_CATEGORY_TEXT = "Choose a category";
 const DEFAULT_CATEGORY_TEXT = "Default for this bucket";
@@ -144,6 +143,7 @@ export function CashflowOverridePanel({
   const offered = newCategoryOffered(form.kind, row.natural_kind);
   const overrideCanSave = (draft !== null ? newCategoryReady(draft) : canSaveOverride(row, form, categories)) && !saving;
   const canSave = apply.checked ? apply.canSave : overrideCanSave;
+  const overrideNote = overrideNoteText(apply.checked);
   // While a new name is typed, its length hint sits under the name field, so the footer shows none.
   // A reason under the box, or a new name's hint in its field, already says it: the footer then shows nothing.
   const hint = apply.checked
@@ -485,7 +485,7 @@ export function CashflowOverridePanel({
           />
         ) : null}
 
-        <p className={`text-sm ${MUTED_TEXT_CLASS}`}>{NOTE_TEXT}</p>
+        {overrideNote !== null ? <p className={`text-sm ${MUTED_TEXT_CLASS}`}>{overrideNote}</p> : null}
       </div>
     </CashflowSidePanel>
   );
