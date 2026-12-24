@@ -188,8 +188,6 @@ const (
 	CashflowWarningCreditsWithoutSource     CashflowWarningCode = "credits_without_source"
 	CashflowWarningAccountNeverCompleted    CashflowWarningCode = "account_never_completed"
 	CashflowWarningUnparsedDates            CashflowWarningCode = "unparsed_dates"
-	CashflowWarningRuleUnmatched            CashflowWarningCode = "rule_unmatched"
-	CashflowWarningRuleUnchanged            CashflowWarningCode = "rule_unchanged"
 	CashflowWarningRuleSkipped              CashflowWarningCode = "rule_skipped"
 )
 

@@ -188,15 +188,16 @@ describe("warningRows", () => {
     expect(warningRows([])).toEqual([]);
   });
 
-  it("passes the rule warnings through with their message and no count", () => {
+  it("passes a rule_skipped warning through with its message and no count", () => {
     const warnings: CashflowWarning[] = [
-      { code: WARNING_CODE.RULE_UNMATCHED, message: "Rule no_match matches no rows.", count: null },
-      { code: WARNING_CODE.RULE_UNCHANGED, message: "Rule bill_debit changes no rows.", count: null },
+      { code: WARNING_CODE.RULE_SKIPPED, message: 'Rule "fake bad" is not applied: fake problem.', count: null },
     ];
-    expect(warningRows(warnings)).toEqual([
-      { code: WARNING_CODE.RULE_UNMATCHED, text: "Rule no_match matches no rows." },
-      { code: WARNING_CODE.RULE_UNCHANGED, text: "Rule bill_debit changes no rows." },
-    ]);
+    expect(warningRows(warnings)).toEqual([{ code: WARNING_CODE.RULE_SKIPPED, text: 'Rule "fake bad" is not applied: fake problem.' }]);
+  });
+
+  it("renders a code this build no longer knows, as an older backend sends, without throwing", () => {
+    const warnings = [{ code: "rule_unmatched", message: "Rule no_match matches no rows.", count: null }] as unknown as CashflowWarning[];
+    expect(warningRows(warnings)).toEqual([{ code: "rule_unmatched", text: "Rule no_match matches no rows." }]);
   });
 
   it("appends the count only when it is a number", () => {

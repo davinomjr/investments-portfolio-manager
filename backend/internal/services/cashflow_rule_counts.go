@@ -54,31 +54,6 @@ func cashflowSkippedRuleWarnings(skipped []db.SkippedCashflowRule) []models.Cash
 	return out
 }
 
-// cashflowRuleWarnings warns on a rule that decided no row or changed none. Messages carry the match text.
-// A rule whose only rows are kept by category-only edits matches rows, so it gets no warning.
-func cashflowRuleWarnings(counts []models.CashflowRuleCounts) []models.CashflowWarning {
-	out := []models.CashflowWarning{}
-	for _, c := range counts {
-		if c.Applied == 0 {
-			if c.Skipped > 0 {
-				continue
-			}
-			out = append(out, models.CashflowWarning{
-				Code:    models.CashflowWarningRuleUnmatched,
-				Message: fmt.Sprintf("Rule %q matches no rows.", c.Match),
-			})
-			continue
-		}
-		if c.Changed == 0 {
-			out = append(out, models.CashflowWarning{
-				Code:    models.CashflowWarningRuleUnchanged,
-				Message: fmt.Sprintf("Rule %q changes no rows.", c.Match),
-			})
-		}
-	}
-	return out
-}
-
 // cashflowRulesImportStatus reports a failed startup import. Only a validation failure names its rule.
 func cashflowRulesImportStatus(failure error) models.CashflowRulesImport {
 	if failure == nil {
