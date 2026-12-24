@@ -35,6 +35,20 @@ const (
 	classExchange         = "exchange"
 )
 
+// cashflowKnownSubs is the closed set of subs the classifier can return. The sub filter
+// accepts exactly these; the empty sub of income, spending and other non-move rows is not one.
+var cashflowKnownSubs = map[string]bool{
+	subOwnTransfer:    true,
+	subOtherManual:    true,
+	subCardPayment:    true,
+	subInvestmentTax:  true,
+	subAutomaticSweep: true,
+	subLiquidityIn:    true,
+	subLiquidityOut:   true,
+	subInvestmentIn:   true,
+	subInvestmentOut:  true,
+}
+
 const (
 	reasonOwnAccountElsewhere = "own_account_elsewhere"
 	reasonExchange            = classExchange

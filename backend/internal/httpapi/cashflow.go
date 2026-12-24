@@ -203,6 +203,7 @@ const (
 	cashflowTxParamMonth         = "month"
 	cashflowTxParamCategory      = "category"
 	cashflowTxParamBucket        = "bucket"
+	cashflowTxParamSub           = "sub"
 	cashflowTxParamThroughDay    = "through_day"
 	cashflowTxParamPage          = "page"
 	cashflowTxParamPageSize      = "page_size"
@@ -210,6 +211,7 @@ const (
 	cashflowTxDetailMonth        = "invalid month"
 	cashflowTxDetailCategory     = "invalid category"
 	cashflowTxDetailBucket       = "invalid bucket"
+	cashflowTxDetailSub          = "invalid sub"
 	cashflowTxDetailThroughDay   = "invalid through_day"
 	cashflowTxDetailPage         = "invalid page"
 	cashflowTxDetailPageSize     = "invalid page_size"
@@ -282,6 +284,12 @@ func parseCashflowTransactionFilter(q url.Values) (services.CashflowTransactionF
 			return f, cashflowTxDetailBucket
 		}
 		f.Bucket = q.Get(cashflowTxParamBucket)
+	}
+	if q.Has(cashflowTxParamSub) {
+		if !services.ValidCashflowSub(q.Get(cashflowTxParamSub)) {
+			return f, cashflowTxDetailSub
+		}
+		f.Sub = q.Get(cashflowTxParamSub)
 	}
 	if q.Has(cashflowTxParamRuleID) {
 		if q.Get(cashflowTxParamRuleID) == "" {

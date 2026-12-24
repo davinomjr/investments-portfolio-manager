@@ -17,6 +17,8 @@ const (
 // CashflowTransactionFilter narrows the drill-down. An empty string means no filter on that field.
 type CashflowTransactionFilter struct {
 	Month, Category, Bucket string
+	// Sub keeps the rows with that move or investment sub; it must be one of cashflowKnownSubs.
+	Sub string
 	// RuleID keeps the rows that rule decides, in every month. It must name a stored rule.
 	RuleID string
 	// ThroughDay keeps rows whose effective day is on or before it. Zero means no cutoff.
@@ -44,6 +46,11 @@ func ValidCashflowBucket(bucket string) bool {
 	return cashflowKnownBuckets[cashflowBucket(bucket)]
 }
 
+// ValidCashflowSub reports whether a sub name is one the classifier can return.
+func ValidCashflowSub(sub string) bool {
+	return cashflowKnownSubs[sub]
+}
+
 // cashflowTransactionRows filters, orders and pages the classified rows. Filtering happens
 // before paging, so total counts every match and not only the returned page.
 func cashflowTransactionRows(d cashflowData, rows []cashflowClassified, f CashflowTransactionFilter) (items []models.CashflowTransaction, total int) {
@@ -61,6 +68,9 @@ func cashflowTransactionRows(d cashflowData, rows []cashflowClassified, f Cashfl
 			continue
 		}
 		if f.Bucket != "" && string(r.Result.Bucket) != f.Bucket {
+			continue
+		}
+		if f.Sub != "" && r.Result.Sub != f.Sub {
 			continue
 		}
 		if f.ThroughDay > 0 && !cashflowEffectiveThrough(r, f.ThroughDay) {
