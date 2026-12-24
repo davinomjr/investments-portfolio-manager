@@ -35,7 +35,7 @@ func cashflowReviewReason(c cashflowClassified) string {
 // the owner to choose again. An orphan category (in no seed kind) is handled by the reviewed rule.
 func cashflowCategoryUnfit(c cashflowClassified) bool {
 	o := c.Input.Override
-	if o == nil || o.Category == "" {
+	if o == nil || o.Category == "" || cashflowProviderSideRow(c.Input) {
 		return false
 	}
 	// No seed kinds loaded (no fit context) means no check, as effectiveInput does for an empty seed.

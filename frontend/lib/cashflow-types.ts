@@ -45,6 +45,8 @@ export const REVIEW_REASON = {
   NO_REAIS_AMOUNT: "no_reais_amount",
   // A dollar row waiting for its rate: in no total until a rate exists.
   EXCHANGE_RATE_MISSING: "exchange_rate_missing",
+  // A dollar row of the provider account that no step counts yet.
+  FOREIGN_ACCOUNT: "foreign_account_transaction",
 } as const;
 export type ReviewReason = (typeof REVIEW_REASON)[keyof typeof REVIEW_REASON];
 

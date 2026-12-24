@@ -58,6 +58,8 @@ const (
 	reasonNoReaisAmount = "no_reais_amount"
 	// A dollar row with no usable rate yet; it leaves the queue once a rate exists.
 	reasonExchangeRateMissing = "exchange_rate_missing"
+	// A dollar row of the provider item that no step counts yet.
+	reasonForeignAccount = "foreign_account_transaction"
 )
 
 // Account types as the Pluggy API spells them. Matched exactly, not case-folded.
@@ -138,7 +140,12 @@ type cashflowInput struct {
 	Override        *cashflowOverride
 	Classes         map[string]cashflowClassEntry
 	Markers         []string
-	Today           string // BRT YYYY-MM-DD
+	// ProviderActive is set while the provider item is read. Provider is set on its own accounts' rows.
+	ProviderActive bool
+	Provider       bool
+	// Provider markers, matched by providerMarkerMatch.
+	ProviderRSU, ProviderBroker []string
+	Today                       string // BRT YYYY-MM-DD
 	// Seed categories of kind income. An override category in this set replaces a source income category.
 	IncomeCategories map[string]bool
 	// Seed categories of kind spending. Without a kind override, a spending row keeps its stored category only when it is in this set.
@@ -233,6 +240,11 @@ func classifyCashflow(in cashflowInput) cashflowResult {
 	if res, ok := cashflowNoAmountResult(in); ok {
 		return res
 	}
+	if in.Provider && !cashflowIsCommitted(in) && !cashflowKindOverridden(in) {
+		if res, decided := cashflowProviderSteps(in); decided {
+			return res
+		}
+	}
 	rule, ok := cashflowRuleFor(in)
 	if !ok {
 		return classifyCashflowNoRule(in)
@@ -292,6 +304,11 @@ func classifyCashflowNoRule(in cashflowInput) cashflowResult {
 		cashflowCardRule(in, &res)
 		return res
 	}
+	// While the provider item is read, its credits are own transfers: the income counts on arrival there.
+	if in.ProviderActive && in.AccountType == accountTypeBank && in.Row.Type == txTypeCredit && in.Row.SourceClass == sourceRSU {
+		res.Bucket, res.Sub = bucketMove, subOwnTransfer
+		return res
+	}
 	if in.AccountType == accountTypeBank && in.Row.Type == txTypeCredit {
 		if category, ok := cashflowSourceCategory(in.Row.SourceClass); ok {
 			res.Bucket, res.Category = bucketIncome, category
@@ -302,9 +319,12 @@ func classifyCashflowNoRule(in cashflowInput) cashflowResult {
 		}
 	}
 
-	// A provider_out debit is a real investment move, whatever its class, marker or own-transfer flag.
+	// While the provider item is read, money sent to it is an own transfer: its investment counts at the provider.
 	if in.AccountType == accountTypeBank && in.Row.Type == txTypeDebit && in.Row.SourceClass == sourceProviderOut {
 		res.Bucket, res.Sub = bucketMove, cashflowInvestmentSub(cents)
+		if in.ProviderActive {
+			res.Sub = subOwnTransfer
+		}
 		return res
 	}
 	if in.AccountType == accountTypeBank {
