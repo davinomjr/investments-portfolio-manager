@@ -244,14 +244,16 @@ type CashflowRuleView struct {
 }
 
 // CashflowRuleFacts says what a rule fits and why it decides none of some rows. Fits is the sum of the
-// other five; each fitted, undecided row counts once, under the first of Edited, Protected, Future, Newer.
+// other five. NotNeeded is outside that sum: true when the rule decides a row and removing only it
+// leaves every row it fits and decides with the same posted outcome.
 type CashflowRuleFacts struct {
-	Fits      int `json:"fits"`
-	Decided   int `json:"decided"`
-	Edited    int `json:"edited"`
-	Protected int `json:"protected"`
-	Future    int `json:"future"`
-	Newer     int `json:"newer"`
+	Fits      int  `json:"fits"`
+	Decided   int  `json:"decided"`
+	Edited    int  `json:"edited"`
+	Protected int  `json:"protected"`
+	Future    int  `json:"future"`
+	Newer     int  `json:"newer"`
+	NotNeeded bool `json:"not_needed"`
 }
 
 // CashflowOwnerCategory is an owner category. InUse is true when an override of an existing transaction or any stored rule names it.
