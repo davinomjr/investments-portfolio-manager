@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -383,10 +385,22 @@ func goldApplyOverrides(t *testing.T, svc *Service) {
 	}
 }
 
+// goldRatesDown is a Central Bank stand-in that always fails, so the rate fetch stores nothing and no request
+// leaves the test process.
+func goldRatesDown(t *testing.T) string {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	t.Cleanup(srv.Close)
+	return srv.URL
+}
+
 // goldSync runs one accounts sync to completion, polling its job as the API does.
 func goldSync(t *testing.T, svc *Service) {
 	t.Helper()
 	ctx := context.Background()
+	svc.SetRatesBaseURL(goldRatesDown(t))
 	job, err := svc.ImportPluggyAccounts(ctx)
 	if err != nil {
 		t.Fatalf("start accounts sync: %v", err)
