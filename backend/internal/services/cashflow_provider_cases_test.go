@@ -164,3 +164,22 @@ func TestSwitchGeneratedArrivalsOrderIndependent(t *testing.T) {
 		t.Errorf("summary differs between the two orders of the same arrivals")
 	}
 }
+
+// One provider account whose history does not complete keeps the gate closed, and the summary stays baseline.
+func TestSwitchOneProviderAccountIncompleteStaysBaseline(t *testing.T) {
+	cbDown := false
+	env := readyJobEnv(t, true, &cbDown)
+	env.fake.configure(func(f *accountsJobFake) {
+		f.accountsBody[readyJobProvider] = accountsJobPage(readyJobDollarJSON(),
+			`{"id":"fake-acc-dollar-2","type":"BANK","subtype":"CHECKING_ACCOUNT","name":"Conta Fake 2","currencyCode":"USD","balance":0}`)
+		f.txPages["fake-acc-dollar-2"] = map[string]string{"": accountsJobTxPage("")}
+		f.txStatus["fake-acc-dollar-2"] = map[string]int{"": http.StatusInternalServerError}
+	})
+	env.runJob()
+	if switchReadyStamp(t, env) != "" {
+		t.Fatalf("gate opened while one provider account's history is incomplete")
+	}
+	if got, want := switchSummary(t, env), switchBaseline(t, env); got != want {
+		t.Errorf("summary with one provider account incomplete differs from the baseline")
+	}
+}
