@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { createRequestGate, shouldAdoptInitial } from "./cashflow-refresh";
+import { createRequestGate, shouldAdoptInitial, withOverrideCategories } from "./cashflow-refresh";
+import type { CashflowSummary } from "./cashflow-types";
 
 describe("createRequestGate", () => {
   it("accepts only the newest request", () => {
@@ -49,5 +50,25 @@ describe("shouldAdoptInitial", () => {
     { applied: true, adopt: false },
   ])("adopts the server props when a client read applied is $applied: $adopt", ({ applied, adopt }) => {
     expect(shouldAdoptInitial(applied)).toBe(adopt);
+  });
+});
+
+describe("withOverrideCategories", () => {
+  const fakeSummary = {
+    this_month: { spending_cents: 1200 },
+    rules_import: { failed: true, rule: 0 },
+    override_categories: { spending: ["fake-old"], income: [] },
+  } as unknown as CashflowSummary;
+
+  it("replaces only the category lists and keeps every other field", () => {
+    const merged = withOverrideCategories(fakeSummary, { spending: ["fake-new"], income: ["fake-income"] });
+    expect(merged.override_categories).toEqual({ spending: ["fake-new"], income: ["fake-income"] });
+    expect(merged.this_month).toBe(fakeSummary.this_month);
+    expect(merged.rules_import).toEqual({ failed: true, rule: 0 });
+  });
+
+  it("does not change the summary it was given", () => {
+    withOverrideCategories(fakeSummary, { spending: [], income: [] });
+    expect(fakeSummary.override_categories).toEqual({ spending: ["fake-old"], income: [] });
   });
 });

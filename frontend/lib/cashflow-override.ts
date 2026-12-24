@@ -11,10 +11,17 @@ export type KindChoice = OverrideKind | typeof NATURAL_KIND;
 export const UNTYPED_MOVE = "" as const;
 export type MoveTypeChoice = MoveType | typeof UNTYPED_MOVE;
 export const UNTYPED_MOVE_LABEL = "Other moves (manual)";
-const MOVE_TYPE_LABEL: Record<MoveType, string> = {
+export const MOVE_TYPE_LABEL: Record<MoveType, string> = {
   [MOVE_TYPE.CARD_PAYMENT]: "Card payment",
   [MOVE_TYPE.OWN_TRANSFER]: "Own transfer",
   [MOVE_TYPE.INVESTMENT]: "Investment",
+};
+export const KIND_LABEL: Record<KindChoice, string> = {
+  [NATURAL_KIND]: "Natural (from the bucket)",
+  [OVERRIDE_KIND.SPENDING]: "Spending",
+  [OVERRIDE_KIND.INCOME]: "Income",
+  [OVERRIDE_KIND.MOVE]: "Move",
+  [OVERRIDE_KIND.INVESTMENT_INCOME]: "Investment income",
 };
 
 export const REVIEW_ACTION = {
@@ -129,6 +136,12 @@ function storedCategoryUnfit(row: CashflowTransaction, categories: OverrideCateg
   return !categoryOptions(kind, row.natural_kind, categories).includes(stored);
 }
 
+// The default choice is offered on a Natural row only when a category is stored: choosing it sends
+// category null and clears the owner's category, so the row returns to its rule or seed mapping.
+export function defaultCategoryOffered(row: CashflowTransaction, form: OverrideForm): boolean {
+  return form.kind === NATURAL_KIND && (row.override?.category ?? "") !== "";
+}
+
 // An explicit spending or income kind needs a category from the list. Natural does not: the seed
 // mapping applies, and Move and investment income take none.
 export function categoryRequired(kind: KindChoice): boolean {
@@ -155,11 +168,13 @@ function moveTypeMissing(row: CashflowTransaction, form: OverrideForm, patch: Ov
 
 // Save is blocked only when the patch would set a kind or category that Save cannot send
 // validly. A month-only change, a review action or Natural never needs a category.
+// A category sent under Natural is judged against the natural kind, which is the kind without
+// rules: a category that does not fit it needs the kind chosen first.
 export function canSaveOverride(row: CashflowTransaction, form: OverrideForm, categories: OverrideCategories): boolean {
   const patch = buildOverridePatch(row, form, REVIEW_ACTION.SAVE, categories);
   if (moveTypeMissing(row, form, patch)) return false;
   if (patch.kind === undefined && patch.category === undefined) return true;
-  if (!categoryRequired(form.kind)) return true;
+  if (!categoryRequired(form.kind)) return typeof patch.category !== "string" || categoryOptions(form.kind, row.natural_kind, categories).includes(patch.category);
   return categoryOptions(form.kind, row.natural_kind, categories).includes(form.category);
 }
 
@@ -167,6 +182,7 @@ export function canSaveOverride(row: CashflowTransaction, form: OverrideForm, ca
 export function categoryHint(row: CashflowTransaction, form: OverrideForm, categories: OverrideCategories): string | null {
   if (canSaveOverride(row, form, categories)) return null;
   if (moveTypeMissing(row, form, buildOverridePatch(row, form, REVIEW_ACTION.SAVE, categories))) return "Choose a type for this move to save.";
+  if (form.kind === NATURAL_KIND) return "Choose the kind for this category to save.";
   return "Choose a category for this kind to save.";
 }
 

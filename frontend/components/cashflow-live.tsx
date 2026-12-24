@@ -20,7 +20,7 @@ import { CashflowRulesImportBanner } from "@/components/cashflow-rules-import-ba
 import { CashflowWarnings } from "@/components/cashflow-warnings";
 import { fetchCashflowSummaryClient } from "@/lib/cashflow-client";
 import { CashflowFetchError, STATUS_UNAUTHORIZED } from "@/lib/cashflow-messages";
-import { createRequestGate, shouldAdoptInitial } from "@/lib/cashflow-refresh";
+import { createRequestGate, shouldAdoptInitial, withOverrideCategories } from "@/lib/cashflow-refresh";
 import { pickerMonths } from "@/lib/cashflow-month-review";
 import { REVIEW_SECTION_NUMBER, REVIEW_SECTION_TITLE } from "@/lib/cashflow-review";
 import type { CashflowSummary } from "@/lib/cashflow-types";
@@ -42,6 +42,7 @@ export function CashflowLive({ initial, initialNow }: { initial: CashflowSummary
   const [refreshFailed, setRefreshFailed] = useState(false);
   // Only the newest re-read may apply; an older response, success or failure, is dropped.
   const gate = useRef(createRequestGate()).current;
+  const categoryGate = useRef(createRequestGate()).current;
   // Set once a client re-read has applied; from then on the server props are older than the screen.
   const readApplied = useRef(false);
 
@@ -80,20 +81,19 @@ export function CashflowLive({ initial, initialNow }: { initial: CashflowSummary
     router.refresh();
   }, [read, router]);
 
-  // Re-reads the summary for the category list only. It does not reload the lists or raise the
-  // refresh banner, because nothing was saved. A failure leaves the screen as it is.
+  // Re-reads the summary for a refused category name and keeps only its category lists. It has its own gate,
+  // so it never cancels a post-save re-read in flight. A failure leaves the screen as it is.
   const refreshCategories = useCallback(() => {
-    const id = gate.next();
+    const id = categoryGate.next();
     return fetchCashflowSummaryClient()
       .then((next) => {
-        if (!gate.isLatest(id)) return;
-        readApplied.current = true;
-        setSummary(next);
+        if (!categoryGate.isLatest(id)) return;
+        setSummary((previous) => withOverrideCategories(previous, next.override_categories));
       })
       .catch((error: unknown) => {
         if (error instanceof CashflowFetchError && error.status === STATUS_UNAUTHORIZED) router.replace("/login");
       });
-  }, [gate, router]);
+  }, [categoryGate, router]);
 
   return (
     <CashflowOverrideProvider categories={summary.override_categories} onSaved={onSaved} onRefreshCategories={refreshCategories}>
