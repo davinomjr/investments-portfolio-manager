@@ -74,13 +74,18 @@ func cashflowClassifiedSums(rows []cashflowClassified) map[cashflowAccountMonth]
 // cashflowRawSums reads each in-scope row with plain SQL and derives its cents and month
 // without the classifier. Scope matches loadCashflow: no configured items means no rows.
 func (s *Service) cashflowRawSums(ctx context.Context) (map[cashflowAccountMonth]cashflowSum, error) {
+	return s.cashflowRawSumsOn(ctx, s.DB)
+}
+
+// cashflowRawSumsOn is cashflowRawSums over q, so the summary can run it inside its snapshot.
+func (s *Service) cashflowRawSumsOn(ctx context.Context, q cashflowRowsQuerier) (map[cashflowAccountMonth]cashflowSum, error) {
 	out := map[cashflowAccountMonth]cashflowSum{}
 	items := s.Config.PluggyItemIDs
 	if len(items) == 0 {
 		return out, nil
 	}
 	placeholders, args := cashflowInScope(items)
-	rows, err := s.DB.QueryContext(ctx, fmt.Sprintf(cashflowRawSumsSQL, placeholders), args...)
+	rows, err := q.QueryContext(ctx, fmt.Sprintf(cashflowRawSumsSQL, placeholders), args...)
 	if err != nil {
 		return nil, fmt.Errorf("query cashflow raw sums: %w", err)
 	}
