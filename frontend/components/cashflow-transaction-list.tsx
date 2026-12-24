@@ -55,6 +55,7 @@ const CELL_CLASS = `border-t border-white/10 px-2 py-2 align-top ${HOVER_CELL_CL
 const RETRY_BUTTON_CLASS =
   `rounded-full border border-white/25 px-3 py-1 text-sm text-white/85 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white ${HOVER_BUTTON_CLASS}`;
 const RETRY_LABEL = "Retry";
+const NO_DESCRIPTION_LABEL = "No description";
 
 function errorText(error: unknown): string {
   return error instanceof Error && error.message !== "" ? error.message : DRILLDOWN_LABEL.LOAD_FAILED;
@@ -200,11 +201,15 @@ export function CashflowTransactionTable({
   toRow?: (item: CashflowTransaction) => DrilldownRow;
 }) {
   const more = moreText(list.total, list.items.length);
-  const rows: DrilldownRow[] = list.items.map((item) => ({
-    ...toRow(item),
-    // A row with no description has nothing to open, so it stays plain text.
-    onSelect: onSelectRow && item.description !== "" ? () => onSelectRow(item) : undefined,
-  }));
+  const rows: DrilldownRow[] = list.items.map((item) => {
+    const row = toRow(item);
+    // An empty description gets a visible label so the row still has a button to open the form.
+    return {
+      ...row,
+      description: row.description === "" ? NO_DESCRIPTION_LABEL : row.description,
+      onSelect: onSelectRow ? () => onSelectRow(item) : undefined,
+    };
+  });
 
   return (
     <>
