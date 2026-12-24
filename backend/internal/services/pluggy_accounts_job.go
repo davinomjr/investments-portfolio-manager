@@ -35,6 +35,7 @@ const (
 	pluggyAccountsJobAuthFailed     = "Pluggy auth failed"
 	pluggyAccountsJobOwnUnavailable = "own documents unavailable"
 	pluggyAccountsJobRatesFailed    = "exchange rates not updated"
+	pluggyAccountsJobReadyFailed    = "provider readiness not recorded"
 )
 
 // pluggyAccountsJobTotals accumulates the counts reported in the job detail.
@@ -230,6 +231,14 @@ func (s *Service) runPluggyAccountsJob(ctx context.Context, jobID int64) error {
 			ratesFailed = true
 		}
 	}
+	// The ready gate reads the rates just fetched, so it runs after them and, like them, also when an item failed.
+	readyFailed := false
+	if ctx.Err() == nil {
+		if err := s.recordProviderReady(ctx, runAt); err != nil {
+			log.Printf("pluggy accounts: provider readiness not recorded")
+			readyFailed = true
+		}
+	}
 
 	parts := []string{fmt.Sprintf("Synced %d accounts, %d transactions (%d pending removed), %d bills",
 		totals.accounts, totals.transactions, totals.pendingRemoved, totals.bills)}
@@ -242,6 +251,9 @@ func (s *Service) runPluggyAccountsJob(ctx context.Context, jobID int64) error {
 	}
 	if ratesFailed {
 		parts = append(parts, pluggyAccountsJobRatesFailed)
+	}
+	if readyFailed {
+		parts = append(parts, pluggyAccountsJobReadyFailed)
 	}
 	if len(failed) > 0 {
 		parts = append(parts, "failed: "+strings.Join(failed, "; "))
