@@ -367,3 +367,56 @@ type CashflowBill struct {
 	Matches     *bool  `json:"matches"`
 	DiffCents   *int64 `json:"diff_cents"`
 }
+
+// CashflowRulePreview is POST /cashflow/rules/preview: what a draft rule would change, computed without a write.
+// Matches counts the rows of the account type whose text the draft reaches; Changed counts rows whose outcome
+// or month moves; KeepManualEdit counts matching rows a kind or existing category keeps. TransactionDecided is
+// set only when a transaction is named: false means the save would be refused.
+type CashflowRulePreview struct {
+	AccountType        string                     `json:"account_type"`
+	Matches            int                        `json:"matches"`
+	Total              int                        `json:"total"`
+	Changed            int                        `json:"changed"`
+	ChangedMonths      int                        `json:"changed_months"`
+	KeepManualEdit     int                        `json:"keep_manual_edit"`
+	TransactionDecided *bool                      `json:"transaction_decided"`
+	Months             []CashflowRulePreviewMonth `json:"months"`
+	Rows               CashflowRulePreviewRows    `json:"rows"`
+}
+
+// CashflowRulePreviewMonth is one month whose rows change, with its totals before and after the draft.
+type CashflowRulePreviewMonth struct {
+	Month                    string `json:"month"`
+	SpendingBeforeCents      int64  `json:"spending_before_cents"`
+	SpendingAfterCents       int64  `json:"spending_after_cents"`
+	InvestedBeforeCents      int64  `json:"invested_before_cents"`
+	InvestedAfterCents       int64  `json:"invested_after_cents"`
+	IntoLiquidityBeforeCents int64  `json:"into_liquidity_before_cents"`
+	IntoLiquidityAfterCents  int64  `json:"into_liquidity_after_cents"`
+}
+
+// CashflowRulePreviewRows is one page of the matching rows, newest first.
+type CashflowRulePreviewRows struct {
+	Page     int                      `json:"page"`
+	PageSize int                      `json:"page_size"`
+	Total    int                      `json:"total"`
+	Items    []CashflowRulePreviewRow `json:"items"`
+}
+
+// CashflowRulePreviewRow is one matching row with its outcome before and after the draft.
+type CashflowRulePreviewRow struct {
+	ID          string                     `json:"id"`
+	Date        string                     `json:"date"`
+	Description string                     `json:"description"`
+	ManualEdit  bool                       `json:"manual_edit"`
+	Changed     bool                       `json:"changed"`
+	Before      CashflowRulePreviewOutcome `json:"before"`
+	After       CashflowRulePreviewOutcome `json:"after"`
+}
+
+// CashflowRulePreviewOutcome is where a row lands: its bucket, category and effective month.
+type CashflowRulePreviewOutcome struct {
+	Bucket   string `json:"bucket"`
+	Category string `json:"category"`
+	Month    string `json:"month"`
+}

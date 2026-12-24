@@ -389,3 +389,39 @@ func (s *Server) handleCashflowReview(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, res, nil, http.StatusOK)
 }
+
+// handleCashflowRulePreview answers what a draft rule would change, without writing anything. It takes the
+// create body and the page and page_size query parameters. A refused draft answers as create does.
+func (s *Server) handleCashflowRulePreview(w http.ResponseWriter, r *http.Request) {
+	body, ok := readCashflowRuleBody(w, r)
+	if !ok {
+		return
+	}
+	draft, err := services.ParseCashflowRuleBody(body)
+	if err != nil {
+		writeRuleError(w, err)
+		return
+	}
+	page, size, bad := parseCashflowPaging(r.URL.Query())
+	if bad != "" {
+		writeErr(w, bad, http.StatusBadRequest)
+		return
+	}
+	preview, err := s.Service.PreviewCashflowRule(r.Context(), draft, services.CashflowRulePreviewFilter{Page: page, PageSize: size})
+	if err != nil {
+		if errors.Is(err, services.ErrCashflowTransactionNotFound) {
+			writeErr(w, cashflowOverrideDetailMiss, http.StatusNotFound)
+			return
+		}
+		if detail, status, ok := services.CashflowRuleRejection(err); ok {
+			writeErr(w, detail, status)
+			return
+		}
+		log.Printf("cashflow: rule preview failed")
+		writeErr(w, cashflowRulePreviewDetailFail, http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, preview, nil, http.StatusOK)
+}
+
+const cashflowRulePreviewDetailFail = "could not preview rule"
