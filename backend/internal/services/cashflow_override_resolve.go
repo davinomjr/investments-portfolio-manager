@@ -7,6 +7,8 @@ type cashflowOverrideState struct {
 	MonthOffset *int
 	Kind        *string
 	Reviewed    *bool
+	// Kept only while Kind is move; empty is an untyped move.
+	MoveType string
 }
 
 const errOverrideReviewedNeedsKind cashflowOverrideError = "reviewed needs a kind"
@@ -45,6 +47,10 @@ func cashflowResolveOverride(cur cashflowOverrideState, p cashflowOverridePatch,
 		MonthOffset: fields.MonthOffset,
 		Kind:        fields.Kind,
 		Reviewed:    copyPtr(cur.Reviewed),
+	}
+	// Only a move that stays a move keeps its type: a stale type under another stored kind is never carried.
+	if cur.Kind != nil && *cur.Kind == kindMove && fields.Kind != nil && *fields.Kind == kindMove {
+		res.MoveType = cur.MoveType
 	}
 
 	if p.Reviewed.Set {

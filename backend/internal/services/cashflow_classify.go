@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"investments-portfolio-manager/backend/internal/config"
 	"investments-portfolio-manager/backend/internal/db"
 	"investments-portfolio-manager/backend/internal/textfold"
 )
@@ -95,10 +96,14 @@ type cashflowOverride struct {
 	MonthOffset *int
 	Kind        *string
 	Reviewed    *bool
+	// Read only when Kind is move. Empty is an untyped move.
+	MoveType string
 }
 
 type cashflowClassEntry struct {
 	Class, Category string
+	// Set by a rule with a move type. Tells an Investment rule from a bare investment_move class.
+	MoveType string
 }
 
 type cashflowInput struct {
@@ -190,7 +195,7 @@ func classifyCashflowNoRule(in cashflowInput) cashflowResult {
 			res.Bucket, res.Category = bucketIncome, cashflowCategoryFor(in, kindIncome)
 			return res
 		case kindMove:
-			res.Bucket, res.Sub = bucketMove, subOtherManual
+			res.Bucket, res.Sub = bucketMove, cashflowMoveTypeSub(in.Override.MoveType, cents)
 			return res
 		case kindInvestmentIncome:
 			res.Bucket = bucketInvestmentIncome
@@ -298,6 +303,10 @@ func cashflowBankClassRule(in cashflowInput, cents int64) (cashflowBucket, strin
 	case classAutomaticSweep:
 		return bucketMove, subAutomaticSweep, true
 	case classInvestmentMove:
+		// A typed Investment is an investment whatever the text says.
+		if entry.MoveType == string(config.MoveInvestment) {
+			return bucketMove, cashflowInvestmentSub(cents), true
+		}
 		liquidity := cashflowHasMarker(in.Row.Description, in.Markers)
 		switch {
 		case liquidity && cents < 0:
@@ -308,6 +317,19 @@ func cashflowBankClassRule(in cashflowInput, cents int64) (cashflowBucket, strin
 		return bucketMove, cashflowInvestmentSub(cents), true
 	}
 	return "", "", false
+}
+
+// cashflowMoveTypeSub is the sub of an owner's move override. An untyped move stays other manual.
+func cashflowMoveTypeSub(moveType string, cents int64) string {
+	switch moveType {
+	case string(config.MoveCardPayment):
+		return subCardPayment
+	case string(config.MoveOwnTransfer):
+		return subOwnTransfer
+	case string(config.MoveInvestment):
+		return cashflowInvestmentSub(cents)
+	}
+	return subOtherManual
 }
 
 func cashflowInvestmentSub(cents int64) string {
@@ -429,7 +451,7 @@ func cashflowRuleExcludedExceptCategory(in cashflowInput) bool {
 // when it fits the rule's class; a rule category replaces it.
 func cashflowRuledEntry(in cashflowInput, rule db.ResolvedCashflowRule) cashflowClassEntry {
 	seed, _ := in.seedEntry()
-	entry := cashflowClassEntry{Class: rule.Class, Category: seed.Category}
+	entry := cashflowClassEntry{Class: rule.Class, Category: seed.Category, MoveType: rule.MoveType}
 	switch {
 	case rule.Category != "":
 		entry.Category = rule.Category

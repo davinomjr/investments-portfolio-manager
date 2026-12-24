@@ -32,12 +32,14 @@ const (
 	cashflowReviewedStored = 1
 
 	cashflowCategoryKindsSQL  = `SELECT name, kind FROM cashflow_category_kinds`
-	cashflowOverrideReadSQL   = `SELECT category, month_offset, kind, reviewed FROM transaction_overrides WHERE transaction_id = ?`
+	cashflowOverrideReadSQL   = `SELECT category, month_offset, kind, reviewed, move_type FROM transaction_overrides WHERE transaction_id = ?`
 	cashflowOverrideDeleteSQL = `DELETE FROM transaction_overrides WHERE transaction_id = ?`
-	cashflowOverrideUpsertSQL = `INSERT INTO transaction_overrides(transaction_id, category, updated_at, month_offset, kind, reviewed)
-		VALUES(?, ?, ?, ?, ?, ?)
+	// move_type is NULL unless the stored kind is move, so a write of any other kind cannot leave a type behind.
+	cashflowOverrideUpsertSQL = `INSERT INTO transaction_overrides(transaction_id, category, updated_at, month_offset, kind, reviewed, move_type)
+		VALUES(?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(transaction_id) DO UPDATE SET category = excluded.category, updated_at = excluded.updated_at,
-		month_offset = excluded.month_offset, kind = excluded.kind, reviewed = excluded.reviewed`
+		month_offset = excluded.month_offset, kind = excluded.kind, reviewed = excluded.reviewed,
+		move_type = CASE WHEN excluded.kind = 'move' THEN excluded.move_type ELSE NULL END`
 )
 
 // CashflowOverrideRejection reports whether err is a client mistake in the patch, and its fixed
@@ -200,8 +202,9 @@ func readCashflowOverride(ctx context.Context, conn *sql.Conn, id string) (cashf
 		month    sql.NullInt64
 		kind     sql.NullString
 		reviewed sql.NullInt64
+		moveType sql.NullString
 	)
-	err := conn.QueryRowContext(ctx, cashflowOverrideReadSQL, id).Scan(&category, &month, &kind, &reviewed)
+	err := conn.QueryRowContext(ctx, cashflowOverrideReadSQL, id).Scan(&category, &month, &kind, &reviewed, &moveType)
 	if errors.Is(err, sql.ErrNoRows) {
 		return cashflowOverrideState{}, nil
 	}
@@ -220,6 +223,10 @@ func readCashflowOverride(ctx context.Context, conn *sql.Conn, id string) (cashf
 	if reviewed.Valid {
 		b := reviewed.Int64 != 0
 		st.Reviewed = &b
+	}
+	// Read the type only under a stored move kind, as the loader does, so a stale type never comes back.
+	if kind.Valid && kind.String == kindMove && moveType.Valid {
+		st.MoveType = moveType.String
 	}
 	return st, nil
 }
@@ -241,7 +248,11 @@ func writeCashflowOverrideLocked(ctx context.Context, conn *sql.Conn, id string,
 	if st.Reviewed != nil && *st.Reviewed {
 		reviewed = cashflowReviewedStored
 	}
-	if _, err := conn.ExecContext(ctx, cashflowOverrideUpsertSQL, id, st.Category, stamp, month, kind, reviewed); err != nil {
+	var moveType any
+	if st.Kind != nil && *st.Kind == kindMove && st.MoveType != "" {
+		moveType = st.MoveType
+	}
+	if _, err := conn.ExecContext(ctx, cashflowOverrideUpsertSQL, id, st.Category, stamp, month, kind, reviewed, moveType); err != nil {
 		return fmt.Errorf("upsert override: %w", err)
 	}
 	return nil
@@ -311,7 +322,7 @@ func cashflowStoredOverride(cur cashflowOverrideState) *cashflowOverride {
 	if cur.Category == "" && cur.MonthOffset == nil && cur.Kind == nil && cur.Reviewed == nil {
 		return nil
 	}
-	return &cashflowOverride{Category: cur.Category, MonthOffset: cur.MonthOffset, Kind: cur.Kind, Reviewed: cur.Reviewed}
+	return &cashflowOverride{Category: cur.Category, MonthOffset: cur.MonthOffset, Kind: cur.Kind, Reviewed: cur.Reviewed, MoveType: cur.MoveType}
 }
 
 // cashflowNaturalKind is the row's kind without rules, without the owner's kind override and
