@@ -193,7 +193,7 @@ func (s *Service) recordProviderReady(ctx context.Context, now string) error {
 	if err != nil {
 		return err
 	}
-	if readyAt != "" || itemID != s.Config.Cashflow.ProviderItemID || s.providerItemHeld() == "" {
+	if readyAt != "" || itemID != s.Config.Cashflow.ProviderItemID || !s.providerVariablesSet() || !s.providerListed(itemID) {
 		return nil
 	}
 	facts, err := s.providerReadyFactsFor(ctx, itemID, activatedAt, now)

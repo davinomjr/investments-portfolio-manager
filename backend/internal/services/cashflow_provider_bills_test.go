@@ -5,7 +5,7 @@ import "testing"
 // A card of the active provider item has bills whose totals are not reais, so none of them appears.
 func TestCashflowSummaryActiveItemCardBillsHidden(t *testing.T) {
 	svc := cfBillsFixture(t)
-	svc.providerActiveItem = cashflowLoadItem
+	cashflowMarkReady(t, svc, cashflowLoadItem)
 	s := cfSumMust(t, svc)
 	for _, b := range s.Bills {
 		if b.AccountID == cfBillsCardID {

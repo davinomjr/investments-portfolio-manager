@@ -31,6 +31,17 @@ func cashflowProviderNotListedWarnings(d cashflowData) []models.CashflowWarning 
 	}}
 }
 
+// cashflowProviderNotReadyWarnings reports a connected provider account whose figures are not counted yet. Code only.
+func cashflowProviderNotReadyWarnings(d cashflowData) []models.CashflowWarning {
+	if d.ProviderHeld == "" {
+		return nil
+	}
+	return []models.CashflowWarning{{
+		Code:    models.CashflowWarningProviderNotReady,
+		Message: "The provider account is connected but not ready yet, so its figures are not counted.",
+	}}
+}
+
 // cashflowHeldOutWarnings reports the held-out items. Counts only: no item or account id, no amounts.
 func cashflowHeldOutWarnings(d cashflowData) []models.CashflowWarning {
 	if len(d.HeldOutItems) == 0 {
@@ -161,7 +172,7 @@ func (s *Service) cashflowObservability(ctx context.Context, d cashflowData, row
 	if err := s.DB.QueryRowContext(ctx, cashflowOrphanOverridesSQL).Scan(&out.OrphanOverrides); err != nil {
 		return models.CashflowObservability{}, err
 	}
-	if err := s.DB.QueryRowContext(ctx, cashflowOverrideNotInSeedSQL, s.providerItemHeld()).Scan(&out.OverrideCategoriesNotInSeed); err != nil {
+	if err := s.DB.QueryRowContext(ctx, cashflowOverrideNotInSeedSQL, d.ProviderHeld).Scan(&out.OverrideCategoriesNotInSeed); err != nil {
 		return models.CashflowObservability{}, err
 	}
 	return out, nil

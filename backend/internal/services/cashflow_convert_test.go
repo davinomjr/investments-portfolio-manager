@@ -33,7 +33,7 @@ func cashflowConvertFixture(t *testing.T, provider, active bool) (*Service, stri
 		svc.Config.Cashflow.ProviderItemID = cashflowLoadItem
 	}
 	if active {
-		svc.providerActiveItem = cashflowLoadItem
+		cashflowMarkReady(t, svc, cashflowLoadItem)
 	}
 	return svc, path
 }

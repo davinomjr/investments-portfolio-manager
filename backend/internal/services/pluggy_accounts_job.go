@@ -165,9 +165,10 @@ func (s *Service) runPluggyAccountsJob(ctx context.Context, jobID int64) error {
 	// when that is empty is /identity tried, for each healthy item.
 	// An item with a foreign account contributes no documents, to this set or to /identity.
 	var ownItems []healthyItem
-	providerHeld := s.providerItemHeld()
+	// The configured provider item is out whether it is held or ready: it is listed (healthy) and has a dollar account.
+	providerID := s.Config.Cashflow.ProviderItemID
 	for _, h := range healthy {
-		if !h.accounts.ForeignAccount && h.itemID != providerHeld {
+		if !h.accounts.ForeignAccount && h.itemID != providerID {
 			ownItems = append(ownItems, h)
 		}
 	}
