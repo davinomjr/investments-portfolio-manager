@@ -12,6 +12,7 @@ import (
 
 	"investments-portfolio-manager/backend/internal/db"
 	"investments-portfolio-manager/backend/internal/models"
+	"investments-portfolio-manager/backend/internal/testfixture"
 )
 
 // Fake data only. Needles and categories are made up.
@@ -385,4 +386,54 @@ func TestCashflowRuleFactsKeepsMatchOutOfLogs(t *testing.T) {
 			t.Errorf("log contains match text %q: %s", needle, logs.String())
 		}
 	}
+}
+
+// A create and an edit return the facts of the rule they saved; they must match what the list reports.
+func TestCashflowRuleWriteReturnsFactsOfFittingRule(t *testing.T) {
+	ctx := context.Background()
+	svc, spendName := cashflowWriteSetup(t)
+	match := testfixture.Description("spend")
+	created, err := svc.CreateCashflowRule(ctx, cashflowRuleParse(t, cashflowRuleBody(t, map[string]any{
+		"match": match, "account_type": "BANK", "result": map[string]any{"category": spendName},
+	})))
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if created.Rule.Facts == nil || created.Rule.Facts.Fits < 1 {
+		t.Fatalf("created facts = %+v, want fits of at least 1", created.Rule.Facts)
+	}
+	if want := factsListed(t, svc, created.Rule.ID); *created.Rule.Facts != want {
+		t.Fatalf("created facts = %+v, list has %+v", *created.Rule.Facts, want)
+	}
+
+	edit := cashflowRuleEditBody(t, map[string]any{
+		"match": match, "account_type": "BANK", "result": map[string]any{}, "new_category": cashflowRuleEditSecondCat,
+		"revision": created.Rule.Revision,
+	})
+	updated, err := svc.UpdateCashflowRule(ctx, created.Rule.ID, edit)
+	if err != nil {
+		t.Fatalf("update: %v", err)
+	}
+	if updated.Rule.Facts == nil || updated.Rule.Facts.Fits < 1 {
+		t.Fatalf("updated facts = %+v, want fits of at least 1", updated.Rule.Facts)
+	}
+	if want := factsListed(t, svc, updated.Rule.ID); *updated.Rule.Facts != want {
+		t.Fatalf("updated facts = %+v, list has %+v", *updated.Rule.Facts, want)
+	}
+}
+
+// factsListed is the facts the rules list reports for the valid rule with id.
+func factsListed(t *testing.T, svc *Service, id string) models.CashflowRuleFacts {
+	t.Helper()
+	list, err := svc.CashflowRulesList(context.Background())
+	if err != nil {
+		t.Fatalf("CashflowRulesList: %v", err)
+	}
+	for _, r := range list.Rules {
+		if r.ID == id && r.Facts != nil {
+			return *r.Facts
+		}
+	}
+	t.Fatalf("rule %s has no facts in the list", id)
+	return models.CashflowRuleFacts{}
 }

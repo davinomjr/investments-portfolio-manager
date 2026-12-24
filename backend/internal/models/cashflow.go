@@ -244,8 +244,7 @@ type CashflowRuleView struct {
 }
 
 // CashflowRuleFacts says what a rule fits and why it decides none of some rows. Fits is the sum of the
-// other five: each row it fits and does not decide counts once, under the first of Edited, Protected,
-// Future and Newer that applies.
+// other five; each fitted, undecided row counts once, under the first of Edited, Protected, Future, Newer.
 type CashflowRuleFacts struct {
 	Fits      int `json:"fits"`
 	Decided   int `json:"decided"`
