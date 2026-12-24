@@ -183,3 +183,21 @@ func TestSwitchOneProviderAccountIncompleteStaysBaseline(t *testing.T) {
 		t.Errorf("summary with one provider account incomplete differs from the baseline")
 	}
 }
+
+// A full fetch of the provider account that returns no rows completes, opens nothing and leaves the baseline.
+func TestSwitchFullFetchWithNoRowsStaysBaseline(t *testing.T) {
+	cbDown := false
+	env := readyJobEnv(t, false, &cbDown)
+	env.fake.configure(func(f *accountsJobFake) {
+		f.txPages[readyJobDollarAcc] = map[string]string{"": accountsJobTxPage("")}
+	})
+	if out := env.runJob(); out.status != "completed" {
+		t.Fatalf("sync with no provider rows: status %q detail %q", out.status, out.detail)
+	}
+	if switchReadyStamp(t, env) != "" {
+		t.Fatalf("gate opened with no RSU row")
+	}
+	if got, want := switchSummary(t, env), switchBaseline(t, env); got != want {
+		t.Errorf("summary after a full fetch with no rows differs from the baseline")
+	}
+}
