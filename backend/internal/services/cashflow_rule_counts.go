@@ -23,8 +23,9 @@ func (d cashflowData) cashflowRuleCounts(rows []cashflowClassified) []models.Cas
 		if id := row.Result.RuleID; id != "" {
 			i := index[id]
 			out[i].Applied++
+			// Without rules the whole classifier runs, so a provider row of step 6 is not counted, as it would not be.
 			in.Rules = nil
-			if !cashflowSameOutcome(classifyCashflowNoRule(in), row.Result) {
+			if !cashflowSameOutcome(classifyCashflow(in), row.Result) {
 				out[i].Changed++
 			}
 			continue
