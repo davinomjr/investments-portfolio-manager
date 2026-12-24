@@ -349,7 +349,7 @@ type CashflowMoveLine struct {
 }
 
 // CashflowReview counts the rows waiting for the owner. ByReason has every known reason except
-// no_reais_amount, which is present only while a row has it.
+// no_reais_amount and exchange_rate_missing, which are present only while a row has them.
 type CashflowReview struct {
 	Total    int            `json:"total"`
 	ByReason map[string]int `json:"by_reason"`

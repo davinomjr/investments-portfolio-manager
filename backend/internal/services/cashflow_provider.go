@@ -12,20 +12,26 @@ import (
 // else "". A held item is out of every figure until a later step makes it active.
 func (s *Service) providerItemHeld() string {
 	id := s.Config.Cashflow.ProviderItemID
-	if id == "" {
+	if id == "" || id == s.providerActiveItem || !s.providerListed(id) {
 		return ""
 	}
+	return id
+}
+
+// providerListed reports whether the item id is among the connected items.
+func (s *Service) providerListed(id string) bool {
 	for _, listed := range s.Config.PluggyItemIDs {
 		if listed == id {
-			return id
+			return true
 		}
 	}
-	return ""
+	return false
 }
 
 // providerNotListed reports a configured provider account whose item is not in the connected items. The feature is off.
 func (s *Service) providerNotListed() bool {
-	return s.Config.Cashflow.ProviderItemID != "" && s.providerItemHeld() == ""
+	id := s.Config.Cashflow.ProviderItemID
+	return id != "" && !s.providerListed(id)
 }
 
 // positionItemIDs are the connected items the positions sync reads. The provider item is skipped whenever its id is

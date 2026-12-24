@@ -56,6 +56,8 @@ const (
 	reasonUncategorized       = "uncategorized"
 	// A row with no amount in reais; it is in no total whatever its kind, rule or status.
 	reasonNoReaisAmount = "no_reais_amount"
+	// A dollar row with no usable rate yet; it leaves the queue once a rate exists.
+	reasonExchangeRateMissing = "exchange_rate_missing"
 )
 
 // Account types as the Pluggy API spells them. Matched exactly, not case-folded.
@@ -104,8 +106,12 @@ type cashflowRow struct {
 	OwnTransfer           bool
 	// The stored currency, empty when Pluggy sent none. Readers apply the default; the loader does not.
 	Currency string
+	// Set on a row of the active provider item in an account that is not in reais. Only a row in reais has an amount.
+	ActiveForeign bool
 	// Nil when Pluggy sends no installment plan for the row.
 	InstallmentNumber, TotalInstallments *int
+	// Set by the loader on a dollar row of a foreign account; the classifier then uses it instead of the amount.
+	Conversion *cashflowConversion
 }
 
 // cashflowOverride is the owner's edit to one row. An empty Category is unset.
@@ -168,6 +174,10 @@ type cashflowResult struct {
 // account-currency amount is reais when Pluggy sent it; otherwise only a reais row has one. In any
 // other account only a reais row has one, and its own amount is used, never the account amount.
 func cashflowReaisAmount(accountCurrency string, row cashflowRow) (float64, bool) {
+	// An empty currency is unknown here, so it never counts as reais, and the account amount is not reais.
+	if row.ActiveForeign {
+		return row.Amount, row.Currency == defaultCurrency
+	}
 	rowReais := currencyOrDefault(row.Currency) == defaultCurrency
 	if currencyOrDefault(accountCurrency) == defaultCurrency && row.AmountAccountCurrency != nil {
 		return *row.AmountAccountCurrency, true
@@ -176,6 +186,16 @@ func cashflowReaisAmount(accountCurrency string, row cashflowRow) (float64, bool
 		return row.Amount, true
 	}
 	return 0, false
+}
+
+// cashflowReaisCents is the row's reais amount in centavos and whether it has one. A converted row uses its
+// converted amount; a missing rate leaves it without one.
+func cashflowReaisCents(accountCurrency string, row cashflowRow) (int64, bool) {
+	if row.Conversion != nil {
+		return row.Conversion.Cents, row.Conversion.HasRate
+	}
+	amount, ok := cashflowReaisAmount(accountCurrency, row)
+	return cashflowCentavos(amount), ok
 }
 
 // cashflowReviewableCurrency reports a currency the page does not convert. Only its row with no reais
@@ -187,13 +207,17 @@ func cashflowReviewableCurrency(row cashflowRow) bool {
 
 // cashflowNoAmountResult is the result of a row with no reais amount. It takes no kind, rule or status.
 func cashflowNoAmountResult(in cashflowInput) (cashflowResult, bool) {
-	if _, ok := cashflowReaisAmount(in.AccountCurrency, in.Row); ok {
+	if _, ok := cashflowReaisCents(in.AccountCurrency, in.Row); ok {
 		return cashflowResult{}, false
+	}
+	reason := reasonNoReaisAmount
+	if in.Row.Conversion != nil {
+		reason = reasonExchangeRateMissing
 	}
 	month, date := cashflowEffectiveDate(in.Row.Date, cashflowMonthOffset(in.Override))
 	return cashflowResult{
 		Bucket:         bucketNotCounted,
-		ReviewReason:   reasonNoReaisAmount,
+		ReviewReason:   reason,
 		EffectiveMonth: month,
 		EffectiveDate:  date,
 		NoAmount:       true,
@@ -234,8 +258,7 @@ func classifyCashflowNoRule(in cashflowInput) cashflowResult {
 	if res, ok := cashflowNoAmountResult(in); ok {
 		return res
 	}
-	amount, _ := cashflowReaisAmount(in.AccountCurrency, in.Row)
-	cents := cashflowCentavos(amount)
+	cents, _ := cashflowReaisCents(in.AccountCurrency, in.Row)
 	if in.AccountType == accountTypeCredit {
 		cents = -cents
 	}
