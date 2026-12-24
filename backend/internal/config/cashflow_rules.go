@@ -7,9 +7,6 @@ import (
 	"io"
 	"regexp"
 	"strings"
-	"unicode/utf8"
-
-	"investments-portfolio-manager/backend/internal/textfold"
 )
 
 // CashflowRulesEnv is the variable holding the description rules. The database package names it in startup errors.
@@ -56,6 +53,29 @@ type cashflowRuleJSON struct {
 	Category    *string         `json:"category"`
 }
 
+// fields maps the wire shape to the shared check. A present key with an empty value keeps its Has flag set.
+func (w cashflowRuleJSON) fields(duplicateID bool) RuleFields {
+	f := RuleFields{
+		ID:          w.ID,
+		Match:       w.Match,
+		AccountType: w.AccountType,
+		DuplicateID: duplicateID,
+	}
+	if w.Direction != nil {
+		f.HasDirection = true
+		f.Direction = *w.Direction
+	}
+	if w.Class != nil {
+		f.HasClass = true
+		f.Class = *w.Class
+	}
+	if w.Category != nil {
+		f.HasCategory = true
+		f.Category = *w.Category
+	}
+	return f
+}
+
 // cashflowRuleKeys are the only keys a rule may carry. encoding/json matches keys case-insensitively, so the scan checks exact spelling.
 var cashflowRuleKeys = map[string]bool{
 	"id": true, "match": true, "account_type": true, "direction": true, "class": true, "category": true,
@@ -93,46 +113,19 @@ func loadCashflowRules(getenv func(string) string) ([]CashflowRule, error) {
 		if err := fields.Decode(&wire); err != nil {
 			return nil, ruleError(index, "unknown key or wrong value type")
 		}
-		if !ruleIDPattern.MatchString(wire.ID) {
-			return nil, ruleError(index, "id missing or invalid")
-		}
-		if ids[wire.ID] {
-			return nil, ruleError(index, "duplicate id")
+		values := wire.fields(ids[wire.ID])
+		if problem := CheckRuleFields(values, RuleFromVariable); problem != "" {
+			return nil, ruleError(index, problem)
 		}
 		ids[wire.ID] = true
-		if utf8.RuneCountInString(strings.TrimSpace(textfold.Fold(wire.Match))) < ruleMinMatchRunes {
-			return nil, ruleError(index, "match missing or under 3 characters")
-		}
-		if wire.AccountType != RuleAccountBank && wire.AccountType != RuleAccountCredit {
-			return nil, ruleError(index, "account_type missing or invalid")
-		}
-		rule := CashflowRule{
-			ID:          wire.ID,
-			Match:       wire.Match,
-			AccountType: wire.AccountType,
-		}
-		if wire.Direction != nil {
-			if *wire.Direction != RuleDirectionDebit && *wire.Direction != RuleDirectionCredit {
-				return nil, ruleError(index, "invalid direction")
-			}
-			rule.Direction = *wire.Direction
-		}
-		if wire.Class != nil {
-			if *wire.Class == "" {
-				return nil, ruleError(index, "unknown class")
-			}
-			rule.Class = *wire.Class
-		}
-		if wire.Category != nil {
-			if *wire.Category == "" {
-				return nil, ruleError(index, "unknown category")
-			}
-			rule.Category = *wire.Category
-		}
-		if rule.Class == "" && rule.Category == "" {
-			return nil, ruleError(index, "no effect: set class or category")
-		}
-		rules = append(rules, rule)
+		rules = append(rules, CashflowRule{
+			ID:          values.ID,
+			Match:       values.Match,
+			AccountType: values.AccountType,
+			Direction:   values.Direction,
+			Class:       values.Class,
+			Category:    values.Category,
+		})
 	}
 	return rules, nil
 }
