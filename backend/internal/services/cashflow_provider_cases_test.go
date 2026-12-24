@@ -128,3 +128,39 @@ func TestSwitchOnNinetyDayOutageLosesNoRSU(t *testing.T) {
 		t.Errorf("RSU income after the outage = %d centavos, want %d (no row lost, the new arrival included)", got, want)
 	}
 }
+
+// The same RSU arrivals, one per month across three months, in two orders on the provider page give the same
+// summary, and the RSU income equals the arrivals.
+func TestSwitchGeneratedArrivalsOrderIndependent(t *testing.T) {
+	ids := []string{"tx-ready-rsu-a", "tx-ready-rsu-b", "tx-ready-rsu-c", "tx-ready-rsu-d"}
+	dates := []string{"2026-10-05T15:00:00.000Z", "2026-11-08T15:00:00.000Z", "2026-11-20T15:00:00.000Z", "2026-12-05T15:00:00.000Z"}
+	reverse := func(s []string) []string {
+		out := make([]string, len(s))
+		for i := range s {
+			out[len(s)-1-i] = s[i]
+		}
+		return out
+	}
+	run := func(ids, dates []string) (string, int64) {
+		cbDown := false
+		env := readyJobEnv(t, false, &cbDown)
+		switchSetTurn(t, env, true)
+		switchPutDollarRows(env, ids, dates)
+		if out := env.runJob(); out.status != "completed" {
+			t.Fatalf("sync: status %q detail %q", out.status, out.detail)
+		}
+		if switchReadyStamp(t, env) == "" {
+			t.Fatalf("gate not open with the RSU arrivals")
+		}
+		return switchSummary(t, env), switchRSUTotal(t, env)
+	}
+	gotA, rsuA := run(ids, dates)
+	gotB, rsuB := run(reverse(ids), reverse(dates))
+	const rsuEachCents = 5100 // 10 dollars at the fake rate 5.10
+	if want := int64(len(ids) * rsuEachCents); rsuA != want || rsuB != want {
+		t.Errorf("RSU income = %d and %d centavos, want %d for both orders", rsuA, rsuB, want)
+	}
+	if gotA != gotB {
+		t.Errorf("summary differs between the two orders of the same arrivals")
+	}
+}
