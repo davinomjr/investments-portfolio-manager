@@ -67,6 +67,15 @@ export function formatBrl(cents: number | null): string {
   return `${signPrefix(reais)}R$ ${groupThousands(Math.abs(reais), THOUSANDS_SEPARATOR)}`;
 }
 
+// Dollar cents of a foreign account row, in the same separators as formatBrl: 123456 → "US$ 1.234,56".
+export function formatUsd(cents: number | null): string {
+  if (!isDisplayable(cents)) return NO_VALUE;
+  const magnitude = Math.abs(cents);
+  const whole = groupThousands(Math.floor(magnitude / CENTAVOS_PER_REAL), THOUSANDS_SEPARATOR);
+  const fraction = String(magnitude % CENTAVOS_PER_REAL).padStart(2, "0");
+  return `${signPrefix(cents)}US$ ${whole}${DECIMAL_SEPARATOR}${fraction}`;
+}
+
 // Thousands with one decimal, for the 12-month table: 1230000 → "12,3k".
 export function formatThousands(cents: number | null): string {
   if (!isDisplayable(cents)) return NO_VALUE;

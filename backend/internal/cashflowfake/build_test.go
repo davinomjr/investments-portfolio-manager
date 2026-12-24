@@ -131,6 +131,43 @@ func TestBuildRefusesExistingFile(t *testing.T) {
 	}
 }
 
+// A query string or a file: URI would make the driver open another file than the one created, so the
+// refusal must come before anything is created, and the existing file must stay as it is.
+func TestBuildRefusesDriverURIPaths(t *testing.T) {
+	day, err := ParseToday(testToday())
+	if err != nil {
+		t.Fatalf("parse today: %v", err)
+	}
+	for _, suffix := range []string{"?x=1", "?mode=rw"} {
+		t.Run(suffix, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, testDBFile)
+			if err := os.WriteFile(path, []byte("existing"), 0o600); err != nil {
+				t.Fatalf("write existing file: %v", err)
+			}
+			_, err := Build(context.Background(), Options{DBPath: path + suffix, Today: day})
+			if err == nil || err.Error() != errPathURI {
+				t.Fatalf("error = %v, want %q", err, errPathURI)
+			}
+			if got, err := os.ReadFile(path); err != nil || string(got) != "existing" {
+				t.Fatalf("existing file changed: %q, %v", got, err)
+			}
+			if _, err := os.Stat(path + suffix); !os.IsNotExist(err) {
+				t.Fatalf("a file named with the query was created: %v", err)
+			}
+		})
+	}
+	dir := t.TempDir()
+	uri := "file:" + filepath.Join(dir, testDBFile)
+	if _, err := Build(context.Background(), Options{DBPath: uri, Today: day}); err == nil || err.Error() != errPathURI {
+		t.Fatalf("file: path error = %v, want %q", err, errPathURI)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 0 {
+		t.Fatalf("file: path created %d entries in the directory: %v", len(entries), err)
+	}
+}
+
 func TestBuildRemovesFileWhenSyncFails(t *testing.T) {
 	saved := syncJob
 	syncJob = func(context.Context, *sql.DB, *services.Service) error {

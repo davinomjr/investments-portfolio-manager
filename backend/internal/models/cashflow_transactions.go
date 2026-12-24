@@ -33,6 +33,12 @@ type CashflowTransaction struct {
 	CardPurchase bool `json:"card_purchase"`
 	// NoAmount is set when the row has no amount in reais. Its cents are written as null.
 	NoAmount bool `json:"-"`
+	// DollarCents is the dollar amount of a dollar row of a foreign account, signed; absent for other rows.
+	DollarCents *int64 `json:"dollar_cents,omitempty"`
+	// Rate is the stored buy rate the row converts with; absent when no rate exists.
+	Rate *string `json:"rate,omitempty"`
+	// RateProvisional is true while the rate is the last one before the row's day, until a later rate is stored.
+	RateProvisional *bool `json:"rate_provisional,omitempty"`
 }
 
 // cashflowTransactionPlain drops the method set, so MarshalJSON can encode the same fields.

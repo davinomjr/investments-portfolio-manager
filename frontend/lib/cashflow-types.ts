@@ -33,6 +33,12 @@ export const WARNING_CODE = {
   UNPARSED_DATES: "unparsed_dates",
   RULE_SKIPPED: "rule_skipped",
   FOREIGN_ACCOUNT_HELD_OUT: "foreign_account_held_out",
+  PROVIDER_NOT_LISTED: "provider_item_not_listed",
+  PROVIDER_NOT_READY: "provider_item_not_ready",
+  PROVIDER_RSU_STALE: "provider_rsu_stale",
+  PROVIDER_RATE_MISSING: "provider_rate_missing",
+  PROVIDER_CONVERSION_UNMATCHED: "provider_conversion_unmatched",
+  PROVIDER_DOUBLE_COUNT: "provider_double_count",
 } as const;
 export type WarningCode = (typeof WARNING_CODE)[keyof typeof WARNING_CODE];
 
@@ -333,6 +339,11 @@ export type CashflowTransaction = {
   move_types: MoveType[];
   // A card debit: the one move row that may stay untyped ("Other moves (manual)").
   card_purchase: boolean;
+  // Converted rows of the foreign account only; absent from an older backend and for other rows.
+  // dollar_cents is signed like cents; rate is the stored decimal text, absent when no rate exists.
+  dollar_cents?: number | null;
+  rate?: string | null;
+  rate_provisional?: boolean | null;
 };
 
 export type CashflowTransactionsPage = {

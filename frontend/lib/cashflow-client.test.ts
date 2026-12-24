@@ -44,6 +44,8 @@ describe("URL building", () => {
       "/cashflow/transactions?month=2026-03&category=fake-cat&bucket=spending&page=2&page_size=50",
     ],
     [{ ruleId: "rule-fake-1", page: 2, pageSize: 100 }, "/cashflow/transactions?rule_id=rule-fake-1&page=2&page_size=100"],
+    [{ doubleCount: true, pageSize: 100 }, "/cashflow/transactions?double_count=1&page_size=100"],
+    [{ doubleCount: false }, "/cashflow/transactions"],
   ])("transactionsUrl(%j) builds the query in a fixed order", (filter, path) => {
     expect(transactionsUrl(filter)).toBe(`${API_BASE}${path}`);
   });

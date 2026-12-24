@@ -123,11 +123,20 @@ export function banner(status: CashflowStatus): Banner | null {
 }
 
 // Owner-facing wording for codes the page words itself. Unknown codes keep the server message.
-const FOREIGN_HELD_OUT_TEXT = "A connected item has accounts in another currency, so its rows are left out of every figure. Accounts left out:";
+// The held-out text covers a held item with no foreign account too: a provider item can be held while not ready.
+const WARNING_TEXT: Partial<Record<WarningCode, string>> = {
+  [WARNING_CODE.FOREIGN_ACCOUNT_HELD_OUT]: "A connected item is left out of every figure until its rows can be counted. Accounts left out:",
+  [WARNING_CODE.PROVIDER_NOT_LISTED]: "A provider account is set up, but its item is not connected, so it is left out of every figure.",
+  [WARNING_CODE.PROVIDER_NOT_READY]: "The provider account is connected but not ready yet, so its figures are not counted yet.",
+  [WARNING_CODE.PROVIDER_RSU_STALE]: "No RSU marker has matched a foreign account row for 100 days, so the markers may be out of date.",
+  [WARNING_CODE.PROVIDER_RATE_MISSING]: "Some foreign account rows have no exchange rate yet, so they are left out of every figure.",
+  [WARNING_CODE.PROVIDER_CONVERSION_UNMATCHED]: "Some conversions to reais have no bank credit of the same amount within 5 days.",
+  [WARNING_CODE.PROVIDER_DOUBLE_COUNT]: "Some bank rows from the foreign account have a manual kind that counts their money twice.",
+};
 
 export function warningRows(warnings: CashflowWarning[]): WarningRow[] {
   return warnings.map((warning) => {
-    const base = warning.code === WARNING_CODE.FOREIGN_ACCOUNT_HELD_OUT ? FOREIGN_HELD_OUT_TEXT : warning.message;
+    const base = Object.prototype.hasOwnProperty.call(WARNING_TEXT, warning.code) ? WARNING_TEXT[warning.code] ?? warning.message : warning.message;
     return {
       code: warning.code,
       text: typeof warning.count === "number" ? `${base} (${warning.count})` : base,

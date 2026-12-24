@@ -117,12 +117,21 @@ export function monthOffsetOptions(date: string): MonthOffsetOption[] {
   });
 }
 
+// The server refuses to mark a dollar row reviewed while it has no rate, because it has no amount
+// in reais yet. A dollar row is one the server sent a dollar amount for. Unmarking is always allowed.
+export function markReviewedRefused(row: CashflowTransaction): boolean {
+  const hasDollars = row.dollar_cents !== undefined && row.dollar_cents !== null;
+  const hasRate = typeof row.rate === "string" && row.rate !== "";
+  return hasDollars && !hasRate;
+}
+
 // Mark Reviewed is offered on an unreviewed row, and on a reviewed row whose stored category is
 // a known override category that its effective kind does not take: Mark Reviewed drops that
 // category, so the row can leave the queue. Otherwise a reviewed row gets Mark Unreviewed.
-export function reviewActionFor(row: CashflowTransaction, categories: OverrideCategories): ReviewAction {
-  if (row.override?.reviewed !== true) return REVIEW_ACTION.MARK_REVIEWED;
-  return storedCategoryUnfit(row, categories) ? REVIEW_ACTION.MARK_REVIEWED : REVIEW_ACTION.MARK_UNREVIEWED;
+// Null when the only action would be Mark Reviewed and the server refuses it.
+export function reviewActionFor(row: CashflowTransaction, categories: OverrideCategories): ReviewAction | null {
+  if (row.override?.reviewed === true && !storedCategoryUnfit(row, categories)) return REVIEW_ACTION.MARK_UNREVIEWED;
+  return markReviewedRefused(row) ? null : REVIEW_ACTION.MARK_REVIEWED;
 }
 
 // A stored category is unfit when it is known and the effective kind (the owner's kind, else the
@@ -181,6 +190,12 @@ export function canSaveOverride(row: CashflowTransaction, form: OverrideForm, ca
 
 // The server refuses a kind or move type on a row with no amount in reais; the form says why.
 export const NO_AMOUNT_KIND_HINT = "This row has no amount in reais, so it can't take a kind. Mark it reviewed instead.";
+// Mark Reviewed is hidden on a dollar row with no rate, so the hint says when the row can take a kind.
+const NO_RATE_KIND_HINT = "This row has no amount in reais, so it can't take a kind. It stays until a rate exists.";
+
+export function noAmountKindHint(row: CashflowTransaction): string {
+  return markReviewedRefused(row) ? NO_RATE_KIND_HINT : NO_AMOUNT_KIND_HINT;
+}
 
 function noAmountRefusesKind(row: CashflowTransaction, patch: OverridePatch): boolean {
   if (row.cents !== null) return false;
@@ -190,7 +205,7 @@ function noAmountRefusesKind(row: CashflowTransaction, patch: OverridePatch): bo
 // Hint text under the form when Save is blocked, or null when it is not.
 export function categoryHint(row: CashflowTransaction, form: OverrideForm, categories: OverrideCategories): string | null {
   if (canSaveOverride(row, form, categories)) return null;
-  if (noAmountRefusesKind(row, buildOverridePatch(row, form, REVIEW_ACTION.SAVE, categories))) return NO_AMOUNT_KIND_HINT;
+  if (noAmountRefusesKind(row, buildOverridePatch(row, form, REVIEW_ACTION.SAVE, categories))) return noAmountKindHint(row);
   if (moveTypeMissing(row, form, buildOverridePatch(row, form, REVIEW_ACTION.SAVE, categories))) return "Choose a type for this move to save.";
   if (form.kind === NATURAL_KIND) return "Choose the kind for this category to save.";
   return "Choose a category for this kind to save.";
