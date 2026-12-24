@@ -31,9 +31,13 @@ type CashflowThisMonth struct {
 	Surplus     CashflowCard `json:"surplus"`
 	InvestedNet CashflowCard `json:"invested_net"`
 	// Put in and taken out through the day cut; put in minus taken out equals invested_net.
-	InvestedAppliedCents  int64                       `json:"invested_applied_cents"`
-	InvestedRedeemedCents int64                       `json:"invested_redeemed_cents"`
-	Categories            []CashflowThisMonthCategory `json:"categories"`
+	InvestedAppliedCents  int64 `json:"invested_applied_cents"`
+	InvestedRedeemedCents int64 `json:"invested_redeemed_cents"`
+	// Income by source through the same day cut as the income card; the rest of the card is other categories.
+	SalaryCents      int64                       `json:"salary_cents"`
+	RSUCents         int64                       `json:"rsu_cents"`
+	OtherIncomeCents int64                       `json:"other_income_cents"`
+	Categories       []CashflowThisMonthCategory `json:"categories"`
 }
 
 type CashflowMonth struct {

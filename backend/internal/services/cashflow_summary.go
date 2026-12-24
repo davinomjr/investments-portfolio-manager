@@ -162,6 +162,9 @@ func cashflowThisMonthModel(sf cashflowSoFar) models.CashflowThisMonth {
 		InvestedNet:           cashflowCardModel(sf.InvestedNet),
 		InvestedAppliedCents:  sf.InvestedAppliedCents,
 		InvestedRedeemedCents: sf.InvestedRedeemedCents,
+		SalaryCents:           sf.SalaryCents,
+		RSUCents:              sf.RSUCents,
+		OtherIncomeCents:      sf.OtherIncomeCents,
 		Categories:            cats,
 	}
 }

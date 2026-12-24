@@ -27,6 +27,8 @@ const (
 	ScenarioRules Scenario = "rules"
 	// ScenarioInvested adds Put In rows over one page and a Taken Out row to this month.
 	ScenarioInvested Scenario = "invested"
+	// ScenarioIncome adds salary, RSU and other income to this month and the last full month, with a negative income row and a pending row moved back into this month.
+	ScenarioIncome Scenario = "income"
 )
 
 const (
@@ -82,7 +84,7 @@ func ParseScenario(s string) (Scenario, error) {
 	sc := Scenario(s)
 	switch sc {
 	case ScenarioHealthy, ScenarioFailed, ScenarioRunning, ScenarioStale, ScenarioUnhealthy,
-		ScenarioItemOnly, ScenarioPartialAccounts, ScenarioDueNow, ScenarioReview, ScenarioRules, ScenarioInvested,
+		ScenarioItemOnly, ScenarioPartialAccounts, ScenarioDueNow, ScenarioReview, ScenarioRules, ScenarioInvested, ScenarioIncome,
 		ScenarioProviderOff, ScenarioProviderNotReady, ScenarioProviderReady, ScenarioProviderMissingRate, ScenarioProviderWarned:
 		return sc, nil
 	}
@@ -131,6 +133,8 @@ func Apply(ctx context.Context, database *sql.DB, scenario Scenario, now time.Ti
 		return addRulesRows(ctx, database, now)
 	case ScenarioInvested:
 		return addInvested(ctx, database, now)
+	case ScenarioIncome:
+		return addIncome(ctx, database, now)
 	case ScenarioProviderOff:
 		return nil
 	case ScenarioProviderNotReady, ScenarioProviderReady, ScenarioProviderMissingRate, ScenarioProviderWarned:
