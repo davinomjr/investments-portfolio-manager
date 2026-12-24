@@ -216,7 +216,7 @@ func TestMigrateTransactionTablesHaveExactColumns(t *testing.T) {
 			"total_installments", "bill_id", "own_transfer", "payment_method",
 			"payee_mcc", "operation_type", "updated_at", "synced_at", "source_class",
 		},
-		"transaction_overrides": {"transaction_id", "category", "updated_at", "month_offset", "kind", "reviewed"},
+		"transaction_overrides": {"transaction_id", "category", "updated_at", "month_offset", "kind", "reviewed", "move_type"},
 		"credit_card_bills": {
 			"id", "account_id", "due_date", "closing_date", "total_amount",
 			"minimum_payment", "currency", "updated_at", "synced_at",
