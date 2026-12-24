@@ -56,9 +56,8 @@ func newCashflowFactsScan(d cashflowData, rows []cashflowClassified) cashflowFac
 	return s
 }
 
-// at counts the rows d.Rules[index] fits. Each row that fits but that the rule does not
-// decide counts once, under the first part that applies: edited by hand, protected, future, or covered by a
-// newer rule. The parts add up to Fits. Rules are newest first, so the rules before index are the newer ones.
+// at counts the rows d.Rules[index] fits. A fitted row the rule does not decide counts once, under the
+// first part that applies: edited by hand, protected, future, or covered by a newer rule (before index).
 // NotNeeded needs a decided row and no decided row, posted or committed, that changes without this rule.
 func (s cashflowFactsScan) at(index int) models.CashflowRuleFacts {
 	rule := s.d.Rules[index]
