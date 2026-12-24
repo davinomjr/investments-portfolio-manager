@@ -317,6 +317,8 @@ export type CashflowTransaction = {
   status: TransactionStatus;
   override: CashflowTransactionOverride | null;
   rule_id: string | null;
+  // The deciding rule's match text, shown in place of its id.
+  rule_match: string | null;
   // The move types this row can take, from the server; empty when it takes none.
   move_types: MoveType[];
   // A card debit: the one move row that may stay untyped ("Other moves (manual)").
@@ -378,10 +380,17 @@ export type Outputs = {
   invested_unreliable: boolean;
 };
 
+// The startup import of CASHFLOW_RULES. Rule is the 1-based rule that failed validation, or 0 when none is named.
+export type CashflowRulesImport = {
+  failed: boolean;
+  rule: number;
+};
+
 export type CashflowSummary = {
   status: CashflowStatus;
   warnings: CashflowWarning[];
   invested_unreliable: boolean;
+  rules_import?: CashflowRulesImport;
   this_month: ThisMonth;
   months: MonthSummary[];
   month_review: Record<string, MonthReview>;

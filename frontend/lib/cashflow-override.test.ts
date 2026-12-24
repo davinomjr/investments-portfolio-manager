@@ -45,6 +45,7 @@ function row(overrides: Partial<CashflowTransaction> = {}): CashflowTransaction 
     status: "POSTED",
     override: null,
     rule_id: null,
+    rule_match: null,
     move_types: [],
     card_purchase: false,
     ...overrides,

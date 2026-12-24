@@ -121,8 +121,9 @@ func cashflowTransactionView(r cashflowClassified, acc cashflowAccount) models.C
 		CardPurchase:   cashflowCardPurchase(in.AccountType, in.Row.Type),
 	}
 	if res.RuleID != "" {
-		id := res.RuleID
+		id, match := res.RuleID, res.RuleMatch
 		view.RuleID = &id
+		view.RuleMatch = &match
 	}
 	if o := in.Override; o != nil {
 		view.Override = &models.CashflowTransactionOverride{

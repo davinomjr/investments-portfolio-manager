@@ -190,13 +190,21 @@ const (
 	CashflowWarningRuleSkipped              CashflowWarningCode = "rule_skipped"
 )
 
-// CashflowRuleCounts reports one description rule over all months. It carries the rule id only.
-// Skipped counts rows the rule would decide but for a category-only edit.
+// CashflowRuleCounts reports one description rule over all months. Match is its text, returned to the
+// authenticated owner only. Skipped counts rows the rule would decide but for a category-only edit.
 type CashflowRuleCounts struct {
 	ID      string `json:"id"`
+	Match   string `json:"match"`
 	Applied int    `json:"applied"`
 	Changed int    `json:"changed"`
 	Skipped int    `json:"skipped"`
+}
+
+// CashflowRulesImport reports the startup import of CASHFLOW_RULES. Rule is the 1-based rule that failed
+// validation, or 0 when no rule is named (a database error or a malformed value).
+type CashflowRulesImport struct {
+	Failed bool `json:"failed"`
+	Rule   int  `json:"rule"`
 }
 
 // CashflowObservability counts data the classifier could not place cleanly. All counts are
@@ -219,7 +227,7 @@ type CashflowObservabilityAccount struct {
 	HasTransactions        bool   `json:"has_transactions"`
 }
 
-// CashflowWarning is a notice. Message carries no configured values, except a skipped rule's match text; Count is
+// CashflowWarning is a notice. Message carries no configured values, except a rule's match text; Count is
 // set only where a number of items is meaningful.
 type CashflowWarning struct {
 	Code    CashflowWarningCode `json:"code"`
@@ -244,6 +252,7 @@ type CashflowSummary struct {
 	Observability      CashflowObservability          `json:"observability"`
 	OverrideCategories CashflowOverrideCategories     `json:"override_categories"`
 	Rules              []CashflowRuleCounts           `json:"rules"`
+	RulesImport        CashflowRulesImport            `json:"rules_import"`
 }
 
 // CashflowOverrideCategories lists the seeded category names an owner override can pick, by

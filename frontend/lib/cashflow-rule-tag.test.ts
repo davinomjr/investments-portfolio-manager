@@ -20,6 +20,7 @@ function transaction(overrides: Partial<CashflowTransaction> = {}): CashflowTran
     status: "COUNTED",
     override: null,
     rule_id: null,
+    rule_match: null,
     move_types: [],
     card_purchase: false,
     ...overrides,
@@ -28,19 +29,19 @@ function transaction(overrides: Partial<CashflowTransaction> = {}): CashflowTran
 
 describe("rule tag", () => {
   it.each([
-    { name: "no rule", ruleId: null, text: null },
-    { name: "empty id", ruleId: "", text: null },
-    { name: "rule id", ruleId: "subscriptions", text: "rule subscriptions" },
-  ])("$name", ({ ruleId, text }) => {
-    expect(ruleTag(ruleId)).toBe(text);
+    { name: "no rule", match: null, text: null },
+    { name: "empty match", match: "", text: null },
+    { name: "rule match text", match: "FAKE SUBSCRIPTION", text: "rule FAKE SUBSCRIPTION" },
+  ])("$name", ({ match, text }) => {
+    expect(ruleTag(match)).toBe(text);
   });
 
   it("puts the rule tag after overridden and before refund", () => {
-    const item = transaction({ rule_id: "card-bill", cents: 500, override: { category: "", month_offset: null, kind: null, reviewed: null } });
-    expect(rowTags(item)).toEqual(["overridden", "rule card-bill", "refund"]);
+    const item = transaction({ rule_id: "card-bill", rule_match: "FAKE CARD BILL", cents: 500, override: { category: "", month_offset: null, kind: null, reviewed: null } });
+    expect(rowTags(item)).toEqual(["overridden", "rule FAKE CARD BILL", "refund"]);
   });
 
   it("shows the rule tag in search results", () => {
-    expect(searchRowView(transaction({ rule_id: "subscriptions" })).tags).toEqual(["rule subscriptions"]);
+    expect(searchRowView(transaction({ rule_id: "subscriptions", rule_match: "FAKE SUBSCRIPTION" })).tags).toEqual(["rule FAKE SUBSCRIPTION"]);
   });
 });

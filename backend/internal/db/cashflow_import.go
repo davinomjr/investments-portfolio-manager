@@ -28,10 +28,20 @@ const (
 
 // CashflowImportError says why CASHFLOW_RULES was not imported. Rule is the 1-based rule a failure belongs to, or 0
 // when it is not tied to one rule. Database is true for a failed statement, whose text is left out.
+// Validation is true when Rule failed the rule check, the only failure the banner may number.
 type CashflowImportError struct {
-	Rule     int
-	Database bool
-	problem  string
+	Rule       int
+	Database   bool
+	Validation bool
+	problem    string
+}
+
+// ValidationRule is the 1-based rule that failed validation, or 0 for every other failure.
+func (e *CashflowImportError) ValidationRule() int {
+	if e.Validation {
+		return e.Rule
+	}
+	return 0
 }
 
 func (e *CashflowImportError) Error() string {
@@ -79,7 +89,7 @@ func ImportCashflowRules(database *sql.DB, raw string) (int, error) {
 	}
 	for i, rule := range rules {
 		if _, problem := ValidateCashflowRule(variableRuleFields(rule), config.RuleFromVariable, kinds); problem != "" {
-			return 0, &CashflowImportError{Rule: i + 1, problem: problem}
+			return 0, &CashflowImportError{Rule: i + 1, Validation: true, problem: problem}
 		}
 	}
 
@@ -129,7 +139,7 @@ func variableRuleFailure(err error) error {
 	}
 	var parseErr *config.RuleError
 	if errors.As(err, &parseErr) {
-		return &CashflowImportError{Rule: parseErr.Index, problem: parseErr.Problem}
+		return &CashflowImportError{Rule: parseErr.Index, Validation: parseErr.Validation, problem: parseErr.Problem}
 	}
 	return &CashflowImportError{problem: invalidValueProblem}
 }

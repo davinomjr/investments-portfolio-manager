@@ -29,6 +29,7 @@ function item(overrides: Partial<CashflowReviewItem> = {}): CashflowReviewItem {
     id: "tx-1",
     account_id: "acc-1",
     rule_id: null,
+    rule_match: null,
     move_types: [],
     card_purchase: false,
     account: "Checking",
@@ -168,8 +169,8 @@ describe("review queue text", () => {
 
 describe("reviewRowView tags", () => {
   it("shows the overridden and rule tags, not refund", () => {
-    const view = reviewRowView(item({ cents: 500, rule_id: "bill_debit", override: { category: "", month_offset: null, kind: null, reviewed: null } }));
-    expect(view.tags).toEqual(["overridden", "rule bill_debit"]);
+    const view = reviewRowView(item({ cents: 500, rule_id: "bill_debit", rule_match: "FAKE BILL TEXT", override: { category: "", month_offset: null, kind: null, reviewed: null } }));
+    expect(view.tags).toEqual(["overridden", "rule FAKE BILL TEXT"]);
   });
 
   it("has no tags for a plain row", () => {

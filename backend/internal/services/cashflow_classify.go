@@ -137,8 +137,9 @@ type cashflowResult struct {
 	Sub, Category, ReviewReason   string
 	EffectiveMonth, EffectiveDate string // YYYY-MM, YYYY-MM-DD
 	Cents                         int64
-	// RuleID is the applied rule's id, empty when no rule decided the row.
-	RuleID string
+	// RuleID is the applied rule's id, empty when no rule decided the row. RuleMatch is its match text.
+	RuleID    string
+	RuleMatch string
 }
 
 // classifyCashflow is pure: the clock is Input.Today and nothing is logged.
@@ -162,6 +163,7 @@ func classifyCashflow(in cashflowInput) cashflowResult {
 	}
 	res := classifyCashflowNoRule(ruled)
 	res.RuleID = rule.Rule.ID
+	res.RuleMatch = rule.Rule.Match
 	return res
 }
 

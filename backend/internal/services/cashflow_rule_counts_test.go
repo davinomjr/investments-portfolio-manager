@@ -41,11 +41,11 @@ func TestCashflowRuleCountsAndWarnings(t *testing.T) {
 	}
 	// Counts run over all months and are reported in configured order.
 	want := []models.CashflowRuleCounts{
-		{ID: casesRuleBillID, Applied: 1, Changed: 1},
-		{ID: casesRuleMerchantID, Applied: 1, Changed: 1, Skipped: 1}, // K06 has an existing category override, so it takes no rule.
-		{ID: casesRuleGrocerID, Applied: 0, Changed: 0, Skipped: 1},   // K03 has an existing category override, so it takes no rule.
-		{ID: "dead_rule", Applied: 0, Changed: 0},
-		{ID: "restate_seed", Applied: 1, Changed: 0},
+		{ID: casesRuleBillID, Match: "issuer c bill", Applied: 1, Changed: 1},
+		{ID: casesRuleMerchantID, Match: "merchant m", Applied: 1, Changed: 1, Skipped: 1}, // K06 has an existing category override, so it takes no rule.
+		{ID: casesRuleGrocerID, Match: "grocer shop", Applied: 0, Changed: 0, Skipped: 1},  // K03 has an existing category override, so it takes no rule.
+		{ID: "dead_rule", Match: "never appears text", Applied: 0, Changed: 0},
+		{ID: "restate_seed", Match: "opening card text", Applied: 1, Changed: 0},
 	}
 	for i := range want {
 		if s.Rules[i] != want[i] {
@@ -61,8 +61,8 @@ func TestCashflowRuleCountsAndWarnings(t *testing.T) {
 		}
 	}
 	wantWarnings := []string{
-		"rule_unmatched Rule dead_rule matches no rows.",
-		"rule_unchanged Rule restate_seed changes no rows.",
+		`rule_unmatched Rule "never appears text" matches no rows.`,
+		`rule_unchanged Rule "opening card text" changes no rows.`,
 	}
 	if !slices.Equal(got, wantWarnings) {
 		t.Errorf("rule warnings = %q, want %q", got, wantWarnings)
