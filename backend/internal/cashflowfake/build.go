@@ -79,6 +79,7 @@ var syncJob = runSync
 
 const (
 	errExists    = "cashflowfake: database file already exists"
+	errPathURI   = "cashflowfake: database path must be a plain file path"
 	errRunFailed = "cashflowfake: sync did not complete"
 
 	envDatabaseURL       = "DATABASE_URL"
@@ -202,6 +203,10 @@ func Build(ctx context.Context, opts Options) (res Result, err error) {
 }
 
 func createDB(path string) (*sql.DB, error) {
+	// The create and the driver's open must name the same file; the driver reads a query or a file: URI.
+	if strings.ContainsRune(path, '?') || strings.HasPrefix(path, "file:") {
+		return nil, errors.New(errPathURI)
+	}
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		if errors.Is(err, os.ErrExist) {
