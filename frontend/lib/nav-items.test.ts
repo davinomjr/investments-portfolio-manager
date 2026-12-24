@@ -26,7 +26,7 @@ describe("NAV_ITEMS", () => {
   it("places Cash Flow second, right after Portfolio", () => {
     expect(NAV_ITEMS.map((item) => item.href)).toEqual([
       "/",
-      "/cashflow",
+      CASHFLOW_HREF,
       "/fiis",
       "/simulator",
     ]);
