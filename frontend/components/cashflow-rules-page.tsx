@@ -192,7 +192,7 @@ export function CashflowRulesPage() {
                           {view.countText}
                           {view.lastMatchText !== null ? ` · ${view.lastMatchText}` : ""}
                         </span>
-                        {view.warning !== null ? <span className="break-words text-sm text-amber-200">{view.warning}</span> : null}
+                        {view.notice !== null ? <span className="break-words text-sm text-amber-200">{view.notice}</span> : null}
                         {view.skipped ? (
                           <span className="break-words text-sm text-rose-200">
                             {RULES_PAGE_LABEL.NOT_WORKING}

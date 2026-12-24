@@ -1,5 +1,5 @@
 import { RULE_ACCOUNT, RULE_DIRECTION } from "./cashflow-rule-form";
-import type { CashflowRuleView } from "./cashflow-types";
+import type { CashflowRuleFacts, CashflowRuleView } from "./cashflow-types";
 
 export const RULES_PAGE_LABEL = {
   HEADING: "Cash Flow Rules",
@@ -7,11 +7,11 @@ export const RULES_PAGE_LABEL = {
   EMPTY: "No rules yet. Add one to change what similar transactions become.",
   LOADING: "Loading rules…",
   RETRY: "Retry",
-  NO_MATCH_WARNING: "No transactions match",
+  NO_MATCH: "No transactions match",
   NOT_WORKING: "Not working",
   IMPORTED: "Imported. Keep CASHFLOW_RULES unchanged until rollback is no longer needed.",
-  ROWS_HEADING: "Matching Transactions",
-  ROWS_EMPTY: "No transactions match this rule.",
+  ROWS_HEADING: "Transactions This Rule Decides",
+  ROWS_EMPTY: "This rule decides no transactions.",
   ROWS_NOT_WORKING: "This rule is not working, so it applies to no transactions.",
   SAVED_REFRESH_FAILED: "Saved, but the rules could not be refreshed.",
   CATEGORIES_FAILED: "Could not load the categories. New Rule stays off until they load.",
@@ -77,29 +77,55 @@ export function ruleCountText(count: number): string {
   return count === 1 ? "1 transaction" : `${count} transactions`;
 }
 
-// A skipped rule is one the validator refused; its reason is the validator's fixed text. Skipped rules never warn.
+const NOTICE_NO_DECISION = "but decides none:";
+const NOTICE_NOT_NEEDED = "Not needed right now:";
+const NOTICE_PARTS: { count: (facts: CashflowRuleFacts) => number; text: string }[] = [
+  { count: (facts) => facts.edited, text: "edited by hand" },
+  { count: (facts) => facts.protected, text: "that rules never change" },
+  { count: (facts) => facts.future, text: "dated in the future" },
+  { count: (facts) => facts.newer, text: "covered by a newer rule" },
+];
+
+// The notice on a card, or null. An invalid rule shows only its reason. Without facts (an old backend) the
+// only notice is "No transactions match" at zero.
+export function ruleNoticeText(rule: Pick<CashflowRuleView, "count" | "invalid_reason" | "facts">): string | null {
+  if (rule.invalid_reason !== null) return null;
+  const facts = rule.facts;
+  if (facts === undefined || facts === null) return rule.count === 0 ? RULES_PAGE_LABEL.NO_MATCH : null;
+  if (facts.fits === 0) return RULES_PAGE_LABEL.NO_MATCH;
+  if (facts.decided === 0) {
+    const parts = NOTICE_PARTS.filter((part) => part.count(facts) > 0).map((part) => `${part.count(facts)} ${part.text}`);
+    const head = `Fits ${ruleCountText(facts.fits)} ${NOTICE_NO_DECISION}`;
+    return parts.length > 0 ? `${head} ${parts.join(", ")}` : head;
+  }
+  if (facts.not_needed) {
+    const subject = facts.decided === 1 ? "its transaction gets" : "its transactions get";
+    return `${NOTICE_NOT_NEEDED} ${subject} the same result without it`;
+  }
+  return null;
+}
+
+// A skipped rule is one the validator refused; its reason is the validator's fixed text. Skipped rules never show a notice.
 export type RuleCardView = {
   id: string;
   matchLine: string;
   scope: string;
   countText: string;
   lastMatchText: string | null;
-  warning: string | null;
+  notice: string | null;
   skipped: boolean;
   reason: string | null;
 };
 
 export function ruleCardView(rule: CashflowRuleView): RuleCardView {
-  const skipped = rule.invalid_reason !== null;
-  const count = rule.count;
   return {
     id: rule.id,
     matchLine: ruleMatchLine(rule),
     scope: ruleScopeText(rule.account_type, rule.direction),
-    countText: ruleCountText(count),
+    countText: ruleCountText(rule.count),
     lastMatchText: rule.last_match_date === null ? null : `Last match ${rule.last_match_date}`,
-    warning: !skipped && count === 0 ? RULES_PAGE_LABEL.NO_MATCH_WARNING : null,
-    skipped,
+    notice: ruleNoticeText(rule),
+    skipped: rule.invalid_reason !== null,
     reason: rule.invalid_reason,
   };
 }
