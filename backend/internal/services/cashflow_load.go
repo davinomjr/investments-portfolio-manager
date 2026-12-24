@@ -143,7 +143,7 @@ func loadCashflowScope(ctx context.Context, q cashflowRowsQuerier, configured []
 			return nil, fmt.Errorf("scan cashflow scope: %w", err)
 		}
 		accounts[item]++
-		if currency != "" && currency != cashflowDefaultCurrency {
+		if currency != "" && currency != defaultCurrency {
 			foreign[item] = true
 		}
 	}
