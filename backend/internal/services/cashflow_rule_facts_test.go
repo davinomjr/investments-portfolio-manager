@@ -437,3 +437,187 @@ func factsListed(t *testing.T, svc *Service, id string) models.CashflowRuleFacts
 	t.Fatalf("rule %s has no facts in the list", id)
 	return models.CashflowRuleFacts{}
 }
+
+// spendingRow is a posted bank debit with the seed spending class, so the app alone gives it the mapped category.
+func spendingRow(desc string) cashflowInput {
+	row := ruleTestRow(desc, txTypeDebit, "", ruleTestCatSeedSpending)
+	row.Date = factsPastDate
+	return cashflowInput{Row: row, AccountType: accountTypeBank}
+}
+
+// notNeededData is factsData with one more spending category, so a rule can change a row's category.
+func notNeededData(rules []db.ResolvedCashflowRule, inputs ...cashflowInput) cashflowData {
+	d := factsData(rules, inputs...)
+	d.SpendingCategories["Subscriptions"] = true
+	return d
+}
+
+// TestCashflowRuleNotNeeded checks the not-needed flag: a decided row, and no decided or committed row that
+// changes when only this rule is removed.
+func TestCashflowRuleNotNeeded(t *testing.T) {
+	spendingRule := func(id, match string) db.ResolvedCashflowRule {
+		return ruleTestRule(id, match, accountTypeBank, "", classSpending, factsCategory)
+	}
+	tests := []struct {
+		name   string
+		rules  []db.ResolvedCashflowRule
+		inputs []cashflowInput
+		id     string
+		want   bool
+	}{
+		{
+			name:   "same as the app alone",
+			rules:  []db.ResolvedCashflowRule{spendingRule("r_only", "merchant m")},
+			inputs: []cashflowInput{spendingRow("merchant m charge")},
+			id:     "r_only",
+			want:   true,
+		},
+		{
+			name: "same as the app alone but beating an older rule that differs",
+			rules: []db.ResolvedCashflowRule{
+				spendingRule("r_new", "merchant m e"),
+				ruleTestRule("r_old", "merchant m", accountTypeBank, "", classSpending, "Subscriptions"),
+			},
+			inputs: []cashflowInput{spendingRow("merchant m e charge")},
+			id:     "r_new",
+			want:   false,
+		},
+		{
+			name:   "posted rows unchanged but a future row that would change",
+			rules:  []db.ResolvedCashflowRule{spendingRule("r_only", "merchant m")},
+			inputs: []cashflowInput{spendingRow("merchant m charge"), {Row: futureRow("merchant m later"), AccountType: accountTypeBank}},
+			id:     "r_only",
+			want:   false,
+		},
+		{
+			name:  "posted rows unchanged and a future row that stays the same",
+			rules: []db.ResolvedCashflowRule{spendingRule("r_only", "merchant m")},
+			inputs: []cashflowInput{
+				spendingRow("merchant m charge"),
+				func() cashflowInput {
+					in := spendingRow("merchant m later")
+					in.Row.Status, in.Row.Date = txStatusPending, factsFutureDate
+					return in
+				}(),
+			},
+			id:   "r_only",
+			want: true,
+		},
+		{
+			name:   "decides no row",
+			rules:  []db.ResolvedCashflowRule{spendingRule("r_only", "absent text")},
+			inputs: []cashflowInput{spendingRow("merchant m charge")},
+			id:     "r_only",
+			want:   false,
+		},
+		{
+			name:   "newer identical rule decides and is not needed",
+			rules:  []db.ResolvedCashflowRule{spendingRule("r_new", "merchant m"), spendingRule("r_old", "merchant m")},
+			inputs: []cashflowInput{spendingRow("merchant m charge")},
+			id:     "r_new",
+			want:   true,
+		},
+		{
+			name:   "older identical rule decides nothing while the newer one stays",
+			rules:  []db.ResolvedCashflowRule{spendingRule("r_new", "merchant m"), spendingRule("r_old", "merchant m")},
+			inputs: []cashflowInput{spendingRow("merchant m charge")},
+			id:     "r_old",
+			want:   false,
+		},
+		{
+			name:   "older identical rule is not needed once the newer one is deleted",
+			rules:  []db.ResolvedCashflowRule{spendingRule("r_old", "merchant m")},
+			inputs: []cashflowInput{spendingRow("merchant m charge")},
+			id:     "r_old",
+			want:   true,
+		},
+		{
+			name:  "move type rule the app alone gives the same way",
+			rules: []db.ResolvedCashflowRule{ruleTestRule("r_move", "merchant m", accountTypeBank, "", classCardPayment, "")},
+			inputs: []cashflowInput{{
+				Row:         ruleTestRow("merchant m charge", txTypeDebit, "", ruleTestCatSeedCard),
+				AccountType: accountTypeBank,
+			}},
+			id:   "r_move",
+			want: true,
+		},
+		{
+			name:  "move type rule that changes the row",
+			rules: []db.ResolvedCashflowRule{ruleTestRule("r_move", "merchant m", accountTypeBank, "", classCardPayment, "")},
+			inputs: []cashflowInput{{
+				Row:         ruleTestRow("merchant m charge", txTypeDebit, "", ruleTestCatSeedGeneric),
+				AccountType: accountTypeBank,
+			}},
+			id:   "r_move",
+			want: false,
+		},
+		{
+			name:  "card rule the app alone gives the same way",
+			rules: []db.ResolvedCashflowRule{ruleTestRule("r_card", "merchant m", accountTypeCredit, "", classSpending, factsCategory)},
+			inputs: []cashflowInput{{
+				Row:         ruleTestRow("merchant m charge", txTypeDebit, "", ruleTestCatSeedSpending),
+				AccountType: accountTypeCredit,
+			}},
+			id:   "r_card",
+			want: true,
+		},
+		{
+			name:   "kind edit keeps the row, so nothing is decided",
+			rules:  []db.ResolvedCashflowRule{spendingRule("r_only", "merchant m")},
+			inputs: []cashflowInput{{Row: spendingRow("merchant m charge").Row, AccountType: accountTypeBank, Override: &cashflowOverride{Kind: kindPtr(kindMove)}}},
+			id:     "r_only",
+			want:   false,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			d := notNeededData(tt.rules, tt.inputs...)
+			if got := factsFor(t, d, tt.id).NotNeeded; got != tt.want {
+				t.Errorf("not needed = %v, want %v (facts %+v)", got, tt.want, factsFor(t, d, tt.id))
+			}
+		})
+	}
+}
+
+// FuzzCashflowRuleNotNeeded checks the property behind the flag: for every rule flagged not needed, removing it
+// changes no row's bucket, sub, category or review reason, committed rows counted as posted.
+func FuzzCashflowRuleNotNeeded(f *testing.F) {
+	f.Add([]byte{0, 0, 0, 0, 0, 0, 0})
+	f.Add([]byte{1, 1, 0, 1, 1, 1, 1, 2, 0, 2, 2, 2, 2, 3, 1, 0, 0, 3, 3, 4, 0, 1, 2, 4, 4})
+	f.Add([]byte{3, 0, 1, 2, 3, 4, 2, 0, 1, 0, 3, 3, 1, 2, 0, 2, 4, 1, 1, 1, 0, 0, 0, 2, 4})
+	f.Add([]byte{0, 1, 2, 0, 0, 0, 1, 1, 0, 2, 0, 0, 2, 2, 2, 2, 2, 2, 3, 0, 0, 0, 0, 0, 0})
+	f.Fuzz(func(t *testing.T, data []byte) {
+		rules := []db.ResolvedCashflowRule{
+			ruleTestRule("r_e", "merchant m e", accountTypeBank, "", classSpending, factsCategory),
+			ruleTestRule("r_m", "merchant m", accountTypeBank, "", classSpending, "Subscriptions"),
+			ruleTestRule("r_c", "merchant n", accountTypeCredit, "", classSpending, factsCategory),
+			ruleTestRule("r_s", "merchant m", accountTypeBank, "", classSamePersonTransfer, ""),
+			ruleTestRule("r_g", "merchant", accountTypeBank, "", classSpending, factsCategory),
+		}
+		var inputs []cashflowInput
+		for i := 0; i+factsRowBytes <= len(data) && len(inputs) < 30; i += factsRowBytes {
+			inputs = append(inputs, factsRowFromBytes(data[i:i+factsRowBytes], i))
+		}
+		d := notNeededData(rules, inputs...)
+		byID := cashflowRuleFactsByID(d, d.classifyAll())
+		for i, rule := range d.Rules {
+			if !byID[rule.Rule.ID].NotNeeded {
+				continue
+			}
+			without := append(append([]db.ResolvedCashflowRule{}, d.Rules[:i]...), d.Rules[i+1:]...)
+			for _, in := range d.Inputs {
+				eff := d.effectiveInput(in)
+				eff.Today = ""
+				before := eff
+				before.Rules = d.Rules
+				after := eff
+				after.Rules = without
+				b, a := classifyCashflow(before), classifyCashflow(after)
+				if b.Bucket != a.Bucket || b.Sub != a.Sub || b.Category != a.Category || b.ReviewReason != a.ReviewReason {
+					t.Fatalf("rule %s is flagged not needed but removing it changes row %q: %+v -> %+v",
+						rule.Rule.ID, in.Row.Description, b, a)
+				}
+			}
+		}
+	})
+}
