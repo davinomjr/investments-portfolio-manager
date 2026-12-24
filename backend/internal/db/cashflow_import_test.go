@@ -1,6 +1,7 @@
 package db
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"reflect"
@@ -34,7 +35,7 @@ func importMarkerSet(t *testing.T, database *sql.DB) bool {
 
 func importRules(t *testing.T, database *sql.DB) []CashflowRule {
 	t.Helper()
-	rules, err := ListCashflowRules(database)
+	rules, err := ListCashflowRules(context.Background(), database)
 	if err != nil {
 		t.Fatalf("ListCashflowRules: %v", err)
 	}
@@ -130,7 +131,7 @@ func TestImportedRulesResolveLikeVariable(t *testing.T) {
 		t.Fatalf("ImportCashflowRules = %d, %v; want %d, nil", n, err, len(cfg.Rules))
 	}
 	stored := importRules(t, database)
-	kinds, err := cashflowCategoryKinds(database)
+	kinds, err := cashflowCategoryKinds(context.Background(), database)
 	if err != nil {
 		t.Fatalf("cashflowCategoryKinds: %v", err)
 	}

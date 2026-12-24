@@ -23,7 +23,6 @@ import (
 
 	"golang.org/x/text/encoding/charmap"
 	"investments-portfolio-manager/backend/internal/config"
-	"investments-portfolio-manager/backend/internal/db"
 	"investments-portfolio-manager/backend/internal/models"
 )
 
@@ -59,10 +58,7 @@ type Service struct {
 	// ImportPluggyAccounts for every job start, and never during a run.
 	jobStartMu sync.Mutex
 
-	// CashflowRules are the resolved CASHFLOW_RULES, set once at startup. Nil means no rules.
-	CashflowRules []db.ResolvedCashflowRule
-
-	// CashflowRuleFailure is why CASHFLOW_RULES was not imported or not applied at startup. Nil when both worked.
+	// CashflowRuleFailure is why CASHFLOW_RULES was not imported at startup. Nil when the import worked.
 	CashflowRuleFailure error
 }
 

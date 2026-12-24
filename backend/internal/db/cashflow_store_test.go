@@ -1,6 +1,7 @@
 package db
 
 import (
+	"context"
 	"database/sql"
 	"reflect"
 	"testing"
@@ -16,7 +17,7 @@ var cashflowSeedReplaced = cashflowSeedDoc(seedCatRent+","+seedCatRefunds,
 // rules in their list order, and the move type on overrides.
 func ownerStateDump(t *testing.T, database *sql.DB) string {
 	t.Helper()
-	rules, err := ListCashflowRules(database)
+	rules, err := ListCashflowRules(context.Background(), database)
 	if err != nil {
 		t.Fatalf("ListCashflowRules: %v", err)
 	}
@@ -60,7 +61,7 @@ func TestOwnerStateSurvivesRestartAndSeedReload(t *testing.T) {
 		{ID: "r-0004", Position: 3, Match: "FAKE TX: tied", AccountType: "BANK", Category: "Groceries", Revision: 1, CreatedAt: "2026-01-04T00:00:00Z"},
 		{ID: "r-0001", Position: 1, Match: "FAKE TX: low", AccountType: "BANK", Category: "Groceries", Revision: 1, CreatedAt: "2026-01-01T00:00:00Z"},
 	}
-	if got, err := ListCashflowRules(database); err != nil || !reflect.DeepEqual(got, wantRules) {
+	if got, err := ListCashflowRules(context.Background(), database); err != nil || !reflect.DeepEqual(got, wantRules) {
 		t.Fatalf("ListCashflowRules = %+v, %v; want %+v", got, err, wantRules)
 	}
 	if _, err := database.Exec(`INSERT INTO transaction_overrides(transaction_id, category, updated_at, kind, move_type)
@@ -77,7 +78,7 @@ func TestOwnerStateSurvivesRestartAndSeedReload(t *testing.T) {
 	if got := ownerStateDump(t, database); got != before {
 		t.Errorf("owner state changed after restarts\nbefore:\n%s\nafter:\n%s", before, got)
 	}
-	if got, err := ListCashflowRules(database); err != nil || !reflect.DeepEqual(got, wantRules) {
+	if got, err := ListCashflowRules(context.Background(), database); err != nil || !reflect.DeepEqual(got, wantRules) {
 		t.Errorf("rules after restarts = %+v, %v; want %+v", got, err, wantRules)
 	}
 
@@ -91,7 +92,7 @@ func TestOwnerStateSurvivesRestartAndSeedReload(t *testing.T) {
 	if got := ownerStateDump(t, database); got != before {
 		t.Errorf("owner state changed after seed reload\nbefore:\n%s\nafter:\n%s", before, got)
 	}
-	if got, err := ListCashflowRules(database); err != nil || !reflect.DeepEqual(got, wantRules) {
+	if got, err := ListCashflowRules(context.Background(), database); err != nil || !reflect.DeepEqual(got, wantRules) {
 		t.Errorf("rules after seed reload = %+v, %v; want %+v", got, err, wantRules)
 	}
 }
@@ -185,7 +186,7 @@ func TestMigrateAddsOwnerStateToOldSchemaDB(t *testing.T) {
 		t.Errorf("old override = (%q, %+v), want (\"food\", NULL)", category, moveType)
 	}
 
-	if rules, err := ListCashflowRules(database); err != nil || len(rules) != 0 {
+	if rules, err := ListCashflowRules(context.Background(), database); err != nil || len(rules) != 0 {
 		t.Errorf("ListCashflowRules on new table = %v, %v; want empty, nil", rules, err)
 	}
 	if owners, err := ListCashflowOwnerCategories(database); err != nil || len(owners) != 0 {

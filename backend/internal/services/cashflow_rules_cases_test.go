@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"investments-portfolio-manager/backend/internal/config"
-	"investments-portfolio-manager/backend/internal/db"
 	"investments-portfolio-manager/backend/internal/models"
 )
 
@@ -59,11 +58,7 @@ func casesSeed(t *testing.T, rows []cashflowOracleRow, rules []config.CashflowRu
 	t.Helper()
 	svc := cashflowOracleSeed(t, rows)
 	if rules != nil {
-		resolved, err := db.ResolveCashflowRules(svc.DB, rules)
-		if err != nil {
-			t.Fatalf("ResolveCashflowRules: %v", err)
-		}
-		svc.CashflowRules = resolved
+		cashflowTestStoreRules(t, svc, rules)
 	}
 	return svc
 }

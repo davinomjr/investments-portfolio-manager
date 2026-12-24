@@ -174,6 +174,9 @@ func privScanRules() []config.CashflowRule {
 	}
 }
 
+const privScanStoreRuleSQL = `INSERT INTO cashflow_rules(id, position, "match", account_type, direction, class, category, move_type, revision, created_at)
+	VALUES(?, ?, ?, ?, ?, ?, ?, '', 1, '2026-01-01T00:00:00Z')`
+
 // privScanRuleNeedles are the exact configured match strings, checked by
 // substring over every sample.
 func privScanRuleNeedles() []privScanNeedle {
@@ -270,12 +273,12 @@ func privScanSetup(t *testing.T) *e2eFixture {
 	if _, err := db.ResetHistoryOnSourceChange(database, cfg.Cashflow.SourceComplete(), cfg.Cashflow.SourceFingerprint()); err != nil {
 		t.Fatalf("source fingerprint: %v", err)
 	}
-	resolved, err := db.ResolveCashflowRules(database, cfg.Cashflow.Rules)
-	if err != nil {
-		t.Fatalf("resolve rules: %v", err)
+	for i, r := range cfg.Cashflow.Rules {
+		if _, err := database.Exec(privScanStoreRuleSQL, r.ID, len(cfg.Cashflow.Rules)-i, r.Match, r.AccountType, r.Direction, r.Class, r.Category); err != nil {
+			t.Fatalf("store rule %s: %v", r.ID, err)
+		}
 	}
 	svc := services.New(database, cfg)
-	svc.CashflowRules = resolved
 	e := &e2eFixture{t: t, db: database, fake: fake, h: New(svc, cfg), cur: cur}
 	for _, m := range []struct{ cat, class, owner string }{
 		{e2eSalaryCat, e2eSalaryClass, ""},
@@ -363,7 +366,12 @@ func privScanDumpTables(t *testing.T, database *sql.DB) (string, map[string]int)
 	var out strings.Builder
 	counts := map[string]int{}
 	for _, table := range tables {
-		rows, err := database.Query(fmt.Sprintf(`SELECT * FROM "%s"`, table))
+		// Rule match text is the owner's stored setting, so the dump leaves that one column out.
+		query := fmt.Sprintf(`SELECT * FROM "%s"`, table)
+		if table == "cashflow_rules" {
+			query = `SELECT id, position, account_type, direction, class, category, move_type, revision, created_at FROM cashflow_rules`
+		}
+		rows, err := database.Query(query)
 		if err != nil {
 			t.Fatalf("select %s: %v", table, err)
 		}

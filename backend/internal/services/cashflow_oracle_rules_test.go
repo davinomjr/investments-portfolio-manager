@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"investments-portfolio-manager/backend/internal/config"
-	"investments-portfolio-manager/backend/internal/db"
 	"investments-portfolio-manager/backend/internal/models"
 )
 
@@ -44,11 +43,7 @@ func rulesOracleSummaryLoad(t *testing.T) models.CashflowSummary {
 	if _, err := svc.DB.ExecContext(context.Background(), cashflowOracleCardNameSQL, cashflowOracleCardName, cashflowOracleCardC); err != nil {
 		t.Fatalf("name oracle card: %v", err)
 	}
-	resolved, err := db.ResolveCashflowRules(svc.DB, rulesOracleRules())
-	if err != nil {
-		t.Fatalf("ResolveCashflowRules: %v", err)
-	}
-	svc.CashflowRules = resolved
+	cashflowTestStoreRules(t, svc, rulesOracleRules())
 	s, err := svc.CashflowSummary(context.Background())
 	if err != nil {
 		t.Fatalf("CashflowSummary: %v", err)
@@ -230,11 +225,7 @@ func TestCashflowRulesOracleCategoriesMovesOutputs(t *testing.T) {
 func TestCashflowRulesOracleConservationHolds(t *testing.T) {
 	svc := cashflowOracleSeed(t, cashflowOracleBankRows, cashflowOracleCardRows, cashflowOracleSummaryExtra, rulesOracleNewRows)
 	cashflowOracleApplyCardExtras(t, svc)
-	resolved, err := db.ResolveCashflowRules(svc.DB, rulesOracleRules())
-	if err != nil {
-		t.Fatalf("ResolveCashflowRules: %v", err)
-	}
-	svc.CashflowRules = resolved
+	cashflowTestStoreRules(t, svc, rulesOracleRules())
 	ctx := context.Background()
 	d, err := svc.loadCashflow(ctx)
 	if err != nil {

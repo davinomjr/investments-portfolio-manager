@@ -48,6 +48,8 @@ type cashflowData struct {
 	IncomeCategories   map[string]bool
 	SpendingCategories map[string]bool
 	Rules              []db.ResolvedCashflowRule
+	// Stored rules the validator refused on this load. The summary warns about them.
+	SkippedRules []db.SkippedCashflowRule
 }
 
 type cashflowClassified struct {
@@ -71,7 +73,11 @@ func (s *Service) loadCashflow(ctx context.Context) (cashflowData, error) {
 	if err != nil {
 		return cashflowData{}, err
 	}
-	data := cashflowData{Today: today, Classes: classes, Markers: s.Config.Cashflow.LiquidityMarkers, SeedCategories: seed, IncomeCategories: income, SpendingCategories: spending, Rules: s.CashflowRules}
+	rules, skipped, err := db.LoadCashflowRules(ctx, s.DB)
+	if err != nil {
+		return cashflowData{}, fmt.Errorf("load cashflow rules: %w", err)
+	}
+	data := cashflowData{Today: today, Classes: classes, Markers: s.Config.Cashflow.LiquidityMarkers, SeedCategories: seed, IncomeCategories: income, SpendingCategories: spending, Rules: rules, SkippedRules: skipped}
 
 	items := s.Config.PluggyItemIDs
 	if len(items) == 0 {

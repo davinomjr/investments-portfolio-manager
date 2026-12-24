@@ -1,6 +1,7 @@
 package db
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 
@@ -18,13 +19,45 @@ type ResolvedCashflowRule struct {
 	MoveType string
 }
 
+// SkippedCashflowRule is a stored rule the validator refused. Match is its text, shown in the summary warning.
+type SkippedCashflowRule struct {
+	Match, Problem string
+}
+
+// LoadCashflowRules reads the stored rules, highest position first, and checks each with the shared validator.
+// A refused rule is returned in skipped and does not stop the rules after it.
+func LoadCashflowRules(ctx context.Context, q cashflowContextQuerier) ([]ResolvedCashflowRule, []SkippedCashflowRule, error) {
+	stored, err := ListCashflowRules(ctx, q)
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(stored) == 0 {
+		return nil, nil, nil
+	}
+	kinds, err := cashflowCategoryKinds(ctx, q)
+	if err != nil {
+		return nil, nil, err
+	}
+	var rules []ResolvedCashflowRule
+	var skipped []SkippedCashflowRule
+	for _, r := range stored {
+		resolved, problem := ValidateStoredCashflowRule(r, kinds)
+		if problem != "" {
+			skipped = append(skipped, SkippedCashflowRule{Match: r.Match, Problem: problem})
+			continue
+		}
+		rules = append(rules, resolved)
+	}
+	return rules, skipped, nil
+}
+
 // ResolveCashflowRules checks the rules against the migrated seed and returns them with their class resolved.
 // Errors are a *CashflowImportError: a rule index for a rule that fails, a database error otherwise.
 func ResolveCashflowRules(database *sql.DB, rules []config.CashflowRule) ([]ResolvedCashflowRule, error) {
 	if len(rules) == 0 {
 		return nil, nil
 	}
-	kinds, err := cashflowCategoryKinds(database)
+	kinds, err := cashflowCategoryKinds(context.Background(), database)
 	if err != nil {
 		return nil, databaseImportError()
 	}
@@ -39,8 +72,8 @@ func ResolveCashflowRules(database *sql.DB, rules []config.CashflowRule) ([]Reso
 	return out, nil
 }
 
-func cashflowCategoryKinds(database cashflowQuerier) (map[string]string, error) {
-	rows, err := database.Query(cashflowCategoryKindSQL)
+func cashflowCategoryKinds(ctx context.Context, database cashflowContextQuerier) (map[string]string, error) {
+	rows, err := database.QueryContext(ctx, cashflowCategoryKindSQL)
 	if err != nil {
 		return nil, fmt.Errorf("load cashflow categories: %w", err)
 	}

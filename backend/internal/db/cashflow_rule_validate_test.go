@@ -1,6 +1,7 @@
 package db
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -23,7 +24,7 @@ func storedRuleTest(id string, acct config.RuleAccountType, dir config.RuleDirec
 func TestValidateStoredCashflowRuleShapes(t *testing.T) {
 	database := openMigrated(t)
 	spend := seedCategoryOfKind(t, database, cashflowKindSpending)
-	kinds, err := cashflowCategoryKinds(database)
+	kinds, err := cashflowCategoryKinds(context.Background(), database)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +58,7 @@ func TestValidateStoredCashflowRuleRefusesInvalid(t *testing.T) {
 	database := openMigrated(t)
 	spend := seedCategoryOfKind(t, database, cashflowKindSpending)
 	income := seedCategoryOfKind(t, database, cashflowKindIncome)
-	kinds, err := cashflowCategoryKinds(database)
+	kinds, err := cashflowCategoryKinds(context.Background(), database)
 	if err != nil {
 		t.Fatal(err)
 	}

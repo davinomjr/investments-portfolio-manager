@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"investments-portfolio-manager/backend/internal/config"
-	"investments-portfolio-manager/backend/internal/db"
 )
 
 // Fake data only: every description comes from cashflowOracleDescription.
@@ -128,14 +127,10 @@ func cashflowBaselineSeedRows(t *testing.T) *Service {
 	return svc
 }
 
-// cashflowBaselineSetRules resolves rules against the seed and sets them on the service.
+// cashflowBaselineSetRules stores the rules in the page's table.
 func cashflowBaselineSetRules(t *testing.T, svc *Service, rules []config.CashflowRule) {
 	t.Helper()
-	resolved, err := db.ResolveCashflowRules(svc.DB, rules)
-	if err != nil {
-		t.Fatalf("ResolveCashflowRules: %v", err)
-	}
-	svc.CashflowRules = resolved
+	cashflowTestStoreRules(t, svc, rules)
 }
 
 // cashflowBaselineClassify runs the page's path: load the rows, then classify each one.
