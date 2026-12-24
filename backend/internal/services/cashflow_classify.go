@@ -537,7 +537,7 @@ func cashflowRuleExcluded(in cashflowInput) bool {
 
 // cashflowRuleExcludedExceptCategory is cashflowRuleExcluded without the existing-category test.
 func cashflowRuleExcludedExceptCategory(in cashflowInput) bool {
-	return cashflowIsCommitted(in) || cashflowKindOverridden(in) || cashflowProtectedRow(in)
+	return cashflowIsCommitted(in) || cashflowKindOverridden(in) || cashflowProtectedRow(in) || cashflowRuleBarred(in)
 }
 
 // cashflowIsCommitted is a pending row dated after today: it stays committed until its date.

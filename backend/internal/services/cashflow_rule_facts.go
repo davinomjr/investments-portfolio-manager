@@ -67,7 +67,7 @@ func (s cashflowFactsScan) at(index int) models.CashflowRuleFacts {
 	changed := false
 	for i, row := range s.rows {
 		in := s.inputs[i]
-		if !cashflowRuleFits(in, s.folded[i], rule) {
+		if cashflowRuleBarred(in) || !cashflowRuleFits(in, s.folded[i], rule) {
 			continue
 		}
 		f.Fits++

@@ -18,6 +18,7 @@ const (
 	cashflowBlockNoResult     = "Choose what similar transactions should become."
 	cashflowBlockShortText    = "The description is too short to match."
 	cashflowBlockNoAmount     = "This row has no amount in reais, so a rule cannot decide it."
+	cashflowBlockProviderRow  = "Rules never change this provider account row."
 )
 
 // cashflowRuleMinRunes is the shortest match text a rule may have, counted after folding and trimming.
@@ -35,6 +36,9 @@ func cashflowRuleBlock(in cashflowInput, d CashflowRuleDraft, kinds map[string]s
 	}
 	if in.AccountType == accountTypeBank && cashflowOwnAccountRow(in) {
 		return cashflowBlockOwnAccount
+	}
+	if cashflowRuleBarred(in) {
+		return cashflowBlockProviderRow
 	}
 	if cashflowFoldedRunes(in.Row.Description) < cashflowRuleMinRunes {
 		return cashflowBlockShortText

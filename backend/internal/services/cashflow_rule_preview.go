@@ -264,6 +264,9 @@ func cashflowInputIndex(data cashflowData, id string) int {
 // cashflowPreviewMatches reports whether the rule's account type, direction and match text fit the row.
 // It ignores the rules that already exist and the row's manual edit: it counts what the text reaches.
 func cashflowPreviewMatches(in cashflowInput, rule db.ResolvedCashflowRule) bool {
+	if cashflowRuleBarred(in) {
+		return false
+	}
 	_, ok := cashflowRuleMatch(cashflowInput{AccountType: in.AccountType, Row: in.Row, Rules: []db.ResolvedCashflowRule{rule}})
 	return ok
 }
