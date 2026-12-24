@@ -1,15 +1,17 @@
 package services
 
-// cashflowProviderSteps classifies a row of the active provider item. Steps 1 to 5 are fixed: a description rule never
-// decides them. Steps 6 and 7 may take a rule. ok is false only when a rule decides the row; the caller then applies
-// it. Committed rows and kind overrides never reach this function.
+// cashflowProviderSteps classifies a row of the active provider item. Steps 1 to 5 are fixed. Only step 6 may take a
+// description rule; every other row is not counted. ok is false only when a rule decides the row; the caller then
+// applies it. Committed rows and kind overrides never reach this function.
 func cashflowProviderSteps(in cashflowInput) (cashflowResult, bool) {
 	res := cashflowProviderBase(in)
 	if fixed, ok := cashflowProviderFixed(in, res); ok {
 		return fixed, true
 	}
-	if _, ok := cashflowRuleFor(in); ok {
-		return res, false
+	if cashflowProviderRuleTarget(in) {
+		if _, ok := cashflowRuleFor(in); ok {
+			return res, false
+		}
 	}
 	res.Bucket, res.Category, res.ReviewReason = bucketNotCounted, categoryUncategorized, reasonForeignAccount
 	return res, true
@@ -68,6 +70,12 @@ func cashflowProviderFixed(in cashflowInput, res cashflowResult) (cashflowResult
 	return res, false
 }
 
+// cashflowProviderRuleTarget is the one provider row a description rule may decide: a dollar row of a dollar bank
+// account that steps 1 to 5 did not take. A row of any other account or currency has no sign convention a rule can rely on.
+func cashflowProviderRuleTarget(in cashflowInput) bool {
+	return in.Provider && in.AccountType == accountTypeBank && in.AccountCurrency == fxDollarCurrency && in.Row.Currency == fxDollarCurrency
+}
+
 // cashflowProviderFixedRow is a provider row that steps 1 to 5 classify. No rule may change it.
 func cashflowProviderFixedRow(in cashflowInput) bool {
 	if !in.Provider {
@@ -77,10 +85,10 @@ func cashflowProviderFixedRow(in cashflowInput) bool {
 	return fixed
 }
 
-// cashflowRuleBarred is a row no description rule may decide: a provider row of steps 1 to 5, or a provider-side bank row.
-// The classifier, the form, the preview, the counts and the facts all read it.
+// cashflowRuleBarred is a row no description rule may decide: a provider row of steps 1 to 5, any other provider row
+// outside step 6, or a provider-side bank row. The classifier, the form, the preview, the counts and the facts all read it.
 func cashflowRuleBarred(in cashflowInput) bool {
-	return cashflowProviderFixedRow(in) || cashflowProviderSideRow(in)
+	return cashflowProviderFixedRow(in) || (in.Provider && !cashflowProviderRuleTarget(in)) || cashflowProviderSideRow(in)
 }
 
 // cashflowProviderSideRow is a bank row that the active provider item turns into an own transfer: a provider credit

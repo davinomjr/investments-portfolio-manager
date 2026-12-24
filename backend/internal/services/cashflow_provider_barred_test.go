@@ -37,6 +37,14 @@ func barredProviderCases() []barredCase {
 			in: barredBankRow("fake bank credit", txTypeCredit, sourceRSU)},
 		{name: "bank provider debit while the provider is read", text: "fake bank debit",
 			in: barredBankRow("fake bank debit", txTypeDebit, sourceProviderOut)},
+		{name: "step 7 reais row of an account with no currency", text: "fake merchant",
+			in: provStepInput(provStepRow("fake merchant", txTypeDebit, defaultCurrency, -10, nil), accountTypeBank, "")},
+		{name: "step 7 dollar card of the provider account", text: "fake merchant",
+			in: provStepInput(provStepRow("fake merchant", txTypeDebit, fxDollarCurrency, -10, &cashflowConversion{Cents: -1000, HasRate: true}), accountTypeCredit, fxDollarCurrency)},
+		{name: "step 7 euro row of a dollar account", text: "fake merchant",
+			in: provStepInput(provStepRow("fake merchant", txTypeDebit, "EUR", -10, nil), accountTypeBank, fxDollarCurrency)},
+		{name: "step 7 dollar row of an account in euros", text: "fake merchant",
+			in: provStepInput(provStepRow("fake merchant", txTypeDebit, fxDollarCurrency, -10, &cashflowConversion{Cents: -1000, HasRate: true}), accountTypeBank, "EUR")},
 	}
 }
 
@@ -90,14 +98,10 @@ func TestCashflowRuleBarredRows(t *testing.T) {
 	}
 }
 
-func TestCashflowRuleStillDecidesStepSixAndSeven(t *testing.T) {
+func TestCashflowRuleStillDecidesStepSix(t *testing.T) {
 	cases := []barredCase{
 		{name: "step 6 dollar row matching a rule", text: "fake merchant",
 			in: provStepDollar("fake merchant", txTypeDebit, -10, -5000)},
-		{name: "step 7 reais row of an account with no currency", text: "fake merchant",
-			in: provStepInput(provStepRow("fake merchant", txTypeDebit, defaultCurrency, -10, nil), accountTypeBank, "")},
-		{name: "step 7 dollar card of the provider account", text: "fake merchant",
-			in: provStepInput(provStepRow("fake merchant", txTypeDebit, fxDollarCurrency, -10, &cashflowConversion{Cents: -1000, HasRate: true}), accountTypeCredit, fxDollarCurrency)},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
