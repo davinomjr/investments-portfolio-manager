@@ -19,20 +19,20 @@ type ResolvedCashflowRule struct {
 }
 
 // ResolveCashflowRules checks the rules against the migrated seed and returns them with their class resolved.
-// Errors name CASHFLOW_RULES and the 1-based rule index only.
+// Errors are a *CashflowImportError: a rule index for a rule that fails, a database error otherwise.
 func ResolveCashflowRules(database *sql.DB, rules []config.CashflowRule) ([]ResolvedCashflowRule, error) {
 	if len(rules) == 0 {
 		return nil, nil
 	}
 	kinds, err := cashflowCategoryKinds(database)
 	if err != nil {
-		return nil, err
+		return nil, databaseImportError()
 	}
 	out := make([]ResolvedCashflowRule, 0, len(rules))
 	for i, rule := range rules {
 		resolved, problem := resolveCashflowRule(variableRuleFields(rule), kinds)
 		if problem != "" {
-			return nil, fmt.Errorf("%s rule %d: %s", config.CashflowRulesEnv, i+1, problem)
+			return nil, &CashflowImportError{Rule: i + 1, problem: problem}
 		}
 		out = append(out, resolved)
 	}

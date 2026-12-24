@@ -60,6 +60,15 @@ func TestLoadCashflowRulesUnsetGivesNone(t *testing.T) {
 	}
 }
 
+// rulesLoadErr is the parse error of CASHFLOW_RULES. LoadCashflowFrom reports it in RulesErr, not as its own error.
+func rulesLoadErr(raw string) error {
+	cfg, err := LoadCashflowFrom(mapEnv(map[string]string{"CASHFLOW_RULES": raw}))
+	if err != nil {
+		return err
+	}
+	return cfg.RulesErr
+}
+
 func TestLoadCashflowRulesRejected(t *testing.T) {
 	tests := []struct {
 		name      string
@@ -109,7 +118,7 @@ func TestLoadCashflowRulesRejected(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := LoadCashflowFrom(mapEnv(map[string]string{"CASHFLOW_RULES": tt.raw}))
+			err := rulesLoadErr(tt.raw)
 			if err == nil {
 				t.Fatal("expected an error")
 			}
@@ -142,7 +151,7 @@ func TestLoadCashflowRulesErrorsOmitRuleText(t *testing.T) {
 		`[{"id":"` + fakeID + `","match":"` + fakeMatch + `","account_type":"BANK","class":"card_payment"}`,
 	}
 	for i, raw := range raws {
-		_, err := LoadCashflowFrom(mapEnv(map[string]string{"CASHFLOW_RULES": raw}))
+		err := rulesLoadErr(raw)
 		if err == nil {
 			t.Fatalf("case %d: expected an error", i)
 		}

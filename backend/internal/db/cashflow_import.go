@@ -13,6 +13,8 @@ import (
 const (
 	rulesImportedKey   = "rules_imported"
 	rulesImportedValue = "1"
+	// invalidValueProblem is the fixed text for a variable that does not parse and has no rule index.
+	invalidValueProblem = "invalid value"
 )
 
 const (
@@ -109,12 +111,24 @@ func parseImportedRules(raw string) ([]config.CashflowRule, error) {
 		}
 		return ""
 	})
-	var parseErr *config.RuleError
-	if errors.As(err, &parseErr) {
-		return nil, &CashflowImportError{Rule: parseErr.Index, problem: parseErr.Problem}
-	}
 	if err != nil {
-		return nil, &CashflowImportError{problem: "invalid value"}
+		return nil, &CashflowImportError{problem: invalidValueProblem}
+	}
+	if cfg.RulesErr != nil {
+		return nil, VariableRuleFailure(cfg.RulesErr)
 	}
 	return cfg.Rules, nil
+}
+
+// VariableRuleFailure turns a CASHFLOW_RULES parse error into the import error kind the service reports.
+// It returns nil for a nil error.
+func VariableRuleFailure(err error) error {
+	if err == nil {
+		return nil
+	}
+	var parseErr *config.RuleError
+	if errors.As(err, &parseErr) {
+		return &CashflowImportError{Rule: parseErr.Index, problem: parseErr.Problem}
+	}
+	return &CashflowImportError{problem: invalidValueProblem}
 }
