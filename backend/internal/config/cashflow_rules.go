@@ -180,9 +180,19 @@ func expectDelim(dec *json.Decoder, want json.Delim) bool {
 	return err == nil && ok && delim == want
 }
 
-func ruleError(index int, problem string) error {
-	if index == 0 {
-		return fmt.Errorf("%s: %s", CashflowRulesEnv, problem)
+// RuleError is a CASHFLOW_RULES parse failure. Index is the 1-based rule it belongs to, or 0 when it is not tied to one rule.
+type RuleError struct {
+	Index   int
+	Problem string
+}
+
+func (e *RuleError) Error() string {
+	if e.Index == 0 {
+		return fmt.Sprintf("%s: %s", CashflowRulesEnv, e.Problem)
 	}
-	return fmt.Errorf("%s rule %d: %s", CashflowRulesEnv, index, problem)
+	return fmt.Sprintf("%s rule %d: %s", CashflowRulesEnv, e.Index, e.Problem)
+}
+
+func ruleError(index int, problem string) error {
+	return &RuleError{Index: index, Problem: problem}
 }

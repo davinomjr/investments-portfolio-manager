@@ -39,7 +39,7 @@ func ResolveCashflowRules(database *sql.DB, rules []config.CashflowRule) ([]Reso
 	return out, nil
 }
 
-func cashflowCategoryKinds(database *sql.DB) (map[string]string, error) {
+func cashflowCategoryKinds(database cashflowQuerier) (map[string]string, error) {
 	rows, err := database.Query(cashflowCategoryKindSQL)
 	if err != nil {
 		return nil, fmt.Errorf("load cashflow categories: %w", err)
