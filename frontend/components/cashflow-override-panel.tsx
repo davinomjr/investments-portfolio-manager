@@ -15,6 +15,7 @@ import { applySubmitPlan, committedNotice, overrideNoteText } from "@/lib/cashfl
 import { ruleDraftHint } from "@/lib/cashflow-rule-form";
 import { useApplySimilar } from "@/lib/use-apply-similar";
 import { formatBrl } from "@/lib/cashflow-format";
+import { CONVERSION_LABEL, conversionView, noReaisText } from "@/lib/cashflow-conversion";
 import { CHANGE_ONE_LABEL, decidedByRule, ruleNoticeText } from "@/lib/cashflow-rule-notice";
 import {
   NEW_CATEGORY_LABEL,
@@ -169,6 +170,8 @@ export function CashflowOverridePanel({
   const noticeText = ruleNoticeText(row);
   // A rule-decided row hides its kind, category and type until the owner chooses to change this one.
   const fieldsHidden = noticeText !== null && !overrideRevealed;
+  const conversion = conversionView(row);
+  const reaisReason = noReaisText(row);
   const decidingRuleId = decidedByRule(row) ? row.rule_id : null;
 
   // Read the deciding rule only for a rule-decided row. A failed read hides the Edit button, nothing else.
@@ -327,6 +330,23 @@ export function CashflowOverridePanel({
             <Money>{formatBrl(row.cents)}</Money>
           </dd>
         </div>
+        {conversion !== null ? (
+          <>
+            <div className="min-w-0 rounded-2xl border border-white/10 bg-white/5 p-3">
+              <dt className={FIELD_LABEL_CLASS}>{CONVERSION_LABEL.FOREIGN_AMOUNT}</dt>
+              <dd className="tabular-nums">
+                <Money>{conversion.foreignText}</Money>
+              </dd>
+            </div>
+            <div className="min-w-0 rounded-2xl border border-white/10 bg-white/5 p-3">
+              <dt className={FIELD_LABEL_CLASS}>{CONVERSION_LABEL.RATE}</dt>
+              <dd className="break-words tabular-nums">
+                {conversion.rateText}
+                {conversion.provisional ? <span className={`block text-xs ${MUTED_TEXT_CLASS}`}>{CONVERSION_LABEL.PROVISIONAL}</span> : null}
+              </dd>
+            </div>
+          </>
+        ) : null}
         <div className="col-span-2 min-w-0 rounded-2xl border border-white/10 bg-white/5 p-3">
           <dt className={FIELD_LABEL_CLASS}>Description</dt>
           <dd className="break-words">{row.description}</dd>
@@ -336,6 +356,7 @@ export function CashflowOverridePanel({
           <dd className="break-words">{row.account}</dd>
         </div>
       </dl>
+      {reaisReason !== null ? <p className={`mt-3 break-words text-sm ${MUTED_TEXT_CLASS}`}>{reaisReason}</p> : null}
 
       <div className="mt-5 flex flex-col gap-4">
         {noticeText !== null ? (

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { STATUS_TONE, banner, investedNotice, statusLine, warningRows } from "./cashflow-status";
-import { TERMINAL_STATUS, WARNING_CODE, type CashflowStatus, type CashflowWarning } from "./cashflow-types";
+import { TERMINAL_STATUS, WARNING_CODE, type CashflowStatus, type CashflowWarning, type WarningCode } from "./cashflow-types";
 
 const NOW = new Date("2026-12-22T12:00:00.000Z");
 const MINUTE = 60_000;
@@ -238,8 +238,31 @@ describe("held-out warning wording", () => {
     expect(warningRows(warnings)).toEqual([
       {
         code: WARNING_CODE.FOREIGN_ACCOUNT_HELD_OUT,
-        text: "A connected item has accounts in another currency, so its rows are left out of every figure. Accounts left out: (2)",
+        text: "A connected item is left out of every figure until its rows can be counted. Accounts left out: (2)",
       },
     ]);
+  });
+});
+
+describe("provider warning wording", () => {
+  it.each([
+    [WARNING_CODE.PROVIDER_NOT_LISTED, undefined, "A provider account is set up, but its item is not connected, so it is left out of every figure."],
+    [WARNING_CODE.PROVIDER_NOT_READY, undefined, "The provider account is connected but not ready yet, so its figures are not counted yet."],
+    [WARNING_CODE.PROVIDER_RSU_STALE, undefined, "No RSU marker has matched a foreign account row for 100 days, so the markers may be out of date."],
+    [WARNING_CODE.PROVIDER_RATE_MISSING, 3, "Some foreign account rows have no exchange rate yet, so they are left out of every figure. (3)"],
+    [WARNING_CODE.PROVIDER_CONVERSION_UNMATCHED, 2, "Some conversions to reais have no bank credit of the same amount within 5 days. (2)"],
+    [WARNING_CODE.PROVIDER_DOUBLE_COUNT, 4, "Some bank rows from the foreign account have a manual kind that counts their money twice. (4)"],
+  ])("words %s with its count", (code, count, text) => {
+    expect(warningRows([{ code, message: "server text", count: count ?? null }])).toEqual([{ code, text }]);
+  });
+
+  it("keeps the server message for an unknown code", () => {
+    const warnings = [{ code: "future_code" as WarningCode, message: "server text", count: null }];
+    expect(warningRows(warnings)).toEqual([{ code: "future_code", text: "server text" }]);
+  });
+
+  it("does not take an inherited property name as wording", () => {
+    const warnings = [{ code: "constructor" as WarningCode, message: "server text", count: null }];
+    expect(warningRows(warnings)).toEqual([{ code: "constructor", text: "server text" }]);
   });
 });

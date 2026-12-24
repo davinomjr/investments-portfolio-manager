@@ -50,6 +50,8 @@ export type TransactionFilter = {
   throughDay?: number;
   // The rows one stored rule decides, in every month. The id is the only rule data in the URL.
   ruleId?: string;
+  // The bank rows whose manual kind counts their money twice, in every month.
+  doubleCount?: boolean;
   page?: number;
   pageSize?: number;
 };
@@ -74,6 +76,7 @@ export function transactionsUrl(filter: TransactionFilter = {}): string {
     ["sub", filter.sub],
     ["through_day", filter.throughDay],
     ["rule_id", filter.ruleId],
+    ["double_count", filter.doubleCount ? "1" : undefined],
     ["page", filter.page],
     ["page_size", filter.pageSize],
   ]);
