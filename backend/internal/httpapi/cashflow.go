@@ -208,6 +208,7 @@ const (
 	cashflowTxParamPage          = "page"
 	cashflowTxParamPageSize      = "page_size"
 	cashflowTxParamRuleID        = "rule_id"
+	cashflowTxParamDoubleCount   = "double_count"
 	cashflowTxDetailMonth        = "invalid month"
 	cashflowTxDetailCategory     = "invalid category"
 	cashflowTxDetailBucket       = "invalid bucket"
@@ -216,6 +217,7 @@ const (
 	cashflowTxDetailPage         = "invalid page"
 	cashflowTxDetailPageSize     = "invalid page_size"
 	cashflowTxDetailRuleID       = "invalid rule_id"
+	cashflowTxDetailDoubleCount  = "invalid double_count"
 	cashflowTxDetailRuleNotFound = "rule not found"
 
 	cashflowReviewParamReason  = "reason"
@@ -303,6 +305,12 @@ func parseCashflowTransactionFilter(q url.Values) (services.CashflowTransactionF
 			return f, cashflowTxDetailThroughDay
 		}
 		f.ThroughDay = day
+	}
+	if q.Has(cashflowTxParamDoubleCount) {
+		if q.Get(cashflowTxParamDoubleCount) != "1" {
+			return f, cashflowTxDetailDoubleCount
+		}
+		f.DoubleCount = true
 	}
 	page, size, bad := parseCashflowPaging(q)
 	if bad != "" {

@@ -22,7 +22,9 @@ type CashflowTransactionFilter struct {
 	// RuleID keeps the rows that rule decides, in every month. It must name a stored rule.
 	RuleID string
 	// ThroughDay keeps rows whose effective day is on or before it. Zero means no cutoff.
-	ThroughDay     int
+	ThroughDay int
+	// DoubleCount keeps the rows the provider double-count warning counts, in every month.
+	DoubleCount    bool
 	Page, PageSize int
 }
 
@@ -74,6 +76,9 @@ func cashflowTransactionRows(d cashflowData, rows []cashflowClassified, f Cashfl
 			continue
 		}
 		if f.ThroughDay > 0 && !cashflowEffectiveThrough(r, f.ThroughDay) {
+			continue
+		}
+		if f.DoubleCount && !providerDoubleCountRow(r.Input) {
 			continue
 		}
 		matched = append(matched, r)

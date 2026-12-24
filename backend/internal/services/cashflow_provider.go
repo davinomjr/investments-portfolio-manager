@@ -58,12 +58,6 @@ func (s *Service) providerListed(id string) bool {
 	return false
 }
 
-// providerNotListed reports a configured provider account whose item is not in the connected items. The feature is off.
-func (s *Service) providerNotListed() bool {
-	id := s.Config.Cashflow.ProviderItemID
-	return id != "" && !s.providerListed(id)
-}
-
 // positionItemIDs are the connected items the positions sync reads. The provider item is skipped whenever its id is
 // configured, so its connection cannot block the Brazilian positions.
 func (s *Service) positionItemIDs() []string {

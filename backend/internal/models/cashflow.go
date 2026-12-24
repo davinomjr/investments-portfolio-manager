@@ -192,6 +192,10 @@ const (
 	CashflowWarningAccountNeverCompleted    CashflowWarningCode = "account_never_completed"
 	CashflowWarningUnparsedDates            CashflowWarningCode = "unparsed_dates"
 	CashflowWarningRuleSkipped              CashflowWarningCode = "rule_skipped"
+	CashflowWarningProviderRSUStale         CashflowWarningCode = "provider_rsu_stale"
+	CashflowWarningProviderRateMissing      CashflowWarningCode = "provider_rate_missing"
+	CashflowWarningProviderConversionOpen   CashflowWarningCode = "provider_conversion_unmatched"
+	CashflowWarningProviderDoubleCount      CashflowWarningCode = "provider_double_count"
 )
 
 // CashflowRuleCounts reports one description rule over all months. Match is its text, returned to the
