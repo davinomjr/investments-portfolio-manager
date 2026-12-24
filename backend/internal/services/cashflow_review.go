@@ -56,7 +56,14 @@ func cashflowCategoryUnfit(c cashflowClassified) bool {
 // reviewed mark does not count, so it stays queued until the owner gives it a kind.
 func cashflowNotCountedNoKind(c cashflowClassified) bool {
 	o := c.Input.Override
-	return c.Result.Bucket == bucketNotCounted && (o == nil || o.Kind == nil)
+	// A row with no amount in reais takes no kind; its reviewed mark decides its queue membership.
+	return c.Result.Bucket == bucketNotCounted && !c.Result.NoAmount && (o == nil || o.Kind == nil)
+}
+
+// cashflowDollarWithoutAmount reports a row with no reais amount that cannot be reviewed. It stays in To
+// Review whatever mark or kind it carries, until it has an amount.
+func cashflowDollarWithoutAmount(c cashflowClassified) bool {
+	return c.Result.NoAmount && !cashflowReviewableCurrency(c.Input.Row)
 }
 
 // cashflowInReview decides queue membership for one classified row. A reviewed row leaves
@@ -70,7 +77,7 @@ func cashflowInQueue(c cashflowClassified, reason string, seed map[string]bool) 
 	if reason == "" {
 		return false
 	}
-	if cashflowNotCountedNoKind(c) || cashflowCategoryUnfit(c) {
+	if cashflowNotCountedNoKind(c) || cashflowCategoryUnfit(c) || cashflowDollarWithoutAmount(c) {
 		return true
 	}
 	o := c.Input.Override
@@ -92,7 +99,8 @@ func cashflowReviewCounts(rows []cashflowClassified, seed map[string]bool) cashf
 			continue
 		}
 		out.Total++
-		if _, known := out.ByReason[reason]; known {
+		// The no-amount key is created only by a row that has it, so it is omitted at zero.
+		if ValidCashflowReason(reason) {
 			out.ByReason[reason]++
 		}
 	}

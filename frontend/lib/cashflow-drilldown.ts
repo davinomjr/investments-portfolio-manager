@@ -59,8 +59,9 @@ export type DrilldownRow = {
 
 // Spending is stored as the owner's cash effect, so a purchase is negative. The list shows
 // the spending amount, which is the negation.
+// A row with no amount in reais adds nothing to a sum; drilldownRow shows no figure for it.
 export function rowSpendingCents(item: CashflowTransaction): number {
-  return -item.cents;
+  return item.cents === null ? 0 : -item.cents;
 }
 
 export function averageLabel(monthsUsed: number): string {
@@ -95,7 +96,7 @@ export function rowTags(item: CashflowTransaction): string[] {
   if (item.override !== null) tags.push(DRILLDOWN_LABEL.OVERRIDDEN);
   const rule = ruleTag(item.rule_match ?? null);
   if (rule !== null) tags.push(rule);
-  if (item.cents > 0) tags.push(DRILLDOWN_LABEL.REFUND);
+  if (item.cents !== null && item.cents > 0) tags.push(DRILLDOWN_LABEL.REFUND);
   return tags;
 }
 
@@ -105,7 +106,7 @@ export function drilldownRow(item: CashflowTransaction): DrilldownRow {
     date: item.effective_date || item.date,
     account: item.account,
     description: item.description,
-    amountText: formatBrl(rowSpendingCents(item)),
+    amountText: item.cents === null ? formatBrl(null) : formatBrl(rowSpendingCents(item)),
     tags: rowTags(item),
   };
 }

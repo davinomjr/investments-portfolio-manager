@@ -9,7 +9,7 @@ import (
 // The raw query repeats the classifier's inputs on purpose: a conservation check
 // that reused the classifier could not catch a row the classifier drops or moves.
 const (
-	cashflowRawSumsSQL = `SELECT t.account_id, t.date, a.type, t.amount, t.amount_account_currency, o.month_offset
+	cashflowRawSumsSQL = `SELECT t.account_id, t.date, a.type, t.amount, t.amount_account_currency, o.month_offset, t.currency, a.currency
 		FROM transactions t
 		JOIN accounts a ON a.id = t.account_id
 		LEFT JOIN transaction_overrides o ON o.transaction_id = t.id
@@ -60,7 +60,7 @@ func cashflowBucketTotals(rows []cashflowClassified) map[string]map[cashflowBuck
 func cashflowClassifiedSums(rows []cashflowClassified) map[cashflowAccountMonth]cashflowSum {
 	out := map[cashflowAccountMonth]cashflowSum{}
 	for _, r := range rows {
-		if !cashflowKnownBuckets[r.Result.Bucket] {
+		if !cashflowKnownBuckets[r.Result.Bucket] || r.Result.NoAmount {
 			continue
 		}
 		key := cashflowAccountMonth{AccountID: r.Input.Row.AccountID, Month: r.Result.EffectiveMonth}
@@ -97,12 +97,21 @@ func (s *Service) cashflowRawSumsOn(ctx context.Context, q cashflowRowsQuerier) 
 			amount                       float64
 			amountAccount                sql.NullFloat64
 			monthOffset                  sql.NullInt64
+			rowCurrency, accountCurrency string
 		)
-		if err := rows.Scan(&accountID, &date, &accountType, &amount, &amountAccount, &monthOffset); err != nil {
+		if err := rows.Scan(&accountID, &date, &accountType, &amount, &amountAccount, &monthOffset, &rowCurrency, &accountCurrency); err != nil {
 			return nil, fmt.Errorf("scan cashflow raw sum: %w", err)
 		}
-		if amountAccount.Valid {
+		// Independent of cashflowReaisAmount on purpose: the same rule, written again.
+		// A BRL account's account amount is reais; otherwise only a reais row counts, at its own amount.
+		rowIsReais := rowCurrency == "" || rowCurrency == defaultCurrency
+		accountIsReais := accountCurrency == "" || accountCurrency == defaultCurrency
+		switch {
+		case accountIsReais && amountAccount.Valid:
 			amount = amountAccount.Float64
+		case rowIsReais:
+		default:
+			continue
 		}
 		cents := cashflowCentavos(amount)
 		if accountType == accountTypeCredit {

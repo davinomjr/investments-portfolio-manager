@@ -62,7 +62,9 @@ export function investedTotals(applied: number | undefined, redeemed: number | u
 export type InvestedSide = "putIn" | "takenOut";
 
 // Each row shows its size with the sign of its list, whatever sign the stored cash effect has.
-export function investedAmountCents(item: CashflowTransaction, side: InvestedSide): number {
+// Null when the row has no amount in reais.
+export function investedAmountCents(item: CashflowTransaction, side: InvestedSide): number | null {
+  if (item.cents === null) return null;
   const size = Math.abs(item.cents);
   return side === "putIn" ? size : 0 - size;
 }

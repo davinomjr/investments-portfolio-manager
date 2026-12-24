@@ -31,6 +31,7 @@ export const REVIEW_REASON_LABEL: Record<ReviewReason, string> = {
   [REVIEW_REASON.UNCATEGORIZED]: "Uncategorized",
   [REVIEW_REASON.EXCHANGE]: "Exchange",
   [REVIEW_REASON.OWN_ACCOUNT_ELSEWHERE]: "Own Account Elsewhere",
+  [REVIEW_REASON.NO_REAIS_AMOUNT]: "No Amount in Reais",
 };
 
 const REASON_ORDER: ReviewReason[] = [
@@ -39,6 +40,9 @@ const REASON_ORDER: ReviewReason[] = [
   REVIEW_REASON.EXCHANGE,
   REVIEW_REASON.OWN_ACCOUNT_ELSEWHERE,
 ];
+
+// Listed only while the counts carry it: the server omits it at zero.
+const OPTIONAL_REASONS: ReviewReason[] = [REVIEW_REASON.NO_REAIS_AMOUNT];
 
 export type ReviewTabView = {
   tab: ReviewTab;
@@ -49,7 +53,8 @@ export type ReviewTabView = {
 // The All tab first, then one tab per reason in a fixed order. A reason missing from
 // the counts reads as zero.
 export function reviewTabs(review: Review): ReviewTabView[] {
-  const reasons = REASON_ORDER.map((reason) => ({
+  const optional = OPTIONAL_REASONS.filter((reason) => review.by_reason[reason] !== undefined);
+  const reasons = [...REASON_ORDER, ...optional].map((reason) => ({
     tab: reason,
     label: REVIEW_REASON_LABEL[reason],
     count: review.by_reason[reason] ?? 0,

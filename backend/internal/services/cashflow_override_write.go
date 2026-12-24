@@ -22,6 +22,12 @@ var ErrCashflowTransactionNotFound = errors.New("transaction not found")
 // errOverrideBody never names the offending field or value, so a bad body cannot leak data.
 const errOverrideBody cashflowOverrideError = "invalid override"
 
+// Fixed reasons for a row with no amount in reais. They say why, never the amount or the currency.
+const (
+	errOverrideNoAmount       cashflowOverrideError = "this row has no amount in reais, so it cannot take a kind or move type"
+	errOverrideNoAmountReview cashflowOverrideError = "a dollar row without an amount in reais cannot be marked reviewed"
+)
+
 // CashflowOverridePatch is the request-side patch, exported so the HTTP layer can hold it.
 type CashflowOverridePatch = cashflowOverridePatch
 
@@ -213,6 +219,9 @@ func (s *Service) applyCashflowOverrideLocked(ctx context.Context, conn *sql.Con
 	if !ok {
 		return models.CashflowTransaction{}, ErrCashflowTransactionNotFound
 	}
+	if err := cashflowRefuseNoAmountPatch(in, p); err != nil {
+		return models.CashflowTransaction{}, err
+	}
 	stamp := s.pluggyNow().UTC().Format(time.RFC3339)
 	p, err = s.cashflowPatchNewCategoryLocked(db.CashflowLockedConn{Ctx: ctx, Conn: conn}, p, stamp)
 	if err != nil {
@@ -237,6 +246,27 @@ func (s *Service) applyCashflowOverrideLocked(ctx context.Context, conn *sql.Con
 		return models.CashflowTransaction{}, err
 	}
 	return s.cashflowTransactionOn(ctx, conn, id)
+}
+
+// cashflowRefuseNoAmountPatch refuses a kind or move type on a row with no amount in reais, and marking
+// a dollar row reviewed, which stays queued until it has an amount. Clearing a field is always allowed.
+func cashflowRefuseNoAmountPatch(in cashflowInput, p cashflowOverridePatch) error {
+	if _, noAmount := cashflowNoAmountResult(in); !noAmount {
+		return nil
+	}
+	if (p.Kind.Set && !p.Kind.Null) || (p.MoveType.Set && !p.MoveType.Null) {
+		return errOverrideNoAmount
+	}
+	if p.Reviewed.Set && !p.Reviewed.Null && p.Reviewed.Value && !cashflowReviewableCurrency(in.Row) {
+		return errOverrideNoAmountReview
+	}
+	return nil
+}
+
+// cashflowHasNoAmount reports a row with no amount in reais.
+func cashflowHasNoAmount(in cashflowInput) bool {
+	_, noAmount := cashflowNoAmountResult(in)
+	return noAmount
 }
 
 // cashflowPatchNewCategoryLocked stores the patch's new category and returns the patch naming it as its
@@ -366,6 +396,8 @@ func cashflowOverrideContextLocked(ctx context.Context, q cashflowCategoryKindsQ
 		MappedCategory:     cashflowMappedCategoryWith(in, withRules),
 		KindCategory:       cashflowSeedCategory(in),
 		RuleDecides:        ruleDecides,
+		NoAmount:           cashflowHasNoAmount(in),
+		NoAmountReviewable: cashflowHasNoAmount(in) && cashflowReviewableCurrency(in.Row),
 		SpendingCategories: spending,
 		IncomeCategories:   income,
 		MoveTypes:          cashflowMoveTypesFor(in.AccountType, in.Row.Type),

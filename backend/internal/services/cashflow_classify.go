@@ -54,6 +54,8 @@ const (
 	reasonExchange            = classExchange
 	reasonBankTransfers       = "bank_transfers"
 	reasonUncategorized       = "uncategorized"
+	// A row with no amount in reais; it is in no total whatever its kind, rule or status.
+	reasonNoReaisAmount = "no_reais_amount"
 )
 
 // Account types as the Pluggy API spells them. Matched exactly, not case-folded.
@@ -125,10 +127,12 @@ type cashflowClassEntry struct {
 type cashflowInput struct {
 	Row         cashflowRow
 	AccountType string
-	Override    *cashflowOverride
-	Classes     map[string]cashflowClassEntry
-	Markers     []string
-	Today       string // BRT YYYY-MM-DD
+	// Stored currency of the row's account, empty when Pluggy sent none.
+	AccountCurrency string
+	Override        *cashflowOverride
+	Classes         map[string]cashflowClassEntry
+	Markers         []string
+	Today           string // BRT YYYY-MM-DD
 	// Seed categories of kind income. An override category in this set replaces a source income category.
 	IncomeCategories map[string]bool
 	// Seed categories of kind spending. Without a kind override, a spending row keeps its stored category only when it is in this set.
@@ -153,9 +157,47 @@ type cashflowResult struct {
 	Sub, Category, ReviewReason   string
 	EffectiveMonth, EffectiveDate string // YYYY-MM, YYYY-MM-DD
 	Cents                         int64
+	// NoAmount is set when the row has no amount in reais. Its Cents is zero and it is in no sum.
+	NoAmount bool
 	// RuleID is the applied rule's id, empty when no rule decided the row. RuleMatch is its match text.
 	RuleID    string
 	RuleMatch string
+}
+
+// cashflowReaisAmount is the row's amount in reais and whether it has one. In a BRL account the
+// account-currency amount is reais when Pluggy sent it; otherwise only a reais row has one. In any
+// other account only a reais row has one, and its own amount is used, never the account amount.
+func cashflowReaisAmount(accountCurrency string, row cashflowRow) (float64, bool) {
+	rowReais := currencyOrDefault(row.Currency) == defaultCurrency
+	if currencyOrDefault(accountCurrency) == defaultCurrency && row.AmountAccountCurrency != nil {
+		return *row.AmountAccountCurrency, true
+	}
+	if rowReais {
+		return row.Amount, true
+	}
+	return 0, false
+}
+
+// cashflowReviewableCurrency reports a currency the page does not convert. Only its row with no reais
+// amount may be marked reviewed; a dollar row waits for its amount and stays in To Review.
+func cashflowReviewableCurrency(row cashflowRow) bool {
+	cur := currencyOrDefault(row.Currency)
+	return cur != defaultCurrency && cur != "USD"
+}
+
+// cashflowNoAmountResult is the result of a row with no reais amount. It takes no kind, rule or status.
+func cashflowNoAmountResult(in cashflowInput) (cashflowResult, bool) {
+	if _, ok := cashflowReaisAmount(in.AccountCurrency, in.Row); ok {
+		return cashflowResult{}, false
+	}
+	month, date := cashflowEffectiveDate(in.Row.Date, cashflowMonthOffset(in.Override))
+	return cashflowResult{
+		Bucket:         bucketNotCounted,
+		ReviewReason:   reasonNoReaisAmount,
+		EffectiveMonth: month,
+		EffectiveDate:  date,
+		NoAmount:       true,
+	}, true
 }
 
 // classifyCashflow is pure: the clock is Input.Today and nothing is logged.
@@ -164,6 +206,9 @@ type cashflowResult struct {
 // The first matching rule may decide the row. A row with a kind or an existing category
 // override takes no rule (cashflowRuleExcluded).
 func classifyCashflow(in cashflowInput) cashflowResult {
+	if res, ok := cashflowNoAmountResult(in); ok {
+		return res
+	}
 	rule, ok := cashflowRuleFor(in)
 	if !ok {
 		return classifyCashflowNoRule(in)
@@ -186,10 +231,10 @@ func classifyCashflow(in cashflowInput) cashflowResult {
 // classifyCashflowNoRule classifies a row with no rule applied: the seed class and
 // mapped category decide, and the override category is used as the step allows.
 func classifyCashflowNoRule(in cashflowInput) cashflowResult {
-	amount := in.Row.Amount
-	if in.Row.AmountAccountCurrency != nil {
-		amount = *in.Row.AmountAccountCurrency
+	if res, ok := cashflowNoAmountResult(in); ok {
+		return res
 	}
+	amount, _ := cashflowReaisAmount(in.AccountCurrency, in.Row)
 	cents := cashflowCentavos(amount)
 	if in.AccountType == accountTypeCredit {
 		cents = -cents

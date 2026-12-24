@@ -35,7 +35,8 @@ func cashflowSearchRows(d cashflowData, rows []cashflowClassified, terms []strin
 
 	matched := make([]cashflowClassified, 0, len(rows))
 	for _, r := range rows {
-		if query.match(r.Input.Row.Description, r.Result.Cents) {
+		// A row with no amount in reais never matches: its zero would match a search for 0.
+		if !r.Result.NoAmount && query.match(r.Input.Row.Description, r.Result.Cents) {
 			matched = append(matched, r)
 		}
 	}

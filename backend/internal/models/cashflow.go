@@ -269,8 +269,10 @@ type CashflowObservability struct {
 	OverrideCategoriesNotInSeed int `json:"override_categories_not_in_seed"`
 	RecentCreditsWithoutSource  int `json:"recent_credits_without_source"`
 	// Rows whose stored currency is empty, read as BRL. Omitted when zero.
-	RowsWithoutCurrency int                            `json:"rows_without_currency,omitempty"`
-	Accounts            []CashflowObservabilityAccount `json:"accounts"`
+	RowsWithoutCurrency int `json:"rows_without_currency,omitempty"`
+	// Rows with no amount in reais: in no total and excluded from the conservation check. Omitted when zero.
+	RowsWithoutReaisAmount int                            `json:"rows_without_reais_amount,omitempty"`
+	Accounts               []CashflowObservabilityAccount `json:"accounts"`
 }
 
 // CashflowObservabilityAccount carries only generic labels and stored completion stamps:
@@ -345,7 +347,8 @@ type CashflowMoveLine struct {
 	Cents []int64             `json:"cents"`
 }
 
-// CashflowReview counts the rows waiting for the owner. ByReason always has its four known keys.
+// CashflowReview counts the rows waiting for the owner. ByReason has every known reason except
+// no_reais_amount, which is present only while a row has it.
 type CashflowReview struct {
 	Total    int            `json:"total"`
 	ByReason map[string]int `json:"by_reason"`
