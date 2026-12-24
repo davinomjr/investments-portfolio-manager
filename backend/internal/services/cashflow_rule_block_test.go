@@ -3,8 +3,12 @@ package services
 import (
 	"context"
 	"errors"
+	"fmt"
+	"regexp"
 	"strings"
 	"testing"
+	"unicode"
+	"unicode/utf8"
 
 	"investments-portfolio-manager/backend/internal/config"
 	"investments-portfolio-manager/backend/internal/testfixture"
@@ -348,6 +352,70 @@ func TestCashflowSuggestMatchCases(t *testing.T) {
 			rows: []cashflowInput{bank("  PIX 12 MARIA  ", txTypeDebit)},
 			want: "MARIA",
 		},
+		{
+			name: "lone star separates tokens",
+			row:  "Ab1*Shop*Item 3/10",
+			rows: []cashflowInput{bank("Ab1*Shop*Item 3/10", txTypeDebit)},
+			want: "Shop*Item",
+		},
+		{
+			name: "star touching a space keeps the piece's star",
+			row:  "Shop* Item 3/10",
+			rows: []cashflowInput{bank("Shop* Item 3/10", txTypeDebit)},
+			want: "Shop* Item",
+		},
+		{
+			name: "star between spaces keeps the piece's star",
+			row:  "Shop * Item 3/10",
+			rows: []cashflowInput{bank("Shop * Item 3/10", txTypeDebit)},
+			want: "Shop * Item",
+		},
+		{
+			name: "leading star is not part of the piece",
+			row:  "*Shop* 3/10",
+			rows: []cashflowInput{bank("*Shop* 3/10", txTypeDebit)},
+			want: "Shop",
+		},
+		{
+			name: "digit in the name falls back without the count",
+			row:  "Shop24 3/10",
+			rows: []cashflowInput{bank("Shop24 3/10", txTypeDebit)},
+			want: "Shop24",
+		},
+		{
+			name: "non-breaking space before the count falls back without it",
+			row:  "Shop24\u00a03/10",
+			rows: []cashflowInput{bank("Shop24\u00a03/10", txTypeDebit)},
+			want: "Shop24",
+		},
+		{
+			name: "non-breaking space separates pieces",
+			row:  "Shop\u00a0Item 3/10",
+			rows: []cashflowInput{bank("Shop\u00a0Item 3/10", txTypeDebit)},
+			want: "Shop\u00a0Item",
+		},
+		{
+			name: "masked run with a star-separated piece takes the first of equal pieces",
+			row:  "Shop ***.***.***-** Item",
+			rows: []cashflowInput{bank("Shop ***.***.***-** Item", txTypeDebit)},
+			want: "Shop",
+		},
+		{
+			name: "masked run takes the piece that matches fewer rows",
+			row:  "Shop ***.***.***-** Item",
+			rows: []cashflowInput{
+				bank("Shop ***.***.***-** Item", txTypeDebit),
+				bank("SHOP OUTRO", txTypeDebit),
+				bank("SHOP MAIS", txTypeDebit),
+			},
+			want: "Item",
+		},
+		{
+			name: "two stars make a masked run and split the pieces",
+			row:  "COMPRA**LOJA ALFA BETA 3/10",
+			rows: []cashflowInput{bank("COMPRA**LOJA ALFA BETA 3/10", txTypeDebit)},
+			want: "ALFA BETA",
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -362,11 +430,58 @@ func TestCashflowSuggestMatchCases(t *testing.T) {
 	}
 }
 
+// TestCashflowSuggestMatchInstallments checks that every installment of a made-up purchase gets the same text,
+// with no installment count, and that the text matches all of them.
+func TestCashflowSuggestMatchInstallments(t *testing.T) {
+	cases := []struct {
+		name  string
+		shape string
+		want  string
+	}{
+		{name: "no star", shape: "LOJA ALFA %d/10", want: "LOJA ALFA"},
+		{name: "lone star", shape: "LOJA*ALFA %d/10", want: "LOJA*ALFA"},
+		{name: "star next to a space", shape: "LOJA* ALFA %d/10", want: "LOJA* ALFA"},
+		{name: "digit in the first part", shape: "LOJA2 ALFA %d/10", want: "ALFA"},
+		{name: "digit in the last part", shape: "LOJA ALFA2 %d/10", want: "LOJA"},
+		{name: "digit and masked run", shape: "LOJA2*ALFA ***.***-** %d/10", want: "ALFA"},
+		{name: "digit in the name, no star", shape: "SHOP24 %d/10", want: "SHOP24"},
+	}
+	installment := regexp.MustCompile(`\d+/\d+`)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var rows []cashflowInput
+			for n := 1; n <= 10; n++ {
+				desc := fmt.Sprintf(tc.shape, n)
+				rows = append(rows, cashflowInput{AccountType: accountTypeBank, Row: cashflowRow{Description: desc, Type: txTypeDebit}})
+			}
+			for _, row := range rows {
+				got := cashflowSuggestMatch(row, rows)
+				if got != tc.want {
+					t.Fatalf("suggestion for %q = %q, want %q", row.Row.Description, got, tc.want)
+				}
+				if installment.MatchString(got) {
+					t.Fatalf("suggestion %q keeps an installment count", got)
+				}
+				for _, other := range rows {
+					if !strings.Contains(cashflowFold(other.Row.Description), cashflowFold(got)) {
+						t.Fatalf("suggestion %q does not match %q", got, other.Row.Description)
+					}
+				}
+			}
+		})
+	}
+}
+
 // FuzzCashflowSuggestMatch checks the rule for every description: the suggestion is a contiguous piece of the
 // trimmed description, it matches the row under folding, and after folding and trimming it has at least 3
-// characters whenever the description does.
+// characters whenever the description does. A suggestion that is not the fallback has no digit, no "**", and
+// no '*' or whitespace at either end.
 func FuzzCashflowSuggestMatch(f *testing.F) {
-	for _, seed := range []string{"FAKE TX: PIX 12 MARIA", "***.***.***-**", "1234 5678", "JOSÉ 12 ANA", "AB", "  "} {
+	for _, seed := range []string{
+		"FAKE TX: PIX 12 MARIA", "***.***.***-**", "1234 5678", "JOSÉ 12 ANA", "AB", "  ",
+		"Ab1*Shop*Item 3/10", "Shop* Item 3/10", "Shop * Item 3/10", "*Shop* 3/10", "Shop24\u00a03/10",
+		"Shop ***.***.***-** Item", "LOJA*ALFA 1/10", "Shop\u00a0Item",
+	} {
 		f.Add(seed)
 	}
 	f.Fuzz(func(t *testing.T, desc string) {
@@ -381,6 +496,15 @@ func FuzzCashflowSuggestMatch(f *testing.F) {
 		}
 		if cashflowFoldedRunes(desc) >= cashflowRuleMinRunes && cashflowFoldedRunes(got) < cashflowRuleMinRunes {
 			t.Fatalf("suggestion %q has under %d characters for %q", got, cashflowRuleMinRunes, desc)
+		}
+		if len(cashflowSuggestPieces(trimmed)) == 0 {
+			return
+		}
+		first, _ := utf8.DecodeRuneInString(got)
+		last, _ := utf8.DecodeLastRuneInString(got)
+		if strings.IndexFunc(got, unicode.IsDigit) >= 0 || strings.Contains(got, "**") ||
+			first == '*' || last == '*' || unicode.IsSpace(first) || unicode.IsSpace(last) {
+			t.Fatalf("piece %q has a digit, a masked run or a separator at its end, for %q", got, desc)
 		}
 	})
 }
