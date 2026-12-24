@@ -22,6 +22,8 @@ const STATUS_NO_RESPONSE = 0;
 // The override PATCH body. An absent key is unchanged, null clears the field.
 export type OverridePatch = {
   category?: string | null;
+  // Creates a spending category and points the row at it in the same save.
+  new_category?: string;
   kind?: OverrideKind | null;
   month_offset?: number | null;
   reviewed?: boolean;

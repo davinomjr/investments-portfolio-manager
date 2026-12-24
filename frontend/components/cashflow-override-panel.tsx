@@ -1,12 +1,27 @@
 "use client";
 
 import { useId, useState, type ReactNode } from "react";
+import { CashflowNewCategory } from "@/components/cashflow-new-category";
 import { CashflowSidePanel } from "@/components/cashflow-side-panel";
 import { Money } from "@/components/money";
 import { useCashflowOverrides } from "@/components/cashflow-override-context";
 import { CASHFLOW_SAVE_FAILED_MESSAGE } from "@/lib/cashflow-messages";
 import { patchTransactionOverride } from "@/lib/cashflow-client";
 import { formatBrl } from "@/lib/cashflow-format";
+import {
+  NEW_CATEGORY_LABEL,
+  NEW_CATEGORY_VALUE,
+  buildNewCategoryPatch,
+  editNewCategoryName,
+  existingSpendingCategory,
+  isCategoryTaken,
+  markNewCategoryTaken,
+  newCategoryDraft,
+  newCategoryHint,
+  newCategoryOffered,
+  newCategoryReady,
+  type NewCategoryDraft,
+} from "@/lib/cashflow-new-category";
 import {
   NATURAL_KIND,
   REVIEW_ACTION,
@@ -27,7 +42,14 @@ import {
   type MoveTypeChoice,
   type OverrideForm,
 } from "@/lib/cashflow-override";
-import { HOVER_AMBER_BUTTON_CLASS, HOVER_BUTTON_CLASS, MUTED_TEXT_CLASS, TEXT_BUTTON_CLASS } from "@/lib/cashflow-style";
+import {
+  CONTROL_CLASS,
+  FIELD_LABEL_CLASS,
+  HOVER_AMBER_BUTTON_CLASS,
+  HOVER_BUTTON_CLASS,
+  MUTED_TEXT_CLASS,
+  TEXT_BUTTON_CLASS,
+} from "@/lib/cashflow-style";
 import { OVERRIDE_KIND, type CashflowTransaction } from "@/lib/cashflow-types";
 
 const PANEL_TITLE = "Edit transaction";
@@ -58,9 +80,6 @@ const KIND_CHOICES: KindChoice[] = [
   OVERRIDE_KIND.INVESTMENT_INCOME,
 ];
 
-const FIELD_LABEL_CLASS = "block text-xs uppercase tracking-[0.2em] text-white/60";
-const CONTROL_CLASS =
-  "mt-1 w-full min-w-0 rounded-xl border border-white/20 bg-white/5 px-3 py-2 text-sm text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-white disabled:opacity-60 [color-scheme:dark]";
 const BUTTON_BASE_CLASS =
   "rounded-2xl border px-4 py-2 text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-white disabled:cursor-not-allowed disabled:opacity-50";
 const BUTTON_SECONDARY_CLASS = `${BUTTON_BASE_CLASS} border-white/20 ${HOVER_BUTTON_CLASS}`;
@@ -84,8 +103,10 @@ export function CashflowOverridePanel({
   // Set when the panel sits over a list: Back and a finished save return to that list.
   onBack?: () => void;
 }) {
-  const { categories, saved } = useCashflowOverrides();
+  const { categories, saved, refreshCategories } = useCashflowOverrides();
   const [form, setForm] = useState<OverrideForm>(() => formFromRow(row));
+  // Set while the owner is typing a new spending category; null when a listed category is chosen.
+  const [draft, setDraft] = useState<NewCategoryDraft | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const idBase = useId();
@@ -98,18 +119,33 @@ export function CashflowOverridePanel({
     if (!saving) onClose();
   };
   const options = categoryOptions(form.kind, row.natural_kind, categories);
-  const canSave = canSaveOverride(row, form, categories) && !saving;
-  const hint = categoryHint(row, form, categories);
+  const offered = newCategoryOffered(form.kind, row.natural_kind);
+  const canSave = (draft !== null ? newCategoryReady(draft) : canSaveOverride(row, form, categories)) && !saving;
+  // While a new name is typed, its length hint sits under the name field, so the footer shows none.
+  const hint = draft !== null ? null : categoryHint(row, form, categories);
+  const draftHint = draft !== null ? newCategoryHint(draft) : null;
+  const existing = draft !== null ? existingSpendingCategory(draft.name, categories) : null;
   const reviewAction = reviewActionFor(row, categories);
   const reviewLabel = reviewAction === REVIEW_ACTION.MARK_UNREVIEWED ? MARK_UNREVIEWED_LABEL : MARK_REVIEWED_LABEL;
 
   function changeKind(kind: KindChoice) {
+    setDraft(null);
     setForm(formWithKind(row, form, kind, categories));
+  }
+
+  function changeCategory(value: string) {
+    if (value === NEW_CATEGORY_VALUE) {
+      setDraft(newCategoryDraft());
+      return;
+    }
+    setDraft(null);
+    setForm({ ...form, category: value });
   }
 
   async function submit(action: (typeof REVIEW_ACTION)[keyof typeof REVIEW_ACTION]) {
     if (!canSave) return;
-    const patch = buildOverridePatch(row, form, action, categories);
+    const patch =
+      draft !== null ? buildNewCategoryPatch(row, form, action, categories, draft.name) : buildOverridePatch(row, form, action, categories);
     if (Object.keys(patch).length === 0) {
       done();
       return;
@@ -121,9 +157,22 @@ export function CashflowOverridePanel({
       saved();
       done();
     } catch (failure) {
-      setError(errorText(failure));
       setSaving(false);
+      if (draft !== null && isCategoryTaken(failure)) {
+        // The typed name stays. The page's list may be stale, so re-read the categories: the existing
+        // one then shows with its Use button. The panel stays open and no refresh banner shows.
+        setError(null);
+        setDraft(markNewCategoryTaken(draft));
+        void refreshCategories();
+        return;
+      }
+      setError(errorText(failure));
     }
+  }
+
+  function useExisting(name: string) {
+    setDraft(null);
+    setForm({ ...form, category: name });
   }
 
   const monthId = `${idBase}-month`;
@@ -214,13 +263,13 @@ export function CashflowOverridePanel({
           </label>
           <select
             id={categoryId}
-            value={options.includes(form.category) ? form.category : ""}
-            disabled={saving || options.length === 0}
-            onChange={(event) => setForm({ ...form, category: event.target.value })}
+            value={draft !== null ? NEW_CATEGORY_VALUE : options.includes(form.category) ? form.category : ""}
+            disabled={saving || (options.length === 0 && !offered)}
+            onChange={(event) => changeCategory(event.target.value)}
             aria-describedby={hint !== null ? hintId : undefined}
             className={CONTROL_CLASS}
           >
-            {options.length === 0 ? (
+            {options.length === 0 && !offered ? (
               <option value="">{NO_CATEGORY_TEXT}</option>
             ) : (
               <>
@@ -232,9 +281,25 @@ export function CashflowOverridePanel({
                     {name}
                   </option>
                 ))}
+                {offered ? (
+                  <option value={NEW_CATEGORY_VALUE} className="bg-[#1e2130]">
+                    {NEW_CATEGORY_LABEL}
+                  </option>
+                ) : null}
               </>
             )}
           </select>
+          {draft !== null ? (
+            <CashflowNewCategory
+              draft={draft}
+              existing={existing}
+              hint={draftHint}
+              disabled={saving}
+              onName={(name) => setDraft(editNewCategoryName(draft, name))}
+              onUseExisting={useExisting}
+              onBack={() => setDraft(null)}
+            />
+          ) : null}
         </div>
 
         {form.kind === OVERRIDE_KIND.MOVE ? (
