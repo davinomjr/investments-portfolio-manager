@@ -214,3 +214,41 @@ func TestSwitchReadyCountsStaleCategoryOnProviderRow(t *testing.T) {
 		t.Errorf("override categories not in seed = %d, want 1 on a ready provider row", got)
 	}
 }
+
+// A ready row stored for another item does not activate the configured provider item: the figures stay baseline.
+func TestSwitchReadyRowOfAnotherItemEqualsBaseline(t *testing.T) {
+	cbDown := false
+	env := readyJobEnv(t, true, &cbDown)
+	env.runJob()
+	if switchReadyStamp(t, env) == "" {
+		t.Fatalf("gate not open after the run, so the other-item row proves nothing")
+	}
+	if _, err := env.svc.DB.Exec(`UPDATE cashflow_provider_activation SET item_id = 'fake-item-other' WHERE id = 1`); err != nil {
+		t.Fatalf("retarget activation: %v", err)
+	}
+	if configured, want := switchSummary(t, env), switchBaseline(t, env); configured != want {
+		t.Errorf("summary with a ready row for another item differs from the baseline")
+	}
+}
+
+// A held provider item with no accounts yet shows its not-ready notice only, not a foreign-account count of 0.
+func TestHeldProviderWithoutAccountsHasNoHeldOutWarning(t *testing.T) {
+	cbDown := false
+	env := readyJobEnv(t, true, &cbDown)
+	sum, err := env.svc.CashflowSummary(context.Background())
+	if err != nil {
+		t.Fatalf("summary: %v", err)
+	}
+	var notReady bool
+	for _, w := range sum.Warnings {
+		switch w.Code {
+		case models.CashflowWarningProviderNotReady:
+			notReady = true
+		case models.CashflowWarningForeignAccountHeldOut:
+			t.Errorf("held-out warning present with no foreign account (count %v)", w.Count)
+		}
+	}
+	if !notReady {
+		t.Fatalf("not-ready warning missing for a held provider item")
+	}
+}

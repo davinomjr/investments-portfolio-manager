@@ -43,8 +43,9 @@ func cashflowProviderNotReadyWarnings(d cashflowData) []models.CashflowWarning {
 }
 
 // cashflowHeldOutWarnings reports the held-out items. Counts only: no item or account id, no amounts.
+// A held item always has an account, so zero accounts means only the held provider item, which its not-ready notice covers.
 func cashflowHeldOutWarnings(d cashflowData) []models.CashflowWarning {
-	if len(d.HeldOutItems) == 0 {
+	if len(d.HeldOutItems) == 0 || d.HeldOutAccounts == 0 {
 		return nil
 	}
 	n := d.HeldOutAccounts
