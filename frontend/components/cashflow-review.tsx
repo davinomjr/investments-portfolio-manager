@@ -22,6 +22,7 @@ import {
   type ReviewRowView,
   type ReviewTab,
 } from "@/lib/cashflow-review";
+import { CashflowScroll } from "@/components/cashflow-scroll";
 import { BODY_CELL_CLASS, CARD_SOLID_BG_CLASS, CELL_BORDER_CLASS, HEADER_CELL_CLASS, HOVER_BUTTON_CLASS, HOVER_CELL_CLASS, HOVER_ROW_CLASS, MUTED_TEXT_CLASS, STICKY_EDGE_CLASS, TEXT_BUTTON_CLASS } from "@/lib/cashflow-style";
 import type { CashflowReviewItem, Review } from "@/lib/cashflow-types";
 
@@ -204,7 +205,7 @@ function ReviewQueue({
 
       {rows.length > 0 ? (
         <>
-          <div className="min-w-0 overflow-x-auto">
+          <CashflowScroll>
             <table aria-labelledby={sectionTitleId(REVIEW_SECTION_NUMBER)} className="w-full min-w-[44rem] border-separate border-spacing-0 text-sm tabular-nums">
               <thead>
                 <tr>
@@ -231,7 +232,7 @@ function ReviewQueue({
                 ))}
               </tbody>
             </table>
-          </div>
+          </CashflowScroll>
           {more !== null ? (
             <button type="button" aria-disabled={state.loadingMore} onClick={loadMore} className={MORE_BUTTON_CLASS}>
               {state.loadingMore ? REVIEW_LABEL.MORE_LOADING : more}

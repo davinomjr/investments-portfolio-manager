@@ -3,6 +3,7 @@
 import { useId, useState } from "react";
 import { biggestIncreases, categoryColumns, categoryRows, monthsUsedNote } from "@/lib/cashflow-categories";
 import { formatBrl, formatMonthLong, NO_VALUE } from "@/lib/cashflow-format";
+import { CashflowScroll } from "@/components/cashflow-scroll";
 import { CARD_SOLID_BG_CLASS, CELL_BORDER_CLASS, HEADER_CELL_CLASS, HOVER_CELL_CLASS, HOVER_CHIP_CLASS, HOVER_ROW_CLASS, MUTED_TEXT_CLASS, STICKY_EDGE_CLASS, TEXT_BUTTON_CLASS } from "@/lib/cashflow-style";
 import type { CategoriesReport } from "@/lib/cashflow-types";
 import type { DrilldownTarget, DrilldownTotals } from "@/lib/cashflow-drilldown";
@@ -95,7 +96,7 @@ export function CashflowCategories({ categories }: { categories: CategoriesRepor
         </div>
       ) : null}
 
-      <div className="min-w-0 overflow-x-auto">
+      <CashflowScroll>
         <table aria-labelledby={sectionTitleId(SECTION_NUMBER)} className="w-full min-w-[36rem] border-separate border-spacing-0 text-sm tabular-nums">
           <thead>
             <tr>
@@ -149,7 +150,7 @@ export function CashflowCategories({ categories }: { categories: CategoriesRepor
             ))}
           </tbody>
         </table>
-      </div>
+      </CashflowScroll>
 
       {target !== null ? (
         <CashflowDrilldown key={`${target.month}|${target.category}`} target={target} totals={totalsFor(target)} onClose={() => setTarget(null)} />

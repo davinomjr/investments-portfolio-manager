@@ -2,6 +2,7 @@
 
 import { useId, useRef, useState, type FocusEvent, type MouseEvent, type PointerEvent } from "react";
 import { CLOSE_TEXT, formatMonthLong, SO_FAR_TEXT } from "@/lib/cashflow-format";
+import { CashflowScroll } from "@/components/cashflow-scroll";
 import { CARD_SOLID_BG_CLASS, CELL_BORDER_CLASS, DETAIL_INDENT_CLASS, HOVER_BUTTON_CLASS, HOVER_CELL_CLASS, HOVER_ROW_CLASS, MUTED_TEXT_CLASS, STICKY_EDGE_CLASS } from "@/lib/cashflow-style";
 import { detailRows, monthColumns, tableRows, type MonthColumn, type TableRow } from "@/lib/cashflow-twelve-months";
 import type { MonthSummary } from "@/lib/cashflow-types";
@@ -93,7 +94,7 @@ export function CashflowTwelveMonths({ months }: CashflowTwelveMonthsProps) {
 
       {/* The pin container holds only the table and its panel, so a chart tap is an outside tap here. */}
       <section ref={containerRef} className="flex min-w-0 flex-col gap-5">
-        <div className="min-w-0 overflow-x-auto">
+        <CashflowScroll>
           <table aria-labelledby={sectionTitleId(SECTION_NUMBER)} className="w-full min-w-[48rem] border-separate border-spacing-0 text-sm tabular-nums">
             <thead>
               <tr>
@@ -122,7 +123,7 @@ export function CashflowTwelveMonths({ months }: CashflowTwelveMonthsProps) {
               ))}
             </tbody>
           </table>
-        </div>
+        </CashflowScroll>
 
         {pinnedMonth !== null ? (
           <PinnedPanel
