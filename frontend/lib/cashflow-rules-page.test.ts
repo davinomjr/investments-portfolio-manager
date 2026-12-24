@@ -147,6 +147,7 @@ describe("ruleNoticeText", () => {
     ["decides some, nothing to say", { count: 3, facts: decidesSome }, null],
     ["not needed, one", { count: 1, facts: { ...decidesSome, fits: 1, decided: 1, not_needed: true } }, "Not needed right now: its transaction gets the same result without it"],
     ["not needed, many", { count: 3, facts: { ...decidesSome, not_needed: true } }, "Not needed right now: its transactions get the same result without it"],
+    ["not needed, one decided of three fits", { count: 1, facts: { ...decidesSome, fits: 3, decided: 1, newer: 2, not_needed: true } }, "Not needed right now: its transaction gets the same result without it"],
     ["decides none, one edited", { count: 0, facts: { ...none, fits: 1, edited: 1 } }, "Fits 1 transaction but decides none: 1 edited by hand"],
     ["decides none, many edited", { count: 0, facts: { ...none, fits: 2, edited: 2 } }, "Fits 2 transactions but decides none: 2 edited by hand"],
     ["decides none, one protected", { count: 0, facts: { ...none, fits: 1, protected: 1 } }, "Fits 1 transaction but decides none: 1 that rules never change"],

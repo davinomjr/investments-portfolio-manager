@@ -408,7 +408,6 @@ export type CashflowSummary = {
   outputs: Outputs;
 };
 
-// A stored description rule as GET /cashflow/rules lists it. Editable is false for a shape the form cannot express.
 // What a rule fits and why it decides none of some rows, over every month. Absent from an old backend.
 export type CashflowRuleFacts = {
   fits: number;
@@ -420,6 +419,7 @@ export type CashflowRuleFacts = {
   not_needed: boolean;
 };
 
+// A stored description rule as GET /cashflow/rules lists it. Editable is false for a shape the form cannot express.
 export type CashflowRuleView = {
   id: string;
   match: string;
