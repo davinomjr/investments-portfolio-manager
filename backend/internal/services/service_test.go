@@ -52,7 +52,9 @@ func newTestServiceWithConfig(t *testing.T, cfg config.Config) *Service {
 	if err := db.Migrate(database); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
-	return New(database, cfg)
+	svc := New(database, cfg)
+	svc.fxBaseURL = ratesDownURL(t)
+	return svc
 }
 
 // ---- GetPositions tests ----

@@ -276,3 +276,14 @@ func TestDollarRatesRunAfterAnUnhealthyItem(t *testing.T) {
 		t.Fatalf("rates text in detail %q although the fetch worked", out.detail)
 	}
 }
+
+// ratesDownURL stands in for the Central Bank with a host that always fails. Test services get it by default,
+// so no test sends a rate request outside the test process.
+func ratesDownURL(t *testing.T) string {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	t.Cleanup(srv.Close)
+	return srv.URL
+}
