@@ -139,8 +139,8 @@ type cashflowResult struct {
 // classifyCashflow is pure: the clock is Input.Today and nothing is logged.
 // Each amount is rounded to cents before any summing, and a CREDIT (card)
 // account flips the stored sign so the result is the cash effect on the owner.
-// The first matching rule may decide the row; the override category is kept only
-// when it fits the bucket that result lands in.
+// The first matching rule may decide the row. A row with a kind or an existing category
+// override takes no rule (cashflowRuleExcluded).
 func classifyCashflow(in cashflowInput) cashflowResult {
 	rule, ok := cashflowRuleFor(in)
 	if !ok {
@@ -157,9 +157,6 @@ func classifyCashflow(in cashflowInput) cashflowResult {
 	}
 	res := classifyCashflowNoRule(ruled)
 	res.RuleID = rule.Rule.ID
-	if o := in.Override; o != nil && o.Category != "" && cashflowCategoryFits(in, string(res.Bucket), o.Category) {
-		res.Category = o.Category
-	}
 	return res
 }
 
@@ -384,8 +381,9 @@ func cashflowRuleFor(in cashflowInput) (db.ResolvedCashflowRule, bool) {
 	return db.ResolvedCashflowRule{}, false
 }
 
-// cashflowRuleExcluded holds the rows no rule may touch: committed rows, kind overrides,
-// bank income sources, provider-W debits and own-account rows.
+// cashflowRuleExcluded holds the rows no rule may touch: committed rows, manual edits (a kind,
+// or a category that still exists), bank income sources, provider-W debits and own-account rows.
+// The test runs on the stored override, so the review queue's probe is covered as well.
 func cashflowRuleExcluded(in cashflowInput) bool {
 	if in.Today != "" && in.Row.Status == txStatusPending && in.Row.Date > in.Today {
 		return true
@@ -395,6 +393,9 @@ func cashflowRuleExcluded(in cashflowInput) bool {
 		case kindSpending, kindIncome, kindMove, kindInvestmentIncome:
 			return true
 		}
+	}
+	if cashflowCategoryExists(in) {
+		return true
 	}
 	if in.AccountType != accountTypeBank {
 		return false
@@ -420,6 +421,16 @@ func cashflowRuledEntry(in cashflowInput, rule db.ResolvedCashflowRule) cashflow
 		entry.Category = ""
 	}
 	return entry
+}
+
+// cashflowCategoryExists reports an override category that is a seed or owner category. A
+// vanished category is not a manual edit, so it does not block a rule.
+func cashflowCategoryExists(in cashflowInput) bool {
+	if in.Override == nil || in.Override.Category == "" {
+		return false
+	}
+	c := in.Override.Category
+	return in.SpendingCategories[c] || in.IncomeCategories[c]
 }
 
 // cashflowCategoryFits reports whether category is in the seed kind that kind names.

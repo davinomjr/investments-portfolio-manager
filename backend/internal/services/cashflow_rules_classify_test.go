@@ -89,22 +89,22 @@ func TestCashflowRulePrecedence(t *testing.T) {
 			wantBucket: bucketSpending, wantCat: "Subscriptions", wantRule: "r_subs",
 		},
 		{
-			name: "fitting override beats rule",
+			name: "existing override beats rule",
 			in: func() cashflowInput {
 				in := ruleTestInput(accountTypeBank, ruleTestRow("merchant m charge", txTypeDebit, "", ruleTestCatSeedGeneric), spendingRule)
 				in.Override = &cashflowOverride{Category: "Groceries"}
 				return in
 			}(),
-			wantBucket: bucketSpending, wantCat: "Groceries", wantRule: "r_subs",
+			wantBucket: bucketSpending, wantCat: "Groceries", wantReason: reasonBankTransfers,
 		},
 		{
-			name: "non-fitting override is ignored",
+			name: "existing non-fitting override takes no rule",
 			in: func() cashflowInput {
 				in := ruleTestInput(accountTypeBank, ruleTestRow("merchant m charge", txTypeDebit, "", ruleTestCatSeedGeneric), spendingRule)
 				in.Override = &cashflowOverride{Category: "Salary"}
 				return in
 			}(),
-			wantBucket: bucketSpending, wantCat: "Subscriptions", wantRule: "r_subs",
+			wantBucket: bucketSpending, wantCat: categoryUncategorized, wantReason: reasonBankTransfers,
 		},
 		{
 			name: "kind override beats rule",

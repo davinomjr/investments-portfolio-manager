@@ -355,13 +355,37 @@ func TestCashflowBaselineSituationsOccur(t *testing.T) {
 	cashflowBaselineCheckSituations(t, d, rows)
 }
 
+// cashflowBaselineExceptions are the rows whose result changed on purpose: a manual edit (a kind, or
+// a category that exists) takes no rule, and the review probe ignores rules. The file keeps the
+// earlier result; the test asserts the new one for these ids only.
+var cashflowBaselineExceptions = map[string]cashflowBaselineLine{
+	"category_fits": {ID: "category_fits", Bucket: "spending", Category: "Groceries", EffectiveMonth: "2026-11",
+		EffectiveDate: "2026-11-10", Cents: -1200},
+	"category_misfit": {ID: "category_misfit", Bucket: "spending", Category: "Eating Out", ReviewReason: "",
+		InReview: true, QueueReason: reasonUncategorized, EffectiveMonth: "2026-11", EffectiveDate: "2026-11-11", Cents: -1300},
+	"edit_bill_groceries": {ID: "edit_bill_groceries", Bucket: "spending", Category: "Groceries",
+		EffectiveMonth: "2026-11", EffectiveDate: "2026-11-20", Cents: -800},
+	"ovl_cat_only": {ID: "ovl_cat_only", Bucket: "spending", Category: "Groceries", ReviewReason: reasonBankTransfers,
+		InReview: true, QueueReason: reasonBankTransfers, EffectiveMonth: "2026-11", EffectiveDate: "2026-11-21", Cents: -900},
+	"ovl_kind_cat": {ID: "ovl_kind_cat", Bucket: "spending", Category: "Groceries",
+		InReview: true, QueueReason: reasonBankTransfers, EffectiveMonth: "2026-11", EffectiveDate: "2026-11-22", Cents: -950},
+	"ovl_kind_only": {ID: "ovl_kind_only", Bucket: "spending", Category: categoryUncategorized,
+		InReview: true, QueueReason: reasonBankTransfers, EffectiveMonth: "2026-11", EffectiveDate: "2026-11-23", Cents: -970},
+}
+
 // TestCashflowBaselineMatchesFile compares every row's full result with testdata/cashflow_baseline.json.
 // The file is never re-recorded: a changed result needs an explicit exception in the test.
 func TestCashflowBaselineMatchesFile(t *testing.T) {
 	svc := cashflowBaselineSeedRows(t)
 	cashflowBaselineSetRules(t, svc, cashflowBaselineRules())
 	d, rows := cashflowBaselineClassify(t, svc)
-	cashflowBaselineCompare(t, cashflowBaselineLines(rows, d.SeedCategories), readCashflowBaseline(t))
+	want := readCashflowBaseline(t)
+	for i := range want {
+		if exc, ok := cashflowBaselineExceptions[want[i].ID]; ok {
+			want[i] = exc
+		}
+	}
+	cashflowBaselineCompare(t, cashflowBaselineLines(rows, d.SeedCategories), want)
 }
 
 func cashflowBaselineKind(kind string) *string { return &kind }

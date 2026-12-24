@@ -24,8 +24,12 @@ func cashflowResolveOverride(cur cashflowOverrideState, p cashflowOverridePatch,
 		return cashflowOverrideState{}, false, err
 	}
 	// Marking a row reviewed drops a stored category its resulting kind does not take, so the
-	// row can leave the queue. The kind and the month offset stay.
+	// row can leave the queue. The kind and the month offset stay. Dropping a category that
+	// exists must not leave the row to a rule, which would silently replace what the owner typed.
 	if p.Reviewed.Set && !p.Reviewed.Null && p.Reviewed.Value && cashflowStoredCategoryUnfit(fields, ctx) {
+		if fields.Kind == nil && ctx.RuleDecides {
+			return cashflowOverrideState{}, false, errOverrideReviewedNeedsKind
+		}
 		fields.Category = ""
 		if fields.Kind != nil {
 			if err := cashflowKindNeedsCategory(*fields.Kind, ctx); err != nil {

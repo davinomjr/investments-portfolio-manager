@@ -118,10 +118,9 @@ func (s *Service) PatchCashflowOverride(ctx context.Context, id string, p Cashfl
 	return s.patchCashflowOverride(ctx, id, p, nil)
 }
 
-// patchCashflowOverride loads the classification context before the write transaction, since
-// it depends on the stored override only through the kind-less natural kind, which the
-// category and offset fields never change. afterLoad runs between the load and the
-// transaction; tests use it to land a concurrent write there.
+// patchCashflowOverride loads the row before the write transaction. The validation context
+// depends on the merged override, so it is built inside the write lock from the stored state.
+// afterLoad runs between the load and the transaction; tests use it to land a concurrent write there.
 func (s *Service) patchCashflowOverride(ctx context.Context, id string, p CashflowOverridePatch, afterLoad func()) (models.CashflowTransaction, error) {
 	data, err := s.loadCashflow(ctx)
 	if err != nil {
@@ -135,14 +134,10 @@ func (s *Service) patchCashflowOverride(ctx context.Context, id string, p Cashfl
 	if cashflowPatchEmpty(p) {
 		return cashflowTransactionView(cashflowClassified{Input: in, Result: classifyCashflow(data.effectiveInput(in))}, cashflowAccountNames(data)[in.Row.AccountID]), nil
 	}
-	ovCtx, err := s.cashflowOverrideContextFor(ctx, in)
-	if err != nil {
-		return models.CashflowTransaction{}, err
-	}
 	if afterLoad != nil {
 		afterLoad()
 	}
-	if err := s.writeCashflowOverrideTx(ctx, id, p, ovCtx); err != nil {
+	if err := s.writeCashflowOverrideTx(ctx, id, p, in); err != nil {
 		return models.CashflowTransaction{}, err
 	}
 	return s.cashflowTransactionByID(ctx, id)
@@ -154,7 +149,7 @@ func cashflowPatchEmpty(p CashflowOverridePatch) bool {
 
 // writeCashflowOverrideTx takes the write lock first, then reads the row's stored override
 // inside the lock, so a patch always starts from the state the database holds at that moment.
-func (s *Service) writeCashflowOverrideTx(ctx context.Context, id string, p CashflowOverridePatch, ovCtx cashflowOverrideContext) error {
+func (s *Service) writeCashflowOverrideTx(ctx context.Context, id string, p CashflowOverridePatch, in cashflowInput) error {
 	conn, err := s.DB.Conn(ctx)
 	if err != nil {
 		return fmt.Errorf("open override connection: %w", err)
@@ -165,7 +160,7 @@ func (s *Service) writeCashflowOverrideTx(ctx context.Context, id string, p Cash
 	if _, err := conn.ExecContext(ctx, `BEGIN IMMEDIATE`); err != nil {
 		return fmt.Errorf("begin override write: %w", err)
 	}
-	if err := s.applyCashflowOverrideLocked(ctx, conn, id, p, ovCtx); err != nil {
+	if err := s.applyCashflowOverrideLocked(ctx, conn, id, p, in); err != nil {
 		rollbackCashflowOverride(conn)
 		return err
 	}
@@ -177,8 +172,12 @@ func (s *Service) writeCashflowOverrideTx(ctx context.Context, id string, p Cash
 }
 
 // applyCashflowOverrideLocked runs inside the BEGIN IMMEDIATE transaction opened by the caller.
-func (s *Service) applyCashflowOverrideLocked(ctx context.Context, conn *sql.Conn, id string, p CashflowOverridePatch, ovCtx cashflowOverrideContext) error {
+func (s *Service) applyCashflowOverrideLocked(ctx context.Context, conn *sql.Conn, id string, p CashflowOverridePatch, in cashflowInput) error {
 	cur, err := readCashflowOverride(ctx, conn, id)
+	if err != nil {
+		return err
+	}
+	ovCtx, err := cashflowOverrideContextLocked(ctx, conn, in, cur, p)
 	if err != nil {
 		return err
 	}
@@ -257,31 +256,72 @@ func cashflowFindInput(data cashflowData, id string) (cashflowInput, bool) {
 	return cashflowInput{}, false
 }
 
-// cashflowOverrideContextFor builds what validation needs for one row. The natural kind is
-// classified without the owner's kind and without the committed hold-out, so a fix that
-// would only apply under those is judged against the row's real bucket.
-func (s *Service) cashflowOverrideContextFor(ctx context.Context, in cashflowInput) (cashflowOverrideContext, error) {
-	spending, income, err := s.loadCashflowCategoryKinds(ctx)
+// cashflowOverrideContextLocked builds what validation needs for one row, inside the write lock.
+// The row is classified as stored, so a concurrent write is seen. A merged override that leaves a
+// kind or an existing category is judged without rules; one that leaves neither is judged with
+// the rules as built. The natural kind drops the owner's kind and the committed hold-out.
+func cashflowOverrideContextLocked(ctx context.Context, q cashflowCategoryKindsQuerier, in cashflowInput, cur cashflowOverrideState, p CashflowOverridePatch) (cashflowOverrideContext, error) {
+	spending, income, err := cashflowCategoryKindsOn(ctx, q)
 	if err != nil {
 		return cashflowOverrideContext{}, err
 	}
+	in.Override = cashflowStoredOverride(cur)
+	in.SpendingCategories, in.IncomeCategories = spending, income
+	// Probed as posted, like the natural kind: a future pending row becomes a posted row once it posts.
+	cleared := in
+	cleared.Override = nil
+	cleared.Row.Status = txStatusPosted
+	_, ruleDecides := cashflowRuleFor(cleared)
+	withRules := !cashflowPatchLeavesManual(cur, p, spending, income)
+	if !withRules {
+		in.Rules = nil
+	}
 	return cashflowOverrideContext{
-		NaturalKind:        cashflowNaturalKind(in),
-		MappedCategory:     cashflowMappedCategory(in),
+		NaturalKind:        cashflowNaturalKindWith(in, withRules),
+		MappedCategory:     cashflowMappedCategoryWith(in, withRules),
 		KindCategory:       cashflowSeedCategory(in),
+		RuleDecides:        ruleDecides,
 		SpendingCategories: spending,
 		IncomeCategories:   income,
 	}, nil
 }
 
-func cashflowNaturalKind(in cashflowInput) string {
-	probe := in
-	probe.Row.Status = txStatusPosted
-	if in.Override != nil {
-		o := *in.Override
-		o.Kind = nil
-		probe.Override = &o
+// cashflowPatchLeavesManual reports whether the merged override keeps a kind, or a category that exists.
+func cashflowPatchLeavesManual(cur cashflowOverrideState, p CashflowOverridePatch, spending, income map[string]bool) bool {
+	kind := cur.Kind
+	if p.Kind.Set {
+		kind = nil
+		if !p.Kind.Null {
+			k := p.Kind.Value
+			kind = &k
+		}
 	}
+	category := cur.Category
+	if p.Category.Set {
+		category = ""
+		if !p.Category.Null {
+			category = p.Category.Value
+		}
+	}
+	return kind != nil || spending[category] || income[category]
+}
+
+// cashflowStoredOverride is the override a stored state gives the row, or nil when it has none.
+func cashflowStoredOverride(cur cashflowOverrideState) *cashflowOverride {
+	if cur.Category == "" && cur.MonthOffset == nil && cur.Kind == nil && cur.Reviewed == nil {
+		return nil
+	}
+	return &cashflowOverride{Category: cur.Category, MonthOffset: cur.MonthOffset, Kind: cur.Kind, Reviewed: cur.Reviewed}
+}
+
+// cashflowNaturalKind is the row's kind without rules, without the owner's kind override and
+// without the committed hold-out. Responses use it, so the form offers only what the API accepts.
+func cashflowNaturalKind(in cashflowInput) string {
+	return cashflowNaturalKindWith(in, false)
+}
+
+func cashflowNaturalKindWith(in cashflowInput, withRules bool) string {
+	probe := cashflowNaturalProbe(in, withRules)
 	switch classifyCashflow(probe).Bucket {
 	case bucketSpending:
 		return kindSpending
@@ -299,7 +339,20 @@ func cashflowNaturalKind(in cashflowInput) string {
 // cashflowMappedCategory is the owner category the classifier gives the row without its kind:
 // the rule's when a rule decides it, else the seed's. Only spending and income classes map.
 func cashflowMappedCategory(in cashflowInput) string {
-	// Probed as posted, like the natural kind, so a future pending row maps as its posted twin would.
+	return cashflowMappedCategoryWith(in, true)
+}
+
+func cashflowMappedCategoryWith(in cashflowInput, withRules bool) string {
+	probe := cashflowNaturalProbe(in, withRules)
+	if rule, ok := cashflowRuleFor(probe); ok {
+		return cashflowClassCategory(cashflowRuledEntry(probe, rule))
+	}
+	return cashflowSeedCategory(in)
+}
+
+// cashflowNaturalProbe is the row as the natural kind sees it: posted, with the kind override
+// removed, and with the rules only when withRules is set.
+func cashflowNaturalProbe(in cashflowInput, withRules bool) cashflowInput {
 	probe := in
 	probe.Row.Status = txStatusPosted
 	if in.Override != nil && in.Override.Kind != nil {
@@ -307,10 +360,10 @@ func cashflowMappedCategory(in cashflowInput) string {
 		o.Kind = nil
 		probe.Override = &o
 	}
-	if rule, ok := cashflowRuleFor(probe); ok {
-		return cashflowClassCategory(cashflowRuledEntry(probe, rule))
+	if !withRules {
+		probe.Rules = nil
 	}
-	return cashflowSeedCategory(in)
+	return probe
 }
 
 // cashflowSeedCategory is the seed's owner category for the row's Pluggy category, without rules.
@@ -329,8 +382,18 @@ func cashflowClassCategory(entry cashflowClassEntry) string {
 	return entry.Category
 }
 
+// cashflowCategoryKindsQuerier is *sql.DB or *sql.Conn. Inside the write lock the category kinds
+// must be read on the locked connection: the pool may hold a single connection.
+type cashflowCategoryKindsQuerier interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+}
+
 func (s *Service) loadCashflowCategoryKinds(ctx context.Context) (spending, income map[string]bool, err error) {
-	rows, err := s.DB.QueryContext(ctx, cashflowCategoryKindsSQL)
+	return cashflowCategoryKindsOn(ctx, s.DB)
+}
+
+func cashflowCategoryKindsOn(ctx context.Context, q cashflowCategoryKindsQuerier) (spending, income map[string]bool, err error) {
+	rows, err := q.QueryContext(ctx, cashflowCategoryKindsSQL)
 	if err != nil {
 		return nil, nil, fmt.Errorf("query cashflow category kinds: %w", err)
 	}

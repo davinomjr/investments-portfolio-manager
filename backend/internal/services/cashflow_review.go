@@ -20,6 +20,8 @@ func cashflowReviewReason(c cashflowClassified) string {
 		o := *in.Override
 		o.Kind = nil
 		in.Override = &o
+		// The kind is a manual edit: stripping it must not let a rule decide the row.
+		in.Rules = nil
 	}
 	reason := classifyCashflow(in).ReviewReason
 	if reason == "" && cashflowCategoryUnfit(c) {

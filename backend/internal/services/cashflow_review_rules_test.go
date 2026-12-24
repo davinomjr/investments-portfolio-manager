@@ -118,8 +118,8 @@ func rqOverrideCount(t *testing.T, svc *Service, id string) int {
 	return n
 }
 
-// A reviewed row whose category a rule has made unfit stays out of the queue once the owner
-// marks it reviewed again; the kind and the sub stay.
+// A reviewed row whose stored category does not fit its kind leaves the queue once the owner
+// marks it reviewed again; the kind and the month offset stay.
 func TestCashflowReviewedRowLeavesQueueWhenMarkedReviewed(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -127,7 +127,6 @@ func TestCashflowReviewedRowLeavesQueueWhenMarkedReviewed(t *testing.T) {
 		category string
 		wantSub  string
 	}{
-		{"move row a rule made card payment", rqRowMove, rqCatGroc, classCardPayment},
 		{"spending row with an income category", rqRowFlag, casesCatSalary, ""},
 	}
 	for _, tt := range tests {
@@ -198,8 +197,8 @@ func TestCashflowUnfitOverrideCategoryIgnoredWithoutRule(t *testing.T) {
 	})
 }
 
-// A spending kind with no category is accepted when the category the classifier shows under that
-// kind equals the rule-aware mapped category, and rejected with 400 when they differ. Future
+// A spending kind with no category is validated without rules: accepted when the row's seed
+// category is the one the classifier shows under that kind, rejected with 400 otherwise. Future
 // pending rows take the same decision as their posted twin.
 func TestCashflowPatchKindWithoutCategoryMatchesClassifier(t *testing.T) {
 	tests := []struct {
@@ -207,8 +206,8 @@ func TestCashflowPatchKindWithoutCategoryMatchesClassifier(t *testing.T) {
 		id       string
 		accepted bool
 	}{
-		{"rule category differs from seed, posted", rqRowCardRule, false},
-		{"rule category differs from seed, future pending", rqRowFutPend, false},
+		{"rule category differs from seed, posted: validated without the rule", rqRowCardRule, true},
+		{"rule category differs from seed, future pending: validated without the rule", rqRowFutPend, true},
 		{"same category, posted", rqRowCardPlain, true},
 		{"same category, future pending", rqRowFutPlain, true},
 		{"generic transfer card debit with a category-only rule", rqRowCardGT, false},
@@ -240,9 +239,9 @@ func TestCashflowPatchKindWithoutCategoryMatchesClassifier(t *testing.T) {
 	})
 }
 
-// A reviewed row that a rule turns into a move leaves the category ignored and returns to the
-// queue as uncategorized; totals still identify.
-func TestCashflowReviewedCategoryReturnsToQueueWhenRuleMakesMove(t *testing.T) {
+// A reviewed row with an existing category takes no rule, so a rule that would make it a move
+// leaves it as a spending row and out of the queue; totals still identify.
+func TestCashflowReviewedCategoryStaysOutOfQueueWhenRuleWouldMakeMove(t *testing.T) {
 	reviewed := map[string]string{rqRowMove: rqCatGroc}
 
 	before := rqSeed(t, false, reviewed)
@@ -252,12 +251,8 @@ func TestCashflowReviewedCategoryReturnsToQueueWhenRuleMakesMove(t *testing.T) {
 
 	after := rqSeed(t, true, reviewed)
 	queue := rqQueueIDs(t, after)
-	reason, in := queue[rqRowMove]
-	if !in {
-		t.Fatalf("reviewed row a rule turned into a move is not in the queue")
-	}
-	if reason != reasonUncategorized {
-		t.Errorf("reason = %q, want %q", reason, reasonUncategorized)
+	if _, in := queue[rqRowMove]; in {
+		t.Fatalf("reviewed Groceries row takes no rule but is in the queue")
 	}
 
 	s, err := after.CashflowSummary(context.Background())
@@ -278,15 +273,12 @@ func TestCashflowReviewedCategoryReturnsToQueueWhenRuleMakesMove(t *testing.T) {
 	}
 }
 
-// A reviewed row that a rule turns into exchange with no kind stays queued under exchange.
-func TestCashflowExchangeWithoutKindQueuedWhenReviewed(t *testing.T) {
+// A reviewed row with an existing category takes no rule, so it leaves the queue even where a
+// rule would make it exchange.
+func TestCashflowExchangeWithCategoryNotQueuedWhenReviewed(t *testing.T) {
 	svc := rqSeed(t, true, map[string]string{rqRowExch: rqCatGroc})
-	reason, in := rqQueueIDs(t, svc)[rqRowExch]
-	if !in {
-		t.Fatalf("reviewed exchange row with no kind is not queued")
-	}
-	if reason != reasonExchange {
-		t.Errorf("reason = %q, want %q", reason, reasonExchange)
+	if _, in := rqQueueIDs(t, svc)[rqRowExch]; in {
+		t.Fatalf("reviewed row with an existing category takes no rule but is queued")
 	}
 }
 
@@ -317,16 +309,12 @@ func TestCashflowFlaggedRowsQueueMembership(t *testing.T) {
 	}
 }
 
-// A move row's natural kind is move, so a spending category without a kind is rejected and
-// nothing is written.
-func TestCashflowPatchRejectsSpendingCategoryWithoutKindOnMoveRow(t *testing.T) {
+// A row a rule would make a card payment has the natural kind spending without rules, so a
+// spending category fits and is accepted; the rule then takes no part.
+func TestCashflowPatchAcceptsSpendingCategoryWithoutKindOnRuleMoveRow(t *testing.T) {
 	svc := rqSeed(t, true, nil)
-	err := rqPatchBody(t, svc, rqRowBillPay, `{"category":"`+rqCatGroc+`"}`)
-	if _, ok := CashflowOverrideRejection(err); !ok {
-		t.Fatalf("PATCH error = %v, want a client rejection", err)
-	}
-	if n := rqOverrideCount(t, svc, rqRowBillPay); n != 0 {
-		t.Errorf("rejected PATCH wrote %d override rows, want 0", n)
+	if err := rqPatchBody(t, svc, rqRowBillPay, `{"category":"`+rqCatGroc+`"}`); err != nil {
+		t.Fatalf("PATCH error = %v, want accepted", err)
 	}
 }
 
