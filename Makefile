@@ -15,7 +15,12 @@ ifneq (,$(filter run,$(MAKECMDGOALS)))
 RUN_TARGET := $(word 2,$(MAKECMDGOALS))
 endif
 
-.PHONY: help run backend backend-python frontend run-backend run-backend-python run-frontend setup-backend setup-backend-python setup-frontend test
+FAKE_CASHFLOW_DB := $(PROJECT_ROOT)/database/cashflow-fake.db
+FAKE_CASHFLOW_ENV := $(PROJECT_ROOT)/database/cashflow-fake.env
+# Login password for the fake database is fake-local-password. The hash is for that fake database only.
+FAKE_CASHFLOW_PASSWORD_HASH := $$2a$$12$$6OKyL8y81ofQo0L.tfRPduFwuMfG30/9fFwCe9uHnAiJIHfnhgUb6
+
+.PHONY: help run backend backend-python frontend run-backend run-backend-python run-frontend setup-backend setup-backend-python setup-frontend test cashflow-fake-db
 
 help:
 	@echo "Usage:"
@@ -26,9 +31,31 @@ help:
 	@echo "  make setup-backend-python"
 	@echo "  make setup-frontend"
 	@echo "  make test"
+	@echo "  make cashflow-fake-db   (fake cash flow data for a local phone check; see CLAUDE.md)"
 
 test:
 	@cd "$(BACKEND_DIR)" && GOCACHE="$(GO_CACHE_DIR)" GOMODCACHE="$(GO_MOD_CACHE_DIR)" go test ./internal/...
+
+# Builds fake cash flow data and the env file that points the API at it. Refuses to overwrite the database.
+# The env file appears only when the generator succeeded and its output names both DATABASE_URL and a
+# non-empty AUTH_JWT_SECRET. Without those the API would fall back to the real database or an empty secret.
+cashflow-fake-db:
+	@if [ -e "$(FAKE_CASHFLOW_DB)" ]; then echo "remove $(FAKE_CASHFLOW_DB) first to rebuild the fake data"; exit 1; fi
+	@mkdir -p "$(GO_CACHE_DIR)" "$(GO_MOD_CACHE_DIR)"
+	@set -e; \
+	raw=$$(mktemp "$(PROJECT_ROOT)/database/.cashflow-fake-out.XXXXXX"); \
+	env=$$(mktemp "$(PROJECT_ROOT)/database/.cashflow-fake-env.XXXXXX"); \
+	trap 'rm -f "$$raw" "$$env"' EXIT; \
+	if ! (cd "$(BACKEND_DIR)" && GOCACHE="$(GO_CACHE_DIR)" GOMODCACHE="$(GO_MOD_CACHE_DIR)" go run ./cmd/cashflowfake -db "$(FAKE_CASHFLOW_DB)" -scenario rules > "$$raw"); then \
+		echo "cashflow fake generator failed; $(FAKE_CASHFLOW_ENV) was not written"; exit 1; \
+	fi; \
+	sed -n -E "s/^([A-Z_]+)=(.*)$$/\1='\2'/p" "$$raw" > "$$env"; \
+	printf "AUTH_PASSWORD='%s'\n" '$(FAKE_CASHFLOW_PASSWORD_HASH)' >> "$$env"; \
+	if ! grep -Eq "^DATABASE_URL='.+'$$" "$$env" || ! grep -Eq "^AUTH_JWT_SECRET='.+'$$" "$$env"; then \
+		echo "generator output lacks DATABASE_URL or a non-empty AUTH_JWT_SECRET; $(FAKE_CASHFLOW_ENV) was not written"; exit 1; \
+	fi; \
+	mv "$$env" "$(FAKE_CASHFLOW_ENV)"; \
+	echo "wrote $(FAKE_CASHFLOW_DB) and $(FAKE_CASHFLOW_ENV)"
 
 run:
 ifeq ($(RUN_TARGET),backend)
