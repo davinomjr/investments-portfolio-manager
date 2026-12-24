@@ -82,7 +82,8 @@ func ParseScenario(s string) (Scenario, error) {
 	sc := Scenario(s)
 	switch sc {
 	case ScenarioHealthy, ScenarioFailed, ScenarioRunning, ScenarioStale, ScenarioUnhealthy,
-		ScenarioItemOnly, ScenarioPartialAccounts, ScenarioDueNow, ScenarioReview, ScenarioRules, ScenarioInvested:
+		ScenarioItemOnly, ScenarioPartialAccounts, ScenarioDueNow, ScenarioReview, ScenarioRules, ScenarioInvested,
+		ScenarioProviderOff, ScenarioProviderNotReady, ScenarioProviderReady, ScenarioProviderMissingRate, ScenarioProviderWarned:
 		return sc, nil
 	}
 	return "", errors.New(errUnknownScenario)
@@ -130,6 +131,10 @@ func Apply(ctx context.Context, database *sql.DB, scenario Scenario, now time.Ti
 		return addRulesRows(ctx, database, now)
 	case ScenarioInvested:
 		return addInvested(ctx, database, now)
+	case ScenarioProviderOff:
+		return nil
+	case ScenarioProviderNotReady, ScenarioProviderReady, ScenarioProviderMissingRate, ScenarioProviderWarned:
+		return addProvider(ctx, database, scenario, now)
 	}
 	return errors.New(errUnknownScenario)
 }
