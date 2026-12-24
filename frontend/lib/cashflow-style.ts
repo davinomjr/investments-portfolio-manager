@@ -38,7 +38,9 @@ export const CARD_SOLID_BG_CLASS = "bg-[#353745]";
 export const FAINT_TEXT_CLASS = "text-white/45";
 
 // The sticky label column sits over the cells when the table scrolls sideways.
-export const STICKY_EDGE_CLASS = `sticky left-0 z-10 shadow-[4px_0_6px_-4px_rgba(0,0,0,0.5)] ${HOVER_STICKY_CLASS}`;
+// Its edge is an absolutely positioned line, shown only once the scroll container
+// reports data-edge="on" (see CashflowScroll). A pseudo-element adds no width.
+export const STICKY_EDGE_CLASS = `sticky left-0 z-10 after:pointer-events-none after:absolute after:inset-y-0 after:right-0 after:w-px group-data-[edge=on]/scroll:after:bg-white/10 ${HOVER_STICKY_CLASS}`;
 export const CELL_BORDER_CLASS = "border-t border-white/10";
 export const HEADER_CELL_CLASS = "whitespace-nowrap px-3 py-2 text-right font-normal text-white/75";
 export const BODY_CELL_CLASS = `whitespace-nowrap ${CELL_BORDER_CLASS} px-3 py-2 text-right ${HOVER_CELL_CLASS}`;

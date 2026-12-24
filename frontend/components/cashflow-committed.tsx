@@ -1,6 +1,7 @@
 import { sectionTitleId } from "@/components/cashflow-section";
 import { Money } from "@/components/money";
 import { committedRows } from "@/lib/cashflow-committed";
+import { CashflowScroll } from "@/components/cashflow-scroll";
 import { BODY_CELL_CLASS, CARD_SOLID_BG_CLASS, CELL_BORDER_CLASS, HEADER_CELL_CLASS, HOVER_ROW_CLASS, MUTED_TEXT_CLASS, STICKY_EDGE_CLASS } from "@/lib/cashflow-style";
 import type { Committed } from "@/lib/cashflow-types";
 
@@ -17,7 +18,7 @@ export function CashflowCommitted({ committed, currentMonth }: { committed: Comm
   }
 
   return (
-    <div className="min-w-0 overflow-x-auto">
+    <CashflowScroll>
       <table aria-labelledby={sectionTitleId(SECTION_NUMBER)} className="w-full min-w-[20rem] border-separate border-spacing-0 text-sm tabular-nums">
         <thead>
           <tr>
@@ -49,6 +50,6 @@ export function CashflowCommitted({ committed, currentMonth }: { committed: Comm
           ))}
         </tbody>
       </table>
-    </div>
+    </CashflowScroll>
   );
 }
