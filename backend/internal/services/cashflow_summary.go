@@ -127,14 +127,16 @@ func cashflowThisMonthModel(sf cashflowSoFar) models.CashflowThisMonth {
 		})
 	}
 	return models.CashflowThisMonth{
-		Day:         sf.Day,
-		Month:       sf.Month,
-		MonthsUsed:  sf.MonthsUsed,
-		Income:      cashflowCardModel(sf.Income),
-		Spending:    cashflowCardModel(sf.Spending),
-		Surplus:     cashflowCardModel(sf.Surplus),
-		InvestedNet: cashflowCardModel(sf.InvestedNet),
-		Categories:  cats,
+		Day:                   sf.Day,
+		Month:                 sf.Month,
+		MonthsUsed:            sf.MonthsUsed,
+		Income:                cashflowCardModel(sf.Income),
+		Spending:              cashflowCardModel(sf.Spending),
+		Surplus:               cashflowCardModel(sf.Surplus),
+		InvestedNet:           cashflowCardModel(sf.InvestedNet),
+		InvestedAppliedCents:  sf.InvestedAppliedCents,
+		InvestedRedeemedCents: sf.InvestedRedeemedCents,
+		Categories:            cats,
 	}
 }
 

@@ -23,14 +23,17 @@ type CashflowThisMonthCategory struct {
 }
 
 type CashflowThisMonth struct {
-	Day         int                         `json:"day"`
-	Month       string                      `json:"month"`
-	MonthsUsed  int                         `json:"months_used"`
-	Income      CashflowCard                `json:"income"`
-	Spending    CashflowCard                `json:"spending"`
-	Surplus     CashflowCard                `json:"surplus"`
-	InvestedNet CashflowCard                `json:"invested_net"`
-	Categories  []CashflowThisMonthCategory `json:"categories"`
+	Day         int          `json:"day"`
+	Month       string       `json:"month"`
+	MonthsUsed  int          `json:"months_used"`
+	Income      CashflowCard `json:"income"`
+	Spending    CashflowCard `json:"spending"`
+	Surplus     CashflowCard `json:"surplus"`
+	InvestedNet CashflowCard `json:"invested_net"`
+	// Put in and taken out through the day cut; put in minus taken out equals invested_net.
+	InvestedAppliedCents  int64                       `json:"invested_applied_cents"`
+	InvestedRedeemedCents int64                       `json:"invested_redeemed_cents"`
+	Categories            []CashflowThisMonthCategory `json:"categories"`
 }
 
 type CashflowMonth struct {
