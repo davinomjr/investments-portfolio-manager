@@ -404,3 +404,70 @@ export type CashflowSummary = {
   override_categories: OverrideCategories;
   outputs: Outputs;
 };
+
+// A stored description rule as GET /cashflow/rules lists it. Editable is false for a shape the form cannot express.
+export type CashflowRuleView = {
+  id: string;
+  match: string;
+  account_type: string;
+  direction: string;
+  class: string;
+  category: string;
+  move_type: string;
+  count: number;
+  last_match_date: string | null;
+  revision: number;
+  editable: boolean;
+  invalid_reason: string | null;
+};
+
+export type CashflowRulesList = {
+  rules: CashflowRuleView[];
+  owner_categories: { name: string; in_use: boolean }[];
+  imported: boolean;
+  rules_import: CashflowRulesImport;
+};
+
+export type CashflowRulePreviewMonth = {
+  month: string;
+  spending_before_cents: number;
+  spending_after_cents: number;
+  invested_before_cents: number;
+  invested_after_cents: number;
+  into_liquidity_before_cents: number;
+  into_liquidity_after_cents: number;
+};
+
+export type CashflowRulePreviewOverlap = {
+  also_matched_older_rows: number;
+  also_matched_older_rules: number;
+  newer_rules_win: number;
+  newer_rules_win_rows: number;
+};
+
+// POST /cashflow/rules/preview for a create or an edit. Overlap is set for both; Delete is not used here.
+export type CashflowRulePreview = {
+  account_type: string;
+  matches: number;
+  total: number;
+  changed: number;
+  changed_months: number;
+  keep_manual_edit: number;
+  months: CashflowRulePreviewMonth[];
+  overlap?: CashflowRulePreviewOverlap;
+};
+
+// One rule's counts over every month, as the save response reports them after the write.
+export type CashflowRuleCounts = {
+  id: string;
+  match: string;
+  applied: number;
+  changed: number;
+  skipped: number;
+};
+
+// PUT and POST /cashflow/rules: the stored rule and its counts after the save.
+export type CashflowRuleSaved = {
+  rule: CashflowRuleView;
+  counts: CashflowRuleCounts;
+};

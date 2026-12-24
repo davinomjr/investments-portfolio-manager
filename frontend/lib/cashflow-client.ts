@@ -2,10 +2,16 @@ import {
   CASHFLOW_LOAD_FAILED_MESSAGE,
   CASHFLOW_SAVE_FAILED_MESSAGE,
   CashflowFetchError,
+  RULE_PREVIEW_FAILED_MESSAGE,
+  RULE_SAVE_FAILED_MESSAGE,
   STATUS_UNAUTHORIZED,
 } from "./cashflow-messages";
+import type { RuleBody } from "./cashflow-rule-form";
 import type {
   CashflowReviewPage,
+  CashflowRulePreview,
+  CashflowRuleSaved,
+  CashflowRulesList,
   CashflowSummary,
   CashflowTransaction,
   CashflowTransactionsPage,
@@ -124,6 +130,40 @@ export function fetchCashflowReview(reason?: ReviewReason, page?: number, pageSi
 
 export function fetchCashflowSearch(q: string, page?: number, pageSize?: number): Promise<CashflowTransactionsPage> {
   return requestJson(searchUrl(q, page, pageSize), undefined, CASHFLOW_LOAD_FAILED_MESSAGE);
+}
+
+// Match text travels only in request bodies. The URLs below carry the rule id at most.
+export function rulesUrl(): string {
+  return `${API_BASE}/cashflow/rules`;
+}
+
+export function rulesPreviewUrl(): string {
+  return `${API_BASE}/cashflow/rules/preview`;
+}
+
+export function ruleUrl(id: string): string {
+  return `${API_BASE}/cashflow/rules/${encodeURIComponent(id)}`;
+}
+
+function jsonInit(method: string, body: unknown): RequestInit {
+  return { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+}
+
+export function fetchCashflowRules(): Promise<CashflowRulesList> {
+  return requestJson<CashflowRulesList>(rulesUrl(), undefined, CASHFLOW_LOAD_FAILED_MESSAGE);
+}
+
+export function previewCashflowRule(body: RuleBody & { rule_id?: string }): Promise<CashflowRulePreview> {
+  return requestJson<CashflowRulePreview>(rulesPreviewUrl(), jsonInit("POST", body), RULE_PREVIEW_FAILED_MESSAGE);
+}
+
+export function createCashflowRule(body: RuleBody): Promise<CashflowRuleSaved> {
+  return requestJson<CashflowRuleSaved>(rulesUrl(), jsonInit("POST", body), RULE_SAVE_FAILED_MESSAGE);
+}
+
+// The edit sends the revision the owner last read. A stale one is refused with 409 and nothing is written.
+export function updateCashflowRule(id: string, body: RuleBody, revision: number): Promise<CashflowRuleSaved> {
+  return requestJson<CashflowRuleSaved>(ruleUrl(id), jsonInit("PUT", { ...body, revision }), RULE_SAVE_FAILED_MESSAGE);
 }
 
 export function patchTransactionOverride(id: string, patch: OverridePatch): Promise<CashflowTransaction> {
