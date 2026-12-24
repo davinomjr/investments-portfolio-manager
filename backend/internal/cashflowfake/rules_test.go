@@ -140,16 +140,22 @@ func TestRulesScenarioFacts(t *testing.T) {
 	}
 }
 
+// The unmatched rule stays in the summary with zero counts, and it raises no warning.
 func TestRulesScenarioZeroMatchWarning(t *testing.T) {
 	s, _ := rulesScenarioSummary(t)
 	found := false
-	for _, w := range s.Warnings {
-		if w.Code == models.CashflowWarningRuleUnmatched && strings.Contains(w.Message, "FAKE UNUSED MARKER") {
+	for _, c := range s.Rules {
+		if c.ID == "no_match" && c.Applied == 0 && c.Changed == 0 {
 			found = true
 		}
 	}
 	if !found {
-		t.Fatalf("no %s warning for the unmatched rule", models.CashflowWarningRuleUnmatched)
+		t.Fatalf("no zero-count entry for the unmatched rule")
+	}
+	for _, w := range s.Warnings {
+		if strings.Contains(w.Message, "FAKE UNUSED MARKER") {
+			t.Fatalf("unexpected warning for the unmatched rule: %s %q", w.Code, w.Message)
+		}
 	}
 }
 

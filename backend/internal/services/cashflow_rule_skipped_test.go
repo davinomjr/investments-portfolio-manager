@@ -185,24 +185,26 @@ func TestCashflowRuleSkippedBaselineIdentity(t *testing.T) {
 	}
 }
 
+// Only a stored rule the validator refuses warns. A rule that matches nothing or changes nothing does not
+// (the Rules page shows it), so the warning list is empty when no stored rule is invalid.
 func TestCashflowRuleWarningsSkipped(t *testing.T) {
 	cases := []struct {
-		name string
-		c    models.CashflowRuleCounts
-		want []models.CashflowWarningCode
+		name    string
+		skipped []db.SkippedCashflowRule
+		want    []models.CashflowWarning
 	}{
-		{"matches nothing", models.CashflowRuleCounts{ID: "r"}, []models.CashflowWarningCode{models.CashflowWarningRuleUnmatched}},
-		{"only category-edited rows", models.CashflowRuleCounts{ID: "r", Skipped: 2}, nil},
-		{"applied but unchanged", models.CashflowRuleCounts{ID: "r", Applied: 1, Skipped: 1}, []models.CashflowWarningCode{models.CashflowWarningRuleUnchanged}},
+		{"no invalid rule", nil, []models.CashflowWarning{}},
+		{
+			"invalid rule names its match text",
+			[]db.SkippedCashflowRule{{Match: "fake bad text", Problem: "fake problem"}},
+			[]models.CashflowWarning{{Code: models.CashflowWarningRuleSkipped, Message: `Rule "fake bad text" is not applied: fake problem.`}},
+		},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			var got []models.CashflowWarningCode
-			for _, w := range cashflowRuleWarnings([]models.CashflowRuleCounts{c.c}) {
-				got = append(got, w.Code)
-			}
+			got := cashflowSkippedRuleWarnings(c.skipped)
 			if !reflect.DeepEqual(got, c.want) {
-				t.Errorf("codes = %v, want %v", got, c.want)
+				t.Errorf("warnings = %+v, want %+v", got, c.want)
 			}
 		})
 	}

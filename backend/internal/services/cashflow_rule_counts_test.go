@@ -3,7 +3,6 @@ package services
 import (
 	"context"
 	"encoding/json"
-	"slices"
 	"strings"
 	"testing"
 
@@ -53,19 +52,16 @@ func TestCashflowRuleCountsAndWarnings(t *testing.T) {
 		}
 	}
 
-	// A rule that matches nothing gets only the unmatched warning; one that matches but changes nothing gets only the unchanged one.
+	// Zero-count rules (matches nothing, changes nothing, or only category-edited rows) raise no
+	// summary warning; the Rules page explains them. Valid rules raise no rule_skipped warning either.
 	var got []string
 	for _, w := range s.Warnings {
-		if w.Code == models.CashflowWarningRuleUnmatched || w.Code == models.CashflowWarningRuleUnchanged {
+		if string(w.Code) == "rule_unmatched" || string(w.Code) == "rule_unchanged" || w.Code == models.CashflowWarningRuleSkipped {
 			got = append(got, string(w.Code)+" "+w.Message)
 		}
 	}
-	wantWarnings := []string{
-		`rule_unmatched Rule "never appears text" matches no rows.`,
-		`rule_unchanged Rule "opening card text" changes no rows.`,
-	}
-	if !slices.Equal(got, wantWarnings) {
-		t.Errorf("rule warnings = %q, want %q", got, wantWarnings)
+	if len(got) != 0 {
+		t.Errorf("rule warnings = %q, want none", got)
 	}
 }
 
