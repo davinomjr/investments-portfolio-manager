@@ -35,7 +35,9 @@ func (s *Service) CashflowRulesList(ctx context.Context) (models.CashflowRulesLi
 	if err != nil {
 		return models.CashflowRulesList{}, err
 	}
-	stats := cashflowRuleStatsByID(data.classifyAll())
+	classified := data.classifyAll()
+	stats := cashflowRuleStatsByID(classified)
+	facts := cashflowRuleFactsByID(data, classified)
 
 	rules := make([]models.CashflowRuleView, 0, len(data.StoredRules))
 	for _, st := range data.StoredRules {
@@ -55,6 +57,9 @@ func (s *Service) CashflowRulesList(ctx context.Context) (models.CashflowRulesLi
 			view.Count = n.Count
 			last := n.Last
 			view.LastMatchDate = &last
+		}
+		if f, ok := facts[r.ID]; ok {
+			view.Facts = &f
 		}
 		if st.Problem != "" {
 			problem := st.Problem

@@ -183,7 +183,7 @@ func classifyCashflowNoRule(in cashflowInput) cashflowResult {
 	res := cashflowResult{EffectiveMonth: month, EffectiveDate: date, Cents: cents}
 
 	// Order matters: a future pending row stays committed even under a kind override.
-	if in.Today != "" && in.Row.Status == txStatusPending && in.Row.Date > in.Today {
+	if cashflowIsCommitted(in) {
 		res.Bucket = bucketCommitted
 		res.Category = cashflowCategoryFor(in, "")
 		return res
@@ -403,20 +403,25 @@ func cashflowRuleSkipped(in cashflowInput) (db.ResolvedCashflowRule, bool) {
 func cashflowRuleMatch(in cashflowInput) (db.ResolvedCashflowRule, bool) {
 	folded := cashflowFold(in.Row.Description)
 	for _, rule := range in.Rules {
-		if string(rule.Rule.AccountType) != in.AccountType {
-			continue
+		if cashflowRuleFits(in, folded, rule) {
+			return rule, true
 		}
-		if rule.Rule.Direction != "" && strings.ToUpper(string(rule.Rule.Direction)) != in.Row.Type {
-			continue
-		}
-		// An empty needle is contained in every description, so a rule without match text must not match.
-		needle := cashflowFold(rule.Rule.Match)
-		if strings.TrimSpace(needle) == "" || !strings.Contains(folded, needle) {
-			continue
-		}
-		return rule, true
 	}
 	return db.ResolvedCashflowRule{}, false
+}
+
+// cashflowRuleFits reports the account type, direction and match text of a rule, not what else takes the row.
+// folded is the row's description after cashflowFold, so callers fold it once per row.
+// An empty needle is contained in every description, so a rule without match text never fits.
+func cashflowRuleFits(in cashflowInput, folded string, rule db.ResolvedCashflowRule) bool {
+	if string(rule.Rule.AccountType) != in.AccountType {
+		return false
+	}
+	if rule.Rule.Direction != "" && strings.ToUpper(string(rule.Rule.Direction)) != in.Row.Type {
+		return false
+	}
+	needle := cashflowFold(rule.Rule.Match)
+	return strings.TrimSpace(needle) != "" && strings.Contains(folded, needle)
 }
 
 // cashflowRuleExcluded holds the rows no rule may touch: committed rows, manual edits (a kind,
@@ -428,19 +433,29 @@ func cashflowRuleExcluded(in cashflowInput) bool {
 
 // cashflowRuleExcludedExceptCategory is cashflowRuleExcluded without the existing-category test.
 func cashflowRuleExcludedExceptCategory(in cashflowInput) bool {
-	if in.Today != "" && in.Row.Status == txStatusPending && in.Row.Date > in.Today {
-		return true
-	}
-	if in.Override != nil && in.Override.Kind != nil {
-		switch *in.Override.Kind {
-		case kindSpending, kindIncome, kindMove, kindInvestmentIncome:
-			return true
-		}
-	}
-	if in.AccountType != accountTypeBank {
+	return cashflowIsCommitted(in) || cashflowKindOverridden(in) || cashflowProtectedRow(in)
+}
+
+// cashflowIsCommitted is a pending row dated after today: it stays committed until its date.
+func cashflowIsCommitted(in cashflowInput) bool {
+	return in.Today != "" && in.Row.Status == txStatusPending && in.Row.Date > in.Today
+}
+
+// cashflowKindOverridden reports a kind override the classifier acts on. Rules never change such a row.
+func cashflowKindOverridden(in cashflowInput) bool {
+	if in.Override == nil || in.Override.Kind == nil {
 		return false
 	}
-	return cashflowIncomeSourceRow(in) || cashflowOwnAccountRow(in)
+	switch *in.Override.Kind {
+	case kindSpending, kindIncome, kindMove, kindInvestmentIncome:
+		return true
+	}
+	return false
+}
+
+// cashflowProtectedRow is a bank income source, provider-W debit or own-account row. Rules never change them.
+func cashflowProtectedRow(in cashflowInput) bool {
+	return in.AccountType == accountTypeBank && (cashflowIncomeSourceRow(in) || cashflowOwnAccountRow(in))
 }
 
 // cashflowRuledEntry is the class entry a rule gives the row. The seed category is kept only

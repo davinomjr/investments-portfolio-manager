@@ -684,6 +684,9 @@ func (s *Service) cashflowRuleResponse(ctx context.Context, conn *sql.Conn, rule
 		last := n.Last
 		view.LastMatchDate = &last
 	}
+	if f, ok := cashflowRuleFactsOf(after, classified, rule.ID); ok {
+		view.Facts = &f
+	}
 	var counts models.CashflowRuleCounts
 	for _, c := range after.cashflowRuleCounts(classified) {
 		if c.ID == rule.ID {
