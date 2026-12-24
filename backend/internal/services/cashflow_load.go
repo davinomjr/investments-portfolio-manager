@@ -18,7 +18,7 @@ const (
 		WHERE a.item_id IN (%s)
 		GROUP BY a.id
 		ORDER BY a.id`
-	cashflowTransactionsSQL = `SELECT t.id, t.account_id, a.type, t.date, t.description, t.type, t.status,
+	cashflowTransactionsSQL = `SELECT t.id, t.account_id, a.type, a.item_id, t.date, t.description, t.type, t.status,
 		t.pluggy_category_id, t.installment_number, t.total_installments, t.source_class, t.own_transfer, t.amount, t.amount_account_currency, t.currency, t.bill_id,
 		o.transaction_id, o.category, o.month_offset, o.kind, o.reviewed, o.move_type
 		FROM transactions t
@@ -272,7 +272,7 @@ func loadCashflowInputsOn(ctx context.Context, q cashflowRowsQuerier, placeholde
 	for rows.Next() {
 		var (
 			r                        cashflowRow
-			accountType              string
+			accountType, itemID      string
 			ownTransfer              int
 			amountAccount            sql.NullFloat64
 			overrideID               sql.NullString
@@ -280,7 +280,7 @@ func loadCashflowInputsOn(ctx context.Context, q cashflowRowsQuerier, placeholde
 			monthOffset, rvwd        sql.NullInt64
 			installment, total       sql.NullInt64
 		)
-		if err := rows.Scan(&r.ID, &r.AccountID, &accountType, &r.Date, &r.Description, &r.Type, &r.Status,
+		if err := rows.Scan(&r.ID, &r.AccountID, &accountType, &itemID, &r.Date, &r.Description, &r.Type, &r.Status,
 			&r.PluggyCategoryID, &installment, &total, &r.SourceClass, &ownTransfer, &r.Amount, &amountAccount, &r.Currency, &r.BillID,
 			&overrideID, &category, &monthOffset, &kind, &rvwd, &moveType); err != nil {
 			return nil, fmt.Errorf("scan cashflow transaction: %w", err)
@@ -294,6 +294,7 @@ func loadCashflowInputsOn(ctx context.Context, q cashflowRowsQuerier, placeholde
 			r.TotalInstallments = &v
 		}
 		r.OwnTransfer = ownTransfer != 0
+		r.ActiveForeign = data.ActiveItem != "" && itemID == data.ActiveItem && data.AccountCurrency[r.AccountID] != defaultCurrency
 		if amountAccount.Valid {
 			v := amountAccount.Float64
 			r.AmountAccountCurrency = &v

@@ -106,6 +106,8 @@ type cashflowRow struct {
 	OwnTransfer           bool
 	// The stored currency, empty when Pluggy sent none. Readers apply the default; the loader does not.
 	Currency string
+	// Set on a row of the active provider item in an account that is not in reais. Only a row in reais has an amount.
+	ActiveForeign bool
 	// Nil when Pluggy sends no installment plan for the row.
 	InstallmentNumber, TotalInstallments *int
 	// Set by the loader on a dollar row of a foreign account; the classifier then uses it instead of the amount.
@@ -172,6 +174,10 @@ type cashflowResult struct {
 // account-currency amount is reais when Pluggy sent it; otherwise only a reais row has one. In any
 // other account only a reais row has one, and its own amount is used, never the account amount.
 func cashflowReaisAmount(accountCurrency string, row cashflowRow) (float64, bool) {
+	// An empty currency is unknown here, so it never counts as reais, and the account amount is not reais.
+	if row.ActiveForeign {
+		return row.Amount, row.Currency == defaultCurrency
+	}
 	rowReais := currencyOrDefault(row.Currency) == defaultCurrency
 	if currencyOrDefault(accountCurrency) == defaultCurrency && row.AmountAccountCurrency != nil {
 		return *row.AmountAccountCurrency, true

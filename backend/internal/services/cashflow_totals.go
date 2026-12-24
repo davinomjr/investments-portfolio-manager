@@ -12,7 +12,7 @@ import (
 // The raw query repeats the classifier's inputs on purpose: a conservation check
 // that reused the classifier could not catch a row the classifier drops or moves.
 const (
-	cashflowRawSumsSQL = `SELECT t.account_id, t.date, a.type, t.amount, t.amount_account_currency, o.month_offset, t.currency, a.currency
+	cashflowRawSumsSQL = `SELECT t.account_id, t.date, a.type, t.amount, t.amount_account_currency, o.month_offset, t.currency, a.currency, a.item_id
 		FROM transactions t
 		JOIN accounts a ON a.id = t.account_id
 		LEFT JOIN transaction_overrides o ON o.transaction_id = t.id
@@ -105,10 +105,12 @@ func (s *Service) cashflowRawSumsOn(ctx context.Context, q cashflowRowsQuerier) 
 	var raw []cashflowRawRow
 	for rows.Next() {
 		var r cashflowRawRow
-		if err := rows.Scan(&r.accountID, &r.date, &r.accountType, &r.amount, &r.amountAccount, &r.monthOffset, &r.rowCurrency, &r.accountCurrency); err != nil {
+		var itemID string
+		if err := rows.Scan(&r.accountID, &r.date, &r.accountType, &r.amount, &r.amountAccount, &r.monthOffset, &r.rowCurrency, &r.accountCurrency, &itemID); err != nil {
 			_ = rows.Close()
 			return nil, fmt.Errorf("scan cashflow raw sum: %w", err)
 		}
+		r.activeForeign = s.providerActiveItem != "" && itemID == s.providerActiveItem && r.accountCurrency != defaultCurrency
 		raw = append(raw, r)
 	}
 	if err := rows.Err(); err != nil {
@@ -144,12 +146,23 @@ type cashflowRawRow struct {
 	amountAccount                sql.NullFloat64
 	monthOffset                  sql.NullInt64
 	rowCurrency, accountCurrency string
+	// The row is of the active provider item in an account that is not in reais.
+	activeForeign bool
 }
 
 // cashflowRawRowCents is the row's reais amount in centavos, before the credit sign. ok is false when it has none.
 // Independent of cashflowReaisAmount on purpose: the same rule, written again. A BRL account's account amount is
 // reais; otherwise only a reais row counts at its own amount, and a dollar row of a foreign account is converted.
 func (s *Service) cashflowRawRowCents(ctx context.Context, q cashflowRowsQuerier, r cashflowRawRow) (int64, bool, error) {
+	if r.activeForeign {
+		switch r.rowCurrency {
+		case defaultCurrency:
+			return cashflowCentavos(r.amount), true, nil
+		case fxDollarCurrency:
+			return cashflowRawDollarCents(ctx, q, r.date, r.amount)
+		}
+		return 0, false, nil
+	}
 	rowIsReais := r.rowCurrency == "" || r.rowCurrency == defaultCurrency
 	accountIsReais := r.accountCurrency == "" || r.accountCurrency == defaultCurrency
 	switch {
