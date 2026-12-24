@@ -14,7 +14,8 @@ import type { CashflowRulePreview, CashflowRuleView, OverrideCategories } from "
 
 // The state of one open rule form. Responses are accepted only for the draft that asked for them.
 export type RuleFormState = {
-  ruleId: string;
+  // Null for a create, which has no stored rule yet.
+  ruleId: string | null;
   draft: RuleDraft;
   revision: number;
   // Counts reloads and preview retries. It is part of the preview key, so each one runs the preview again.
@@ -55,6 +56,11 @@ export function initialRuleForm(rule: CashflowRuleView, draft: RuleDraft): RuleF
     terminal: false,
     error: null,
   };
+}
+
+// The state of a create that applies to one transaction. Its draft carries the row, so its preview key names the row.
+export function initialCreateForm(draft: RuleDraft): RuleFormState {
+  return { ruleId: null, draft, revision: 0, generation: 0, preview: null, saving: false, stale: false, terminal: false, error: null };
 }
 
 // The key of the draft as it stands, or "" when the draft is not ready to preview.

@@ -56,6 +56,9 @@ export const RULE_DIRECTION_LABEL: Record<RuleDirection, string> = {
   [RULE_DIRECTION.CREDIT]: "Money in",
 };
 
+// The transaction a create applies to, and the month offset the form holds for it. Set only by "Apply to similar".
+export type RuleRow = { transaction_id: string; month_offset: number };
+
 // The form's draft. Result "" means none chosen. newCategory is set while the owner types a new spending category.
 // storedMatch is the text the rule was read with ("" for a new rule). While match equals it, it is sent byte for byte.
 export type RuleDraft = {
@@ -66,15 +69,27 @@ export type RuleDraft = {
   result: RuleResult | "";
   category: string;
   newCategory: NewCategoryDraft | null;
+  row?: RuleRow;
 };
 
-// The request body of a create, or of an edit before its revision is added.
+// The request body of a create, or of an edit before its revision is added. transaction_id and month_offset
+// are sent only by a create that applies to one row.
 export type RuleBody = {
   match: string;
   account_type: RuleAccount;
   direction?: Exclude<RuleDirection, "">;
   result: { class?: string; category?: string; move_type?: string };
   new_category?: string;
+  transaction_id?: string;
+  month_offset?: number;
+};
+
+// The preview a row asks for before any text is typed: no match and no result. The server answers with the
+// row's reason, or the suggested text when there is none.
+export type RuleProbeBody = {
+  account_type: RuleAccount;
+  direction: Exclude<RuleDirection, "">;
+  transaction_id: string;
 };
 
 // The class and move type a result stores. Spending and income store a category instead.
@@ -177,6 +192,10 @@ export function ruleBody(draft: RuleDraft, categories: OverrideCategories): Rule
     body.result.category = draft.category;
   } else if (draft.result !== "") {
     Object.assign(body.result, RESULT_FIELDS[draft.result]);
+  }
+  if (draft.row !== undefined) {
+    body.transaction_id = draft.row.transaction_id;
+    body.month_offset = draft.row.month_offset;
   }
   return body;
 }
