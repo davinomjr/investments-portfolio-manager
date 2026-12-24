@@ -38,10 +38,8 @@ func TestProviderAccountFlagKeepsMonthCoverageFromDatabase(t *testing.T) {
 	if readyJobGateStamp(t, env) == "" {
 		t.Fatalf("gate not open; the coverage check needs the provider item read")
 	}
-	env.svc.providerActiveItem = readyJobProvider
 	read := switchCoverageOf(t, env)
 
-	env.svc.providerActiveItem = ""
 	saved := env.svc.Config.Cashflow
 	env.svc.Config.Cashflow = config.CashflowConfig{}
 	defer func() { env.svc.Config.Cashflow = saved }()

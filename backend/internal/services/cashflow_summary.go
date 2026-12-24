@@ -34,7 +34,7 @@ func (s *Service) CashflowSummary(ctx context.Context) (models.CashflowSummary, 
 	if err := cashflowSummaryGate(rows, raw); err != nil {
 		return models.CashflowSummary{}, err
 	}
-	status, err := s.cashflowStatus(ctx)
+	status, err := s.cashflowStatus(ctx, providerState{Held: d.ProviderHeld, Active: d.ActiveItem})
 	if err != nil {
 		return models.CashflowSummary{}, err
 	}

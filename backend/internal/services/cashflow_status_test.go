@@ -72,7 +72,7 @@ func cfStatusItem(t *testing.T, svc *Service, itemID, connector, status, healthE
 
 func cfStatusGet(t *testing.T, svc *Service) models.CashflowStatus {
 	t.Helper()
-	st, err := svc.cashflowStatus(context.Background())
+	st, err := svc.cashflowStatus(context.Background(), providerState{})
 	if err != nil {
 		t.Fatalf("cashflowStatus: %v", err)
 	}
