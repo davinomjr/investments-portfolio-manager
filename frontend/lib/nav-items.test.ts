@@ -22,4 +22,13 @@ describe("NAV_ITEMS", () => {
     expect(item).toBeDefined();
     expect(item?.label).toBe(CASHFLOW_LABEL);
   });
+
+  it("places Cash Flow second, right after Portfolio", () => {
+    expect(NAV_ITEMS.map((item) => item.href)).toEqual([
+      "/",
+      CASHFLOW_HREF,
+      "/fiis",
+      "/simulator",
+    ]);
+  });
 });
