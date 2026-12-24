@@ -58,6 +58,8 @@ func New(svc *services.Service, cfg config.Config) http.Handler {
 	authed.HandleFunc("GET /cashflow/transactions", server.handleCashflowTransactions)
 	authed.HandleFunc("GET /cashflow/rules", server.handleCashflowRules)
 	authed.HandleFunc("POST /cashflow/rules", server.handleCashflowRuleCreate)
+	authed.HandleFunc("PUT /cashflow/rules/{id}", server.handleCashflowRuleUpdate)
+	authed.HandleFunc("DELETE /cashflow/rules/{id}", server.handleCashflowRuleDelete)
 	authed.HandleFunc("GET /cashflow/review", server.handleCashflowReview)
 	authed.HandleFunc("GET /cashflow/search", server.handleCashflowSearch)
 	authed.HandleFunc("PATCH /transactions/{id}/override", server.handleCashflowOverride)
@@ -500,11 +502,7 @@ func withCORS(next http.Handler, allowedOrigins []string) http.Handler {
 			} else {
 				w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
 			}
-			if requestMethod := r.Header.Get("Access-Control-Request-Method"); requestMethod != "" {
-				w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PATCH, OPTIONS")
-			} else {
-				w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PATCH, OPTIONS")
-			}
+			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PATCH, PUT, DELETE, OPTIONS")
 		}
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)

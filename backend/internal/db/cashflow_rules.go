@@ -246,6 +246,11 @@ func variableRuleFields(rule config.CashflowRule) config.RuleFields {
 	}
 }
 
+// CashflowStoredRuleEditable is CashflowRuleEditable for a stored rule, whether or not it applies.
+func CashflowStoredRuleEditable(r CashflowRule, kinds map[string]string) bool {
+	return CashflowRuleEditable(storedRuleFields(r), kinds)
+}
+
 // storedRuleFields maps a stored row. Stored empty strings mean unset, so no Has flag is set.
 func storedRuleFields(r CashflowRule) config.RuleFields {
 	return config.RuleFields{

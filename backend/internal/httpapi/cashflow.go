@@ -73,9 +73,8 @@ const (
 // a rule the validator refuses and a row the rule does not take answer 400 with a fixed detail; a
 // duplicate category answers 409. The match text is never logged or echoed.
 func (s *Server) handleCashflowRuleCreate(w http.ResponseWriter, r *http.Request) {
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, cashflowRuleMaxBodyBytes))
-	if err != nil {
-		writeRuleError(w, services.ErrCashflowRuleInvalid)
+	body, ok := readCashflowRuleBody(w, r)
+	if !ok {
 		return
 	}
 	draft, err := services.ParseCashflowRuleBody(body)
@@ -91,11 +90,64 @@ func (s *Server) handleCashflowRuleCreate(w http.ResponseWriter, r *http.Request
 	writeJSON(w, created, nil, http.StatusCreated)
 }
 
+// handleCashflowRuleUpdate replaces a rule's shape at the revision the body names and answers 200 with the
+// rule and its counts. A missing id answers 404, a stale revision 409.
+func (s *Server) handleCashflowRuleUpdate(w http.ResponseWriter, r *http.Request) {
+	body, ok := readCashflowRuleBody(w, r)
+	if !ok {
+		return
+	}
+	edit, err := services.ParseCashflowRuleEditBody(body)
+	if err != nil {
+		writeRuleError(w, err)
+		return
+	}
+	updated, err := s.Service.UpdateCashflowRule(r.Context(), r.PathValue("id"), edit)
+	if err != nil {
+		writeRuleError(w, err)
+		return
+	}
+	writeJSON(w, updated, nil, http.StatusOK)
+}
+
+// handleCashflowRuleDelete removes a rule at the revision the body names and answers 204. It works for any
+// stored rule, including one the validator refuses.
+func (s *Server) handleCashflowRuleDelete(w http.ResponseWriter, r *http.Request) {
+	body, ok := readCashflowRuleBody(w, r)
+	if !ok {
+		return
+	}
+	revision, err := services.ParseCashflowRuleRevision(body)
+	if err != nil {
+		writeRuleError(w, err)
+		return
+	}
+	if err := s.Service.DeleteCashflowRule(r.Context(), r.PathValue("id"), revision); err != nil {
+		writeRuleError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// readCashflowRuleBody reads a rule request body up to the size cap. On failure it has answered already.
+func readCashflowRuleBody(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, cashflowRuleMaxBodyBytes))
+	if err != nil {
+		writeRuleError(w, services.ErrCashflowRuleInvalid)
+		return nil, false
+	}
+	return body, true
+}
+
 // writeRuleError answers a failed rule save with its fixed detail and status. Only a failure with no fixed
 // text is logged, and the log line carries no error text.
 func writeRuleError(w http.ResponseWriter, err error) {
 	if errors.Is(err, services.ErrCashflowTransactionNotFound) {
 		writeErr(w, cashflowOverrideDetailMiss, http.StatusNotFound)
+		return
+	}
+	if errors.Is(err, services.ErrCashflowRuleNotFound) {
+		writeErr(w, cashflowTxDetailRuleNotFound, http.StatusNotFound)
 		return
 	}
 	if detail, status, ok := services.CashflowRuleRejection(err); ok {
