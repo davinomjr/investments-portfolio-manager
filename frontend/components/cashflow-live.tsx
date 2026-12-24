@@ -118,7 +118,11 @@ export function CashflowLive({ initial, initialNow }: { initial: CashflowSummary
           <CashflowMonthReview
             monthKeys={pickerMonths(summary.month_review, summary.months)}
             monthReview={summary.month_review}
-            outputs={{ average_monthly_spending_cents: summary.outputs.average_monthly_spending_cents, months_used: summary.outputs.months_used }}
+            outputs={{
+              average_monthly_spending_cents: summary.outputs.average_monthly_spending_cents,
+              months_used: summary.outputs.months_used,
+              months: summary.outputs.months,
+            }}
             liquidity={{ coverage_months: summary.liquidity.coverage_months, reserve_setting_cents: summary.liquidity.reserve_setting_cents }}
           />
         </CashflowSection>

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { defaultMonth, incomeRows, pickerMonths, reviewCards, splitAddsUp, splitNote, splitRows } from "./cashflow-month-review";
+import { defaultMonth, incomeRows, pickerMonths, reviewCards, reviewInvestedTotals, splitAddsUp, splitNote, splitRows } from "./cashflow-month-review";
 import type { MonthReviewLiquidity, MonthReviewOutputs } from "./cashflow-month-review";
 import { NO_VALUE } from "./cashflow-format";
-import type { MonthSummary, MonthReview } from "./cashflow-types";
+import type { MonthSummary, MonthReview, OutputsMonth } from "./cashflow-types";
 
 const RESERVE_NOT_CONFIGURED = "Reserve not configured";
 const NO_SURPLUS = "Nothing left";
@@ -45,8 +45,28 @@ function review(overrides: Partial<MonthReview> = {}): MonthReview {
 }
 
 function outputs(overrides: Partial<MonthReviewOutputs> = {}): MonthReviewOutputs {
-  return { average_monthly_spending_cents: 300_000, months_used: 3, ...overrides };
+  return { average_monthly_spending_cents: 300_000, months_used: 3, months: [], ...overrides };
 }
+
+function outputsMonth(month: string, applied: number | undefined, redeemed: number | undefined): OutputsMonth {
+  return { month, invested_applied_cents: applied, invested_redeemed_cents: redeemed } as unknown as OutputsMonth;
+}
+
+describe("reviewInvestedTotals", () => {
+  it("reads the picked month's applied and redeemed, not the first row", () => {
+    const months = [outputsMonth("2026-10", 1, 1), outputsMonth("2026-11", 300_000, 120_000)];
+    expect(reviewInvestedTotals({ months }, "2026-11")).toStrictEqual({ putInCents: 300_000, takenOutCents: -120_000, netCents: 180_000 });
+  });
+
+  it.each([
+    { name: "month not in outputs", months: [outputsMonth("2026-10", 1, 1)], month: "2026-11" },
+    { name: "no outputs at all", months: [], month: "2026-11" },
+    { name: "applied field missing", months: [outputsMonth("2026-11", undefined, 5)], month: "2026-11" },
+    { name: "redeemed field missing", months: [outputsMonth("2026-11", 5, undefined)], month: "2026-11" },
+  ])("returns null for $name, so the figure stays plain text", ({ months, month }) => {
+    expect(reviewInvestedTotals({ months }, month)).toBeNull();
+  });
+});
 
 function liquidity(coverageMonths: number | null, reserveSettingCents: number | null = null): MonthReviewLiquidity {
   return { coverage_months: coverageMonths, reserve_setting_cents: reserveSettingCents };

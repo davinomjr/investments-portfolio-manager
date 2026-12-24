@@ -1,4 +1,5 @@
 import { formatBrl, formatDecimal, formatPercentValue, formatRatio, NO_VALUE } from "./cashflow-format";
+import { investedTotals, type InvestedTotals } from "./cashflow-invested";
 import type { Liquidity, MonthReview, MonthSummary, Outputs } from "./cashflow-types";
 
 const ZERO_BRL = formatBrl(0);
@@ -38,7 +39,7 @@ export const INCOME_LABEL = {
 // valueMoney says whether value is a R$ amount; the detail lines never are.
 export type ReviewCard = { title: string; value: string; valueMoney: boolean; detail: string | null };
 export type ReviewRow = { label: string; value: string; money: boolean; muted: boolean; strong: boolean };
-export type MonthReviewOutputs = Pick<Outputs, "average_monthly_spending_cents" | "months_used">;
+export type MonthReviewOutputs = Pick<Outputs, "average_monthly_spending_cents" | "months_used" | "months">;
 export type MonthReviewLiquidity = Pick<Liquidity, "coverage_months" | "reserve_setting_cents">;
 
 // Only the current month is excluded: the review record holds full months, and months
@@ -67,6 +68,14 @@ function formatCoverageMonths(months: number): string {
 
 function fullMonthsNote(count: number): string {
   return `last ${count} ${count === 1 ? FULL_MONTH_UNIT.ONE : FULL_MONTH_UNIT.MANY}`;
+}
+
+// The panel totals of one past full month, from that month's outputs. Null when the month or a field is missing,
+// so the figure stays plain text.
+export function reviewInvestedTotals(outputs: Pick<Outputs, "months">, month: string): InvestedTotals | null {
+  const row = outputs.months.find((item) => item.month === month);
+  if (row === undefined) return null;
+  return investedTotals(row.invested_applied_cents, row.invested_redeemed_cents);
 }
 
 export function reviewCards(review: MonthReview, spending: MonthReviewOutputs, liquidity: MonthReviewLiquidity): ReviewCard[] {
