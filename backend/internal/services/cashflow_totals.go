@@ -159,6 +159,10 @@ func (s *Service) cashflowRawRowCents(ctx context.Context, q cashflowRowsQuerier
 		case defaultCurrency:
 			return cashflowCentavos(r.amount), true, nil
 		case fxDollarCurrency:
+			// An account with no currency is unknown: its dollar row has no reais amount, as the loader says.
+			if r.accountCurrency == "" {
+				return 0, false, nil
+			}
 			return cashflowRawDollarCents(ctx, q, r.date, r.amount)
 		}
 		return 0, false, nil
