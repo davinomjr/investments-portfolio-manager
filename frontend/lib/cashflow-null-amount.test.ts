@@ -75,4 +75,17 @@ describe("override form on a row with no amount in reais", () => {
     expect(canSaveOverride(row, form, categories)).toBe(false);
     expect(categoryHint(row, form, categories)).toBe(NO_AMOUNT_KIND_HINT);
   });
+
+  it("does not point to Mark Reviewed on a dollar row with no rate", async () => {
+    const { canSaveOverride, categoryHint, NO_AMOUNT_KIND_HINT, formFromRow, formWithKind } = await import("./cashflow-override");
+    const row = noAmountRow({ override: null, dollar_cents: 10000, rate: undefined } as Partial<CashflowTransaction>);
+    const categories = { spending: ["Groceries"], income: ["Salary"] };
+    const form = formWithKind(row, formFromRow(row), "income", categories);
+    expect(canSaveOverride(row, form, categories)).toBe(false);
+    const hint = categoryHint(row, form, categories);
+    expect(hint).not.toBeNull();
+    expect(hint).not.toBe(NO_AMOUNT_KIND_HINT);
+    expect(hint).not.toContain("Mark it reviewed");
+    expect(hint).toContain("stays until a rate exists");
+  });
 });
