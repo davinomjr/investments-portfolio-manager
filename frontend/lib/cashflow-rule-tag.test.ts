@@ -20,6 +20,8 @@ function transaction(overrides: Partial<CashflowTransaction> = {}): CashflowTran
     status: "COUNTED",
     override: null,
     rule_id: null,
+    move_types: [],
+    card_purchase: false,
     ...overrides,
   } as CashflowTransaction;
 }

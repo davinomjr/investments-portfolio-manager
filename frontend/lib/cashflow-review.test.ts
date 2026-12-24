@@ -29,6 +29,8 @@ function item(overrides: Partial<CashflowReviewItem> = {}): CashflowReviewItem {
     id: "tx-1",
     account_id: "acc-1",
     rule_id: null,
+    move_types: [],
+    card_purchase: false,
     account: "Checking",
     account_type: ACCOUNT_TYPE.BANK,
     date: "2026-03-02",

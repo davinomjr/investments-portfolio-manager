@@ -15,11 +15,16 @@ import {
   categoryHint,
   categoryOptions,
   categoryRequired,
+  countedOnOtherSide,
   formFromRow,
+  moveTypeOptions,
+  moveTypeRequired,
   monthOffsetOptions,
   formWithKind,
   reviewActionFor,
+  UNTYPED_MOVE,
   type KindChoice,
+  type MoveTypeChoice,
   type OverrideForm,
 } from "@/lib/cashflow-override";
 import { HOVER_AMBER_BUTTON_CLASS, HOVER_BUTTON_CLASS, MUTED_TEXT_CLASS, TEXT_BUTTON_CLASS } from "@/lib/cashflow-style";
@@ -35,6 +40,9 @@ const NOTE_TEXT = "An override changes only what is set and survives re-syncs.";
 const NO_CATEGORY_TEXT = "No category for this kind.";
 const CHOOSE_CATEGORY_TEXT = "Choose a category";
 const DEFAULT_CATEGORY_TEXT = "Default for this bucket";
+const CHOOSE_TYPE_TEXT = "Choose a type";
+const UNTYPED_MOVE_KEY = "untyped-move";
+const COUNTED_OTHER_SIDE_TEXT = "Counted on the other side";
 const KIND_LABEL: Record<KindChoice, string> = {
   [NATURAL_KIND]: "Natural (from the bucket)",
   [OVERRIDE_KIND.SPENDING]: "Spending",
@@ -121,6 +129,8 @@ export function CashflowOverridePanel({
   const monthId = `${idBase}-month`;
   const kindId = `${idBase}-kind`;
   const categoryId = `${idBase}-category`;
+  const typeId = `${idBase}-type`;
+  const typeNoteId = `${idBase}-type-note`;
   const hintId = `${idBase}-hint`;
 
   const footer: ReactNode = (
@@ -226,6 +236,38 @@ export function CashflowOverridePanel({
             )}
           </select>
         </div>
+
+        {form.kind === OVERRIDE_KIND.MOVE ? (
+          <div>
+            <label htmlFor={typeId} className={FIELD_LABEL_CLASS}>
+              Type
+            </label>
+            <select
+              id={typeId}
+              value={form.moveType}
+              disabled={saving}
+              onChange={(event) => setForm({ ...form, moveType: event.target.value as MoveTypeChoice })}
+              aria-describedby={countedOnOtherSide(row, form.moveType) ? typeNoteId : undefined}
+              className={CONTROL_CLASS}
+            >
+              {moveTypeRequired(row, form.kind) && form.moveType === UNTYPED_MOVE ? (
+                <option value="" disabled>
+                  {CHOOSE_TYPE_TEXT}
+                </option>
+              ) : null}
+              {moveTypeOptions(row).map((option) => (
+                <option key={option.value || UNTYPED_MOVE_KEY} value={option.value} className="bg-[#1e2130]">
+                  {option.label}
+                </option>
+              ))}
+            </select>
+            {countedOnOtherSide(row, form.moveType) ? (
+              <p id={typeNoteId} className={`mt-1 text-sm ${MUTED_TEXT_CLASS}`}>
+                {COUNTED_OTHER_SIDE_TEXT}
+              </p>
+            ) : null}
+          </div>
+        ) : null}
 
         <div>
           <label htmlFor={monthId} className={FIELD_LABEL_CLASS}>

@@ -2,6 +2,8 @@ package services
 
 import (
 	"testing"
+
+	"investments-portfolio-manager/backend/internal/config"
 )
 
 func ovrStateEqual(a, b cashflowOverrideState) bool {
@@ -24,6 +26,8 @@ func ovrStateEqual(a, b cashflowOverrideState) bool {
 func TestCashflowResolveOverride(t *testing.T) {
 	ctxSpend := ovrTestContext(kindSpending, "")
 	ctxNotCounted := ovrTestContext("", "")
+	ctxMove := ovrTestContext(kindSpending, "")
+	ctxMove.MoveTypes = []config.RuleMoveType{config.MoveInvestment}
 
 	tests := []struct {
 		name       string
@@ -250,8 +254,8 @@ func TestCashflowResolveOverride(t *testing.T) {
 		},
 		{
 			name:    "move with category propagates fit error",
-			patch:   cashflowOverridePatch{Category: ovrSet(testCatFood), Kind: ovrSet(kindMove)},
-			ctx:     ctxSpend,
+			patch:   cashflowOverridePatch{Category: ovrSet(testCatFood), Kind: ovrSet(kindMove), MoveType: ovrSet(config.MoveInvestment)},
+			ctx:     ctxMove,
 			wantErr: errOverrideCategoryFit,
 		},
 	}

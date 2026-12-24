@@ -10,6 +10,7 @@ import (
 	"io"
 	"time"
 
+	"investments-portfolio-manager/backend/internal/config"
 	"investments-portfolio-manager/backend/internal/models"
 )
 
@@ -27,6 +28,7 @@ const (
 	cashflowFieldMonthOffset = "month_offset"
 	cashflowFieldKind        = "kind"
 	cashflowFieldReviewed    = "reviewed"
+	cashflowFieldMoveType    = "move_type"
 
 	// The stored flag is 1 or NULL: un-reviewing removes the row's mark rather than storing 0.
 	cashflowReviewedStored = 1
@@ -97,6 +99,8 @@ func cashflowSetPatchField(p *CashflowOverridePatch, key string, raw json.RawMes
 		p.Kind, err = cashflowParsePatchField[string](raw)
 	case cashflowFieldReviewed:
 		p.Reviewed, err = cashflowParsePatchField[bool](raw)
+	case cashflowFieldMoveType:
+		p.MoveType, err = cashflowParsePatchField[config.RuleMoveType](raw)
 	default:
 		return errOverrideBody
 	}
@@ -146,7 +150,7 @@ func (s *Service) patchCashflowOverride(ctx context.Context, id string, p Cashfl
 }
 
 func cashflowPatchEmpty(p CashflowOverridePatch) bool {
-	return !p.Category.Set && !p.MonthOffset.Set && !p.Kind.Set && !p.Reviewed.Set
+	return !p.Category.Set && !p.MonthOffset.Set && !p.Kind.Set && !p.Reviewed.Set && !p.MoveType.Set
 }
 
 // writeCashflowOverrideTx takes the write lock first, then reads the row's stored override
@@ -226,7 +230,7 @@ func readCashflowOverride(ctx context.Context, conn *sql.Conn, id string) (cashf
 	}
 	// Read the type only under a stored move kind, as the loader does, so a stale type never comes back.
 	if kind.Valid && kind.String == kindMove && moveType.Valid {
-		st.MoveType = moveType.String
+		st.MoveType = config.RuleMoveType(moveType.String)
 	}
 	return st, nil
 }
@@ -250,7 +254,7 @@ func writeCashflowOverrideLocked(ctx context.Context, conn *sql.Conn, id string,
 	}
 	var moveType any
 	if st.Kind != nil && *st.Kind == kindMove && st.MoveType != "" {
-		moveType = st.MoveType
+		moveType = string(st.MoveType)
 	}
 	if _, err := conn.ExecContext(ctx, cashflowOverrideUpsertSQL, id, st.Category, stamp, month, kind, reviewed, moveType); err != nil {
 		return fmt.Errorf("upsert override: %w", err)
@@ -294,6 +298,8 @@ func cashflowOverrideContextLocked(ctx context.Context, q cashflowCategoryKindsQ
 		RuleDecides:        ruleDecides,
 		SpendingCategories: spending,
 		IncomeCategories:   income,
+		MoveTypes:          cashflowMoveTypesFor(in.AccountType, in.Row.Type),
+		CardPurchase:       cashflowCardPurchase(in.AccountType, in.Row.Type),
 	}, nil
 }
 
@@ -322,7 +328,7 @@ func cashflowStoredOverride(cur cashflowOverrideState) *cashflowOverride {
 	if cur.Category == "" && cur.MonthOffset == nil && cur.Kind == nil && cur.Reviewed == nil {
 		return nil
 	}
-	return &cashflowOverride{Category: cur.Category, MonthOffset: cur.MonthOffset, Kind: cur.Kind, Reviewed: cur.Reviewed, MoveType: cur.MoveType}
+	return &cashflowOverride{Category: cur.Category, MonthOffset: cur.MonthOffset, Kind: cur.Kind, Reviewed: cur.Reviewed, MoveType: string(cur.MoveType)}
 }
 
 // cashflowNaturalKind is the row's kind without rules, without the owner's kind override and

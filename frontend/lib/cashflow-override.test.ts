@@ -11,6 +11,7 @@ import {
   categoryRequired,
   formFromRow,
   formWithKind,
+  moveTypeOptions,
   monthOffsetOptions,
   reviewActionFor,
   type KindChoice,
@@ -44,6 +45,8 @@ function row(overrides: Partial<CashflowTransaction> = {}): CashflowTransaction 
     status: "POSTED",
     override: null,
     rule_id: null,
+    move_types: [],
+    card_purchase: false,
     ...overrides,
   };
 }
@@ -54,14 +57,32 @@ function formFor(r: CashflowTransaction, changes: Partial<OverrideForm> = {}): O
 
 describe("formFromRow", () => {
   it.each([
-    ["no override", row(), { kind: NATURAL_KIND, category: "fake-spend-a", monthOffset: 0 }],
+    ["no override", row(), { kind: NATURAL_KIND, category: "fake-spend-a", monthOffset: 0, moveType: "" }],
     [
       "stored override",
       row({ override: { category: "fake-income-a", month_offset: -1, kind: OVERRIDE_KIND.INCOME, reviewed: true } }),
-      { kind: OVERRIDE_KIND.INCOME, category: "fake-spend-a", monthOffset: -1 },
+      { kind: OVERRIDE_KIND.INCOME, category: "fake-spend-a", monthOffset: -1, moveType: "" },
     ],
   ])("starts from the row (%s)", (_name, r, want) => {
     expect(formFromRow(r)).toEqual(want);
+  });
+});
+
+describe("moveTypeOptions", () => {
+  it("offers the untyped move on a card purchase", () => {
+    expect(moveTypeOptions(row({ card_purchase: true }))).toEqual([{ value: "", label: "Other moves (manual)" }]);
+  });
+
+  it("maps the server's move types to labels", () => {
+    expect(moveTypeOptions(row({ move_types: ["investment", "own_transfer"] }))).toEqual([
+      { value: "investment", label: "Investment" },
+      { value: "own_transfer", label: "Own transfer" },
+    ]);
+  });
+
+  it("treats a missing move_types list from an older backend as empty", () => {
+    const older = { ...row(), move_types: undefined } as unknown as CashflowTransaction;
+    expect(moveTypeOptions(older)).toEqual([]);
   });
 });
 
@@ -217,9 +238,13 @@ describe("buildOverridePatch", () => {
     });
   });
 
-  it("a kind change to move clears the category", () => {
+  it("a kind change to move clears the category and sends the chosen type", () => {
     const r = row();
-    expect(patch(r, formFor(r, { kind: OVERRIDE_KIND.MOVE }))).toEqual({ kind: OVERRIDE_KIND.MOVE, category: null });
+    expect(patch(r, formFor(r, { kind: OVERRIDE_KIND.MOVE, moveType: "investment" }))).toEqual({
+      kind: OVERRIDE_KIND.MOVE,
+      category: null,
+      move_type: "investment",
+    });
   });
 
   it("sends a non-zero month offset and nulls it when moved back to 0", () => {
@@ -263,9 +288,9 @@ describe("save gate", () => {
     expect(categoryHint(r, valid, CATEGORIES)).toBeNull();
   });
 
-  it("allows save for kinds without categories", () => {
+  it("allows save for kinds without categories once a move has its type", () => {
     const r = row();
-    expect(canSaveOverride(r, formFor(r, { kind: OVERRIDE_KIND.MOVE, category: "" }), CATEGORIES)).toBe(true);
+    expect(canSaveOverride(r, formFor(r, { kind: OVERRIDE_KIND.MOVE, category: "", moveType: "investment" }), CATEGORIES)).toBe(true);
   });
 
   it("allows Natural with no category, so the seed mapping applies", () => {
@@ -294,7 +319,7 @@ describe("formWithKind", () => {
   it("restores the stored category when the kind returns to the initial one", () => {
     const r = row({ category: "fake-spend-a" });
     const next = formWithKind(r, formFor(r, { kind: OVERRIDE_KIND.MOVE, category: "" }), NATURAL_KIND, CATEGORIES);
-    expect(next).toEqual({ kind: NATURAL_KIND, category: "fake-spend-a", monthOffset: 0 });
+    expect(next).toEqual({ kind: NATURAL_KIND, category: "fake-spend-a", monthOffset: 0, moveType: "" });
   });
 
   it("leaves the category empty when the current one does not fit the new kind", () => {

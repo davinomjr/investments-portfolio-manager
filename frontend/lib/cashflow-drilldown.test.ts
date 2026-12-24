@@ -33,6 +33,8 @@ function transaction(overrides: Partial<CashflowTransaction> = {}): CashflowTran
     status: TRANSACTION_STATUS.POSTED,
     override: null,
     rule_id: null,
+    move_types: [],
+    card_purchase: false,
     ...overrides,
   };
 }

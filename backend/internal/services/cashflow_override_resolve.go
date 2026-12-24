@@ -1,5 +1,7 @@
 package services
 
+import "investments-portfolio-manager/backend/internal/config"
+
 // cashflowOverrideState is the stored override of one row. Nil pointers and an
 // empty category mean unset.
 type cashflowOverrideState struct {
@@ -8,7 +10,7 @@ type cashflowOverrideState struct {
 	Kind        *string
 	Reviewed    *bool
 	// Kept only while Kind is move; empty is an untyped move.
-	MoveType string
+	MoveType config.RuleMoveType
 }
 
 const errOverrideReviewedNeedsKind cashflowOverrideError = "reviewed needs a kind"
@@ -17,6 +19,29 @@ const errOverrideReviewedNeedsKind cashflowOverrideError = "reviewed needs a kin
 // remove=true when nothing is left to store, so the row's override is deleted.
 // A row that is not counted yet has no reviewed state until it has a kind.
 func cashflowResolveOverride(cur cashflowOverrideState, p cashflowOverridePatch, ctx cashflowOverrideContext) (cashflowOverrideState, bool, error) {
+	// The move type is checked first, so a move-type mistake is reported as such, not as a kind or category error.
+	resultKind := copyPtr(cur.Kind)
+	if p.Kind.Set {
+		resultKind = nil
+		if !p.Kind.Null {
+			k := p.Kind.Value
+			resultKind = &k
+		}
+	}
+	var resultType config.RuleMoveType
+	if cur.Kind != nil && *cur.Kind == kindMove && resultKind != nil && *resultKind == kindMove {
+		resultType = cur.MoveType
+	}
+	if p.MoveType.Set {
+		resultType = ""
+		if !p.MoveType.Null {
+			resultType = p.MoveType.Value
+		}
+	}
+	if err := cashflowCheckMoveType(p, resultKind, resultType, ctx); err != nil {
+		return cashflowOverrideState{}, false, err
+	}
+
 	fields, err := cashflowApplyOverrideFields(cashflowOverrideFields{
 		Category:    cur.Category,
 		MonthOffset: copyPtr(cur.MonthOffset),
@@ -48,9 +73,9 @@ func cashflowResolveOverride(cur cashflowOverrideState, p cashflowOverridePatch,
 		Kind:        fields.Kind,
 		Reviewed:    copyPtr(cur.Reviewed),
 	}
-	// Only a move that stays a move keeps its type: a stale type under another stored kind is never carried.
-	if cur.Kind != nil && *cur.Kind == kindMove && fields.Kind != nil && *fields.Kind == kindMove {
-		res.MoveType = cur.MoveType
+	// Only a move keeps a type, so a stale type under another kind is never carried.
+	if fields.Kind != nil && *fields.Kind == kindMove {
+		res.MoveType = resultType
 	}
 
 	if p.Reviewed.Set {
@@ -99,7 +124,8 @@ func cashflowStoredCategoryUnfit(fields cashflowOverrideFields, ctx cashflowOver
 func writeSetsField(p cashflowOverridePatch) bool {
 	return (p.Category.Set && !p.Category.Null && p.Category.Value != "") ||
 		(p.MonthOffset.Set && !p.MonthOffset.Null && p.MonthOffset.Value != 0) ||
-		(p.Kind.Set && !p.Kind.Null)
+		(p.Kind.Set && !p.Kind.Null) ||
+		(p.MoveType.Set && !p.MoveType.Null)
 }
 
 func reviewedMark() *bool {

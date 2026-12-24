@@ -117,6 +117,8 @@ func cashflowTransactionView(r cashflowClassified, acc cashflowAccount) models.C
 		EffectiveMonth: res.EffectiveMonth,
 		EffectiveDate:  res.EffectiveDate,
 		Status:         in.Row.Status,
+		MoveTypes:      cashflowMoveTypeNames(in.AccountType, in.Row.Type),
+		CardPurchase:   cashflowCardPurchase(in.AccountType, in.Row.Type),
 	}
 	if res.RuleID != "" {
 		id := res.RuleID
@@ -128,6 +130,10 @@ func cashflowTransactionView(r cashflowClassified, acc cashflowAccount) models.C
 			MonthOffset: o.MonthOffset,
 			Kind:        o.Kind,
 			Reviewed:    o.Reviewed,
+		}
+		if o.MoveType != "" {
+			mt := o.MoveType
+			view.Override.MoveType = &mt
 		}
 	}
 	return view

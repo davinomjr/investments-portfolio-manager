@@ -1,6 +1,10 @@
 package services
 
-import "testing"
+import (
+	"testing"
+
+	"investments-portfolio-manager/backend/internal/config"
+)
 
 // Fake data only. formOffered mirrors the form's category options: spending or income by
 // kind, a natural choice follows the row's natural kind, and move or investment income take none.
@@ -37,6 +41,14 @@ func formCategoryPatch(category string) cashflowPatch[string] {
 	return cashflowPatch[string]{Set: true, Value: category}
 }
 
+// formTypePatch sends the type a Move choice needs; the bank row takes investment.
+func formTypePatch(kind string) cashflowPatch[config.RuleMoveType] {
+	if kind != kindMove {
+		return cashflowPatch[config.RuleMoveType]{}
+	}
+	return cashflowPatch[config.RuleMoveType]{Set: true, Value: config.MoveInvestment}
+}
+
 func formStoredKind(k string) *string {
 	if k == formNaturalChoice {
 		return nil
@@ -53,6 +65,7 @@ func TestCashflowOverrideFormOffersAreAccepted(t *testing.T) {
 			NaturalKind:        natural,
 			SpendingCategories: map[string]bool{formSpendingCats[0]: true, formSpendingCats[1]: true},
 			IncomeCategories:   map[string]bool{formIncomeCats[0]: true},
+			MoveTypes:          cashflowMoveTypesFor(accountTypeBank, txTypeDebit),
 		}
 		stored := []cashflowOverrideState{{}}
 		for _, k := range choices[1:] {
@@ -72,6 +85,7 @@ func TestCashflowOverrideFormOffersAreAccepted(t *testing.T) {
 			if _, _, err := cashflowResolveOverride(cashflowOverrideState{}, cashflowOverridePatch{
 				Category: formCategoryPatch(cur.Category),
 				Kind:     formKindPatch(derefKind(cur.Kind)),
+				MoveType: formTypePatch(derefKind(cur.Kind)),
 			}, ctx); err == nil {
 				valid = append(valid, cur)
 			}
@@ -89,13 +103,13 @@ func TestCashflowOverrideFormOffersAreAccepted(t *testing.T) {
 			// A kind change sends the kind and the chosen category.
 			for _, choice := range choices {
 				for _, c := range formOffered(choice, natural) {
-					p := cashflowOverridePatch{Kind: formKindPatch(choice), Category: formCategoryPatch(c)}
+					p := cashflowOverridePatch{Kind: formKindPatch(choice), Category: formCategoryPatch(c), MoveType: formTypePatch(choice)}
 					if _, _, err := cashflowResolveOverride(cur, p, ctx); err != nil {
 						t.Errorf("natural %q, stored %+v: kind %q category %q rejected: %v", natural, cur, choice, c, err)
 					}
 				}
 				if len(formOffered(choice, natural)) == 0 {
-					p := cashflowOverridePatch{Kind: formKindPatch(choice), Category: cashflowPatch[string]{Set: true, Null: true}}
+					p := cashflowOverridePatch{Kind: formKindPatch(choice), Category: cashflowPatch[string]{Set: true, Null: true}, MoveType: formTypePatch(choice)}
 					if _, _, err := cashflowResolveOverride(cur, p, ctx); err != nil {
 						t.Errorf("natural %q, stored %+v: kind %q with cleared category rejected: %v", natural, cur, choice, err)
 					}
