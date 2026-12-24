@@ -22,22 +22,23 @@ const (
 
 // readyOpts changes one fake fixture per case; the zero value is the ready state.
 type readyOpts struct {
-	rsuType      string // "" means CREDIT
-	rsuText      string // "" means the RSU marker text
-	brokerText   string // "" means the broker marker text
-	bankDay      string // "" means 2026-12-02
-	lateDollar   bool   // a dollar row on 2026-12-20, with no rate within 7 days
-	itemStatus   string // "" means UPDATED
-	healthError  string
-	noFullDollar bool // the dollar account has no full fetch after activation
-	noRSU        bool
-	noBroker     bool
-	noBank       bool
-	cardNoFirst  bool // a provider account fetched in full, with no first-complete stamp
-	unlisted     bool
-	readyAt      string
-	cardNoFetch  bool // a second provider account never completed its first fetch
-	bankStatus   string
+	rsuType        string // "" means CREDIT
+	rsuCurrencyBRL bool   // the RSU row is in reais, inside the dollar account
+	rsuText        string // "" means the RSU marker text
+	brokerText     string // "" means the broker marker text
+	bankDay        string // "" means 2026-12-02
+	lateDollar     bool   // a dollar row on 2026-12-20, with no rate within 7 days
+	itemStatus     string // "" means UPDATED
+	healthError    string
+	noFullDollar   bool // the dollar account has no full fetch after activation
+	noRSU          bool
+	noBroker       bool
+	noBank         bool
+	cardNoFirst    bool // a provider account fetched in full, with no first-complete stamp
+	unlisted       bool
+	readyAt        string
+	cardNoFetch    bool // a second provider account never completed its first fetch
+	bankStatus     string
 }
 
 func seedReady(t *testing.T, o readyOpts) *Service {
@@ -69,22 +70,26 @@ func seedReady(t *testing.T, o readyOpts) *Service {
 	}
 	exec(`INSERT INTO cashflow_provider_activation(id, item_id, activated_at, ready_at) VALUES(1, ?, ?, ?)`,
 		readyItem, readyActivated, nullIfEmpty(o.readyAt))
-	exec(`INSERT INTO pluggy_items(item_id, status, health_error, checked_at) VALUES(?, ?, ?, ?)`, readyItem, status, o.healthError, readyNow)
+	transactionsUpdated := 0
+	if status == providerItemUpdated {
+		transactionsUpdated = 1
+	}
+	exec(`INSERT INTO pluggy_items(item_id, status, health_error, checked_at, transactions_updated) VALUES(?, ?, ?, ?, ?)`, readyItem, status, o.healthError, readyNow, transactionsUpdated)
 	exec(`INSERT INTO pluggy_items(item_id, status, checked_at) VALUES(?, ?, ?)`, readyBankItem, bankStatus, readyNow)
 	fullAt := readyNow
 	if o.noFullDollar {
 		fullAt = "2026-11-30T00:00:00Z"
 	}
-	exec(`INSERT INTO accounts(id, item_id, type, currency, history_first_complete_at, history_complete_at, synced_at) VALUES(?, ?, 'BANK', 'USD', ?, ?, '2026-12-24T12:00:00Z')`,
-		readyDollarAcc, readyItem, readyNow, fullAt)
+	exec(`INSERT INTO accounts(id, item_id, type, currency, history_first_complete_at, history_complete_at, last_complete_fetch_at, synced_at) VALUES(?, ?, 'BANK', 'USD', ?, ?, ?, '2026-12-24T12:00:00Z')`,
+		readyDollarAcc, readyItem, readyNow, fullAt, readyNow)
 	if o.cardNoFetch {
 		exec(`INSERT INTO accounts(id, item_id, type, currency, synced_at) VALUES(?, ?, 'CREDIT', 'BRL', '2026-12-24T12:00:00Z')`, readyCardAcc, readyItem)
 	}
 	if o.cardNoFirst {
-		exec(`INSERT INTO accounts(id, item_id, type, currency, history_complete_at, synced_at) VALUES(?, ?, 'CREDIT', 'BRL', ?, '2026-12-24T12:00:00Z')`, readyCardAcc, readyItem, readyNow)
+		exec(`INSERT INTO accounts(id, item_id, type, currency, history_complete_at, last_complete_fetch_at, synced_at) VALUES(?, ?, 'CREDIT', 'BRL', ?, ?, '2026-12-24T12:00:00Z')`, readyCardAcc, readyItem, readyNow, readyNow)
 	}
-	exec(`INSERT INTO accounts(id, item_id, type, currency, history_first_complete_at, history_complete_at, synced_at) VALUES(?, ?, 'BANK', 'BRL', ?, ?, '2026-12-24T12:00:00Z')`,
-		readyBankAcc, readyBankItem, readyNow, readyNow)
+	exec(`INSERT INTO accounts(id, item_id, type, currency, history_first_complete_at, history_complete_at, last_complete_fetch_at, synced_at) VALUES(?, ?, 'BANK', 'BRL', ?, ?, ?, '2026-12-24T12:00:00Z')`,
+		readyBankAcc, readyBankItem, readyNow, readyNow, readyNow)
 	exec(`INSERT INTO fx_rates(date, currency, buy) VALUES('2026-12-05', 'USD', '5.10')`)
 
 	rsuType, rsuText, brokerText := o.rsuType, o.rsuText, o.brokerText
@@ -106,6 +111,9 @@ func seedReady(t *testing.T, o readyOpts) *Service {
 	}
 	if !o.noRSU {
 		insertReadyRow(t, svc, "tx-rsu-1", readyDollarAcc, "2026-12-05", rsuText, rsuType)
+		if o.rsuCurrencyBRL {
+			exec(`UPDATE transactions SET currency = 'BRL' WHERE id = 'tx-rsu-1'`)
+		}
 	}
 	if !o.noBroker {
 		insertReadyRow(t, svc, "tx-broker-1", readyDollarAcc, "2026-12-06", brokerText, "DEBIT")
@@ -124,6 +132,12 @@ func insertReadyRow(t *testing.T, svc *Service, id, account, day, description, t
 		Amount: 10, Type: txType, Status: "POSTED",
 	}); err != nil {
 		t.Fatalf("insert %s: %v", id, err)
+	}
+	// Rows of the dollar account are dollar rows; testfixture.Row has no currency field.
+	if account == readyDollarAcc {
+		if _, err := svc.DB.Exec(`UPDATE transactions SET currency = 'USD' WHERE id = ?`, id); err != nil {
+			t.Fatalf("set currency of %s: %v", id, err)
+		}
 	}
 }
 
@@ -180,10 +194,10 @@ func TestProviderRowMarkers(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := providerRSURow(tt.currency, tt.txType, tt.text, rsu); got != tt.wantRSU {
+			if got := providerRSURow(tt.currency, tt.currency, tt.txType, tt.text, rsu); got != tt.wantRSU {
 				t.Errorf("providerRSURow=%v, want %v", got, tt.wantRSU)
 			}
-			if got := providerBrokerRow(tt.currency, tt.text, broker); got != tt.wantBrok {
+			if got := providerBrokerRow(tt.currency, tt.currency, tt.text, broker); got != tt.wantBrok {
 				t.Errorf("providerBrokerRow=%v, want %v", got, tt.wantBrok)
 			}
 		})
@@ -192,7 +206,7 @@ func TestProviderRowMarkers(t *testing.T) {
 
 func TestProviderReadyFactsConditions(t *testing.T) {
 	full := providerReadyFacts{
-		Accounts: 2, FirstComplete: true, FullAfterActivate: true, ItemUpdated: true,
+		Accounts: 2, FirstComplete: true, FullAfterActivate: true, FetchedThisRun: true, ItemUpdated: true,
 		RSUMatch: true, BrokerMatch: true, FirstBankMonth: "2026-12", FirstRowMonth: "2026-12",
 	}
 	tests := []struct {
@@ -203,6 +217,7 @@ func TestProviderReadyFactsConditions(t *testing.T) {
 		{name: "every condition holds", mutate: func(f *providerReadyFacts) {}, want: true},
 		{name: "first row in the first bank month", mutate: func(f *providerReadyFacts) { f.FirstRowMonth = "2026-11" }, want: true},
 		{name: "no account", mutate: func(f *providerReadyFacts) { f.Accounts = 0 }},
+		{name: "one account not fetched in this run", mutate: func(f *providerReadyFacts) { f.FetchedThisRun = false }},
 		{name: "one account never completed", mutate: func(f *providerReadyFacts) { f.FirstComplete = false }},
 		{name: "full fetch only before activation", mutate: func(f *providerReadyFacts) { f.FullAfterActivate = false }},
 		{name: "no RSU match", mutate: func(f *providerReadyFacts) { f.RSUMatch = false }},
@@ -239,6 +254,7 @@ func TestRecordProviderReadyCases(t *testing.T) {
 		{name: "one account never completed a first fetch", opts: readyOpts{cardNoFetch: true}},
 		{name: "one account with a full fetch but no first-complete stamp", opts: readyOpts{cardNoFirst: true}},
 		{name: "full fetch before activation only", opts: readyOpts{noFullDollar: true}},
+		{name: "a reais row in the dollar account is no RSU", opts: readyOpts{rsuType: "CREDIT", rsuCurrencyBRL: true}},
 		{name: "first row later than the first bank month", opts: readyOpts{bankDay: "2026-11-02"}},
 		{name: "dollar row with no rate in reach", opts: readyOpts{lateDollar: true}},
 		{name: "no bank row", opts: readyOpts{noBank: true}},
