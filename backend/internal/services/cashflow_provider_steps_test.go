@@ -166,6 +166,8 @@ func TestCashflowProviderRuleChangesOnlyStepSix(t *testing.T) {
 		provStepDollar(provStepRuleText+" "+provStepBrokerText, txTypeDebit, -20, -10200),
 		provStepDollar(provStepRuleText+" "+provStepBrokerText, txTypeCredit, 20, 10200),
 		provStepInput(provStepRow(provStepRuleText, txTypeCredit, "BRL", 100, nil), accountTypeBank, fxDollarCurrency),
+		provStepInput(provStepRow(provStepRuleText, txTypeDebit, fxDollarCurrency, -10, &cashflowConversion{Cents: -5000, HasRate: true}), accountTypeBank, defaultCurrency),
+		provStepDollar(provStepRuleText, txTypeCredit, -10, -5000),
 	}
 	for _, in := range rows {
 		without := classifyCashflow(in)
