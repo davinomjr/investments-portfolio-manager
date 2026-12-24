@@ -141,7 +141,7 @@ func TestRulesScenarioFacts(t *testing.T) {
 }
 
 // The unmatched rule stays in the summary with zero counts, and it raises no warning.
-func TestRulesScenarioZeroMatchWarning(t *testing.T) {
+func TestRulesScenarioZeroMatchNoWarning(t *testing.T) {
 	s, _ := rulesScenarioSummary(t)
 	found := false
 	for _, c := range s.Rules {
