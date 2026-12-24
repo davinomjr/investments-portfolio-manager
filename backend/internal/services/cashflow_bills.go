@@ -19,10 +19,9 @@ const cashflowBillsSQL = `SELECT b.id, b.account_id, a.name, b.due_date, b.closi
 	JOIN accounts a ON a.id = b.account_id
 	WHERE a.item_id IN (%s)`
 
-// loadCashflowBills reads the bills of in-scope accounts. Scope is PluggyItemIDs, as for
-// the transactions, so an empty list yields no bills.
-func (s *Service) loadCashflowBills(ctx context.Context) ([]cashflowBillRecord, error) {
-	items := s.Config.PluggyItemIDs
+// loadCashflowBills reads the bills of the given in-scope items, the same items the transactions
+// use, so held-out items have no bills. An empty list yields no bills.
+func (s *Service) loadCashflowBills(ctx context.Context, items []string) ([]cashflowBillRecord, error) {
 	if len(items) == 0 {
 		return nil, nil
 	}

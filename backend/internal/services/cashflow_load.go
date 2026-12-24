@@ -42,6 +42,12 @@ type cashflowData struct {
 	Accounts []cashflowAccount
 	// Stored currency of each in-scope account, keyed by id, as stored: empty means Pluggy sent none.
 	AccountCurrency map[string]string
+	// Configured items that are read: all of them except the held-out ones.
+	InScopeItems []string
+	// Configured items with an account in another currency. Their rows are in no figure.
+	HeldOutItems []string
+	// Accounts of the held-out items, for the warning count.
+	HeldOutAccounts int
 	Inputs          []cashflowInput
 	Classes         map[string]cashflowClassEntry
 	Markers         []string
@@ -95,7 +101,10 @@ func (s *Service) loadCashflowOn(ctx context.Context, q cashflowRowsQuerier) (ca
 	rules, skipped := db.SplitCashflowRules(statuses)
 	data := cashflowData{Today: today, Classes: classes, Markers: s.Config.Cashflow.LiquidityMarkers, SeedCategories: seed, IncomeCategories: income, SpendingCategories: spending, Rules: rules, SkippedRules: skipped, StoredRules: statuses}
 
-	items := s.Config.PluggyItemIDs
+	items, err := loadCashflowScope(ctx, q, s.Config.PluggyItemIDs, &data)
+	if err != nil {
+		return cashflowData{}, err
+	}
 	if len(items) == 0 {
 		return data, nil
 	}
@@ -108,6 +117,50 @@ func (s *Service) loadCashflowOn(ctx context.Context, q cashflowRowsQuerier) (ca
 		return cashflowData{}, err
 	}
 	return data, nil
+}
+
+// cashflowScopeAccountsSQL reads the currency of every account of the configured items.
+const cashflowScopeAccountsSQL = `SELECT item_id, currency FROM accounts WHERE item_id IN (%s)`
+
+// loadCashflowScope is the one decision of which configured items are read. An item with any account
+// whose stored currency is neither empty nor BRL is held out whole, so no figure can take its dollars
+// for reais. The result keeps the configured order. To lift one item later, change only this function.
+func loadCashflowScope(ctx context.Context, q cashflowRowsQuerier, configured []string, data *cashflowData) ([]string, error) {
+	if len(configured) == 0 {
+		return nil, nil
+	}
+	placeholders, args := cashflowInScope(configured)
+	rows, err := q.QueryContext(ctx, fmt.Sprintf(cashflowScopeAccountsSQL, placeholders), args...)
+	if err != nil {
+		return nil, fmt.Errorf("query cashflow scope: %w", err)
+	}
+	defer rows.Close()
+	foreign := map[string]bool{}
+	accounts := map[string]int{}
+	for rows.Next() {
+		var item, currency string
+		if err := rows.Scan(&item, &currency); err != nil {
+			return nil, fmt.Errorf("scan cashflow scope: %w", err)
+		}
+		accounts[item]++
+		if currency != "" && currency != cashflowDefaultCurrency {
+			foreign[item] = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate cashflow scope: %w", err)
+	}
+	var inScope []string
+	for _, item := range configured {
+		if foreign[item] {
+			data.HeldOutItems = append(data.HeldOutItems, item)
+			data.HeldOutAccounts += accounts[item]
+			continue
+		}
+		inScope = append(inScope, item)
+	}
+	data.InScopeItems = inScope
+	return inScope, nil
 }
 
 func cashflowInScope(items []string) (string, []any) {

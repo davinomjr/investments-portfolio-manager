@@ -183,6 +183,7 @@ const (
 	CashflowWarningMarketplaceSourceMissing CashflowWarningCode = "marketplace_source_missing"
 	CashflowWarningConnectedSourceMissing   CashflowWarningCode = "connected_source_missing"
 	CashflowWarningLiquidityMarkersMissing  CashflowWarningCode = "liquidity_markers_missing"
+	CashflowWarningForeignAccountHeldOut    CashflowWarningCode = "foreign_account_held_out"
 	CashflowWarningReserveMissing           CashflowWarningCode = "reserve_missing"
 	CashflowWarningLiquidityTickerMissing   CashflowWarningCode = "liquidity_ticker_missing"
 	CashflowWarningCreditsWithoutSource     CashflowWarningCode = "credits_without_source"

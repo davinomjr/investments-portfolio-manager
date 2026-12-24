@@ -13,9 +13,25 @@ import (
 const (
 	cashflowOrphanOverridesSQL = `SELECT COUNT(*) FROM transaction_overrides o
 		WHERE NOT EXISTS (SELECT 1 FROM transactions t WHERE t.id = o.transaction_id)`
-	cashflowOverrideNotInSeedSQL = `SELECT COUNT(*) FROM transaction_overrides
-		WHERE category <> '' AND category NOT IN (SELECT name FROM cashflow_category_kinds)`
+	cashflowOverrideNotInSeedSQL = `SELECT COUNT(*) FROM transaction_overrides o
+		WHERE o.category <> '' AND o.category NOT IN (SELECT name FROM cashflow_category_kinds)
+		AND NOT EXISTS (SELECT 1 FROM transactions t JOIN accounts a ON a.id = t.account_id
+			WHERE t.id = o.transaction_id
+			AND EXISTS (SELECT 1 FROM accounts f WHERE f.item_id = a.item_id AND f.currency NOT IN ('', 'BRL')))`
 )
+
+// cashflowHeldOutWarnings reports the held-out items. Counts only: no item or account id, no amounts.
+func cashflowHeldOutWarnings(d cashflowData) []models.CashflowWarning {
+	if len(d.HeldOutItems) == 0 {
+		return nil
+	}
+	n := d.HeldOutAccounts
+	return []models.CashflowWarning{{
+		Code:    models.CashflowWarningForeignAccountHeldOut,
+		Message: "A connected item has an account in another currency, so its rows are left out of every figure.",
+		Count:   &n,
+	}}
+}
 
 // cashflowCreditWindowDays bounds the recent-credit counts. Older credits are not looked at.
 const cashflowCreditWindowDays = 60

@@ -32,6 +32,7 @@ export const WARNING_CODE = {
   ACCOUNT_NEVER_COMPLETED: "account_never_completed",
   UNPARSED_DATES: "unparsed_dates",
   RULE_SKIPPED: "rule_skipped",
+  FOREIGN_ACCOUNT_HELD_OUT: "foreign_account_held_out",
 } as const;
 export type WarningCode = (typeof WARNING_CODE)[keyof typeof WARNING_CODE];
 

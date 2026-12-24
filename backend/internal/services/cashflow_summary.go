@@ -47,7 +47,7 @@ func (s *Service) CashflowSummary(ctx context.Context) (models.CashflowSummary, 
 	cfg := s.Config.Cashflow
 	summary.Liquidity = cashflowLiquidityModel(snapshots, cfg.LiquidityTickers, cfg.ReserveCents, summary.Outputs.AverageMonthlySpendingCents, d.Today)
 	applyCashflowLiquidityOutputs(&summary.Outputs, summary.Liquidity, cfg.ReserveCents)
-	bills, err := s.loadCashflowBills(ctx)
+	bills, err := s.loadCashflowBills(ctx, d.InScopeItems)
 	if err != nil {
 		return models.CashflowSummary{}, err
 	}
@@ -58,6 +58,7 @@ func (s *Service) CashflowSummary(ctx context.Context) (models.CashflowSummary, 
 	summary.Warnings, summary.InvestedUnreliable = cashflowConfigWarnings(cfg, missingTickers)
 	summary.Outputs.InvestedUnreliable = summary.InvestedUnreliable
 	summary.Warnings = append(summary.Warnings, cashflowRowWarnings(d, rows, cfg.SourceComplete())...)
+	summary.Warnings = append(summary.Warnings, cashflowHeldOutWarnings(d)...)
 	summary.Rules = d.cashflowRuleCounts(rows)
 	summary.Warnings = append(summary.Warnings, cashflowSkippedRuleWarnings(d.SkippedRules)...)
 	summary.RulesImport = cashflowRulesImportStatus(s.CashflowRuleFailure)
