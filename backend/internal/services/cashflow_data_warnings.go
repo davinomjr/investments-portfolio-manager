@@ -92,7 +92,7 @@ func cashflowRecentBankCredits(today string, rows []cashflowClassified) (unsourc
 	cutoff := t.AddDate(0, 0, -cashflowCreditWindowDays).Format(cashflowDayLayout)
 	for _, r := range rows {
 		in := r.Input
-		if in.Row.Type != txTypeCredit || in.AccountType != accountTypeBank {
+		if in.Row.Type != txTypeCredit || in.AccountType != accountTypeBank || in.Provider {
 			continue
 		}
 		date, err := time.Parse(cashflowDayLayout, in.Row.Date)

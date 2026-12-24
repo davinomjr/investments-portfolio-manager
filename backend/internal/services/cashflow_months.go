@@ -15,13 +15,29 @@ type cashflowMonthCoverage struct {
 	AccountsCovered, AccountsInScope int
 }
 
+// billItems are the in-scope items whose card bills are compared. The active provider item is left out: its bill
+// totals are not reais, so they would never match.
+func (d cashflowData) billItems() []string {
+	out := make([]string, 0, len(d.InScopeItems))
+	for _, id := range d.InScopeItems {
+		if id != d.ActiveItem {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
 // HistoryCompleteAt is ignored on purpose: a refetch in progress clears it while the history is still usable.
 func (d cashflowData) monthCoverage(month string) cashflowMonthCoverage {
 	first := month + "-01"
 	last := cashflowLastDay(month)
-	out := cashflowMonthCoverage{Month: month, AccountsInScope: len(d.Accounts)}
+	out := cashflowMonthCoverage{Month: month}
 	partial := false
 	for _, a := range d.Accounts {
+		if a.Provider {
+			continue
+		}
+		out.AccountsInScope++
 		if a.FirstDate == "" || a.FirstDate > last {
 			continue
 		}
@@ -37,6 +53,9 @@ func (d cashflowData) monthCoverage(month string) cashflowMonthCoverage {
 func (d cashflowData) fullMonths() []string {
 	earliest := ""
 	for _, a := range d.Accounts {
+		if a.Provider {
+			continue
+		}
 		if a.FirstDate != "" && (earliest == "" || a.FirstDate < earliest) {
 			earliest = a.FirstDate
 		}

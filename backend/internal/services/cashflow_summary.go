@@ -47,7 +47,7 @@ func (s *Service) CashflowSummary(ctx context.Context) (models.CashflowSummary, 
 	cfg := s.Config.Cashflow
 	summary.Liquidity = cashflowLiquidityModel(snapshots, cfg.LiquidityTickers, cfg.ReserveCents, summary.Outputs.AverageMonthlySpendingCents, d.Today)
 	applyCashflowLiquidityOutputs(&summary.Outputs, summary.Liquidity, cfg.ReserveCents)
-	bills, err := s.loadCashflowBills(ctx, d.InScopeItems)
+	bills, err := s.loadCashflowBills(ctx, d.billItems())
 	if err != nil {
 		return models.CashflowSummary{}, err
 	}

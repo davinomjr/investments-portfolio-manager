@@ -12,7 +12,7 @@ import (
 // The IN list is the only part that varies, so it is filled in with placeholders at query time.
 const (
 	cashflowAccountsSQL = `SELECT a.id, a.name, a.type, a.subtype, a.currency, COALESCE(a.history_complete_at, ''), COALESCE(a.history_first_complete_at, ''),
-		COALESCE(MIN(t.date), ''), COUNT(t.id)
+		COALESCE(MIN(t.date), ''), COUNT(t.id), a.item_id
 		FROM accounts a
 		LEFT JOIN transactions t ON t.account_id = a.id
 		WHERE a.item_id IN (%s)
@@ -34,6 +34,8 @@ const (
 type cashflowAccount struct {
 	ID, Name, Type, Subtype, HistoryCompleteAt, HistoryFirstCompleteAt, FirstDate string
 	TxCount                                                                       int
+	// Provider is set on an account of the active provider item. Its history never decides a month.
+	Provider bool
 }
 
 // cashflowData is everything the classifier needs, read in one pass.
@@ -124,7 +126,7 @@ func (s *Service) loadCashflowOn(ctx context.Context, q cashflowRowsQuerier) (ca
 	}
 	placeholders, args := cashflowInScope(items)
 
-	if data.Accounts, data.AccountCurrency, err = loadCashflowAccountsOn(ctx, q, placeholders, args); err != nil {
+	if data.Accounts, data.AccountCurrency, err = loadCashflowAccountsOn(ctx, q, placeholders, args, data.ActiveItem); err != nil {
 		return cashflowData{}, err
 	}
 	if data.Inputs, err = loadCashflowInputsOn(ctx, q, placeholders, args, data); err != nil {
@@ -241,7 +243,7 @@ func loadCashflowSeedCategoriesOn(ctx context.Context, q cashflowRowsQuerier) (m
 }
 
 // loadCashflowAccountsOn returns the accounts and, keyed by id, their stored currency as stored (empty stays empty).
-func loadCashflowAccountsOn(ctx context.Context, q cashflowRowsQuerier, placeholders string, args []any) ([]cashflowAccount, map[string]string, error) {
+func loadCashflowAccountsOn(ctx context.Context, q cashflowRowsQuerier, placeholders string, args []any, activeItem string) ([]cashflowAccount, map[string]string, error) {
 	rows, err := q.QueryContext(ctx, fmt.Sprintf(cashflowAccountsSQL, placeholders), args...)
 	if err != nil {
 		return nil, nil, fmt.Errorf("query cashflow accounts: %w", err)
@@ -253,10 +255,12 @@ func loadCashflowAccountsOn(ctx context.Context, q cashflowRowsQuerier, placehol
 		var (
 			a       cashflowAccount
 			curCode string
+			item    string
 		)
-		if err := rows.Scan(&a.ID, &a.Name, &a.Type, &a.Subtype, &curCode, &a.HistoryCompleteAt, &a.HistoryFirstCompleteAt, &a.FirstDate, &a.TxCount); err != nil {
+		if err := rows.Scan(&a.ID, &a.Name, &a.Type, &a.Subtype, &curCode, &a.HistoryCompleteAt, &a.HistoryFirstCompleteAt, &a.FirstDate, &a.TxCount, &item); err != nil {
 			return nil, nil, fmt.Errorf("scan cashflow account: %w", err)
 		}
+		a.Provider = activeItem != "" && item == activeItem
 		currency[a.ID] = curCode
 		out = append(out, a)
 	}
