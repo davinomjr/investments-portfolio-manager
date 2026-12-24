@@ -161,14 +161,21 @@ func (s *Service) runPluggyAccountsJob(ctx context.Context, jobID int64) error {
 
 	// Own documents: the union over the healthy items' bank accounts. Only
 	// when that is empty is /identity tried, for each healthy item.
-	own := make(map[string]struct{})
+	// An item with a foreign account contributes no documents, to this set or to /identity.
+	var ownItems []healthyItem
 	for _, h := range healthy {
+		if !h.accounts.ForeignAccount {
+			ownItems = append(ownItems, h)
+		}
+	}
+	own := make(map[string]struct{})
+	for _, h := range ownItems {
 		for digits := range h.accounts.OwnDocs {
 			own[digits] = struct{}{}
 		}
 	}
 	if len(own) == 0 {
-		for _, h := range healthy {
+		for _, h := range ownItems {
 			docs, err := s.pluggyIdentityOwnDocuments(ctx, client, apiKey, h.itemID)
 			if err != nil {
 				// A /identity failure alone is not a failed unit.
@@ -182,7 +189,7 @@ func (s *Service) runPluggyAccountsJob(ctx context.Context, jobID int64) error {
 	}
 	// Reported only when a healthy item was there to ask: with none healthy
 	// there is no own set to be missing.
-	ownUnavailable := len(healthy) > 0 && len(own) == 0
+	ownUnavailable := len(ownItems) > 0 && len(own) == 0
 
 	// Phase 2: transactions, then bills for CREDIT accounts, per account.
 	for _, h := range healthy {

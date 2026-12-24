@@ -122,9 +122,14 @@ func (s *Service) loadCashflowOn(ctx context.Context, q cashflowRowsQuerier) (ca
 // cashflowScopeAccountsSQL reads the currency of every account of the configured items.
 const cashflowScopeAccountsSQL = `SELECT item_id, currency FROM accounts WHERE item_id IN (%s)`
 
+// cashflowReaisCurrenciesSQL is the stored currencies that read as reais: empty (Pluggy sent none) and BRL.
+// Conservation keeps its own literal on purpose: it is an independent check.
+const cashflowReaisCurrenciesSQL = "('', 'BRL')"
+
 // loadCashflowScope is the one decision of which configured items are read. An item with any account
 // whose stored currency is neither empty nor BRL is held out whole, so no figure can take its dollars
-// for reais. The result keeps the configured order. To lift one item later, change only this function.
+// for reais. The result keeps the configured order. A repeated configured id is read once. Lifting an item
+// later also changes the conservation SQL (cashflow_totals.go) and the warning and in-use SQL.
 func loadCashflowScope(ctx context.Context, q cashflowRowsQuerier, configured []string, data *cashflowData) ([]string, error) {
 	if len(configured) == 0 {
 		return nil, nil
@@ -151,7 +156,12 @@ func loadCashflowScope(ctx context.Context, q cashflowRowsQuerier, configured []
 		return nil, fmt.Errorf("iterate cashflow scope: %w", err)
 	}
 	var inScope []string
+	seen := map[string]bool{}
 	for _, item := range configured {
+		if seen[item] {
+			continue
+		}
+		seen[item] = true
 		if foreign[item] {
 			data.HeldOutItems = append(data.HeldOutItems, item)
 			data.HeldOutAccounts += accounts[item]

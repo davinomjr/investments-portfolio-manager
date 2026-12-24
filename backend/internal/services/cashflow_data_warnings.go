@@ -17,7 +17,7 @@ const (
 		WHERE o.category <> '' AND o.category NOT IN (SELECT name FROM cashflow_category_kinds)
 		AND NOT EXISTS (SELECT 1 FROM transactions t JOIN accounts a ON a.id = t.account_id
 			WHERE t.id = o.transaction_id
-			AND EXISTS (SELECT 1 FROM accounts f WHERE f.item_id = a.item_id AND f.currency NOT IN ('', 'BRL')))`
+			AND EXISTS (SELECT 1 FROM accounts f WHERE f.item_id = a.item_id AND f.currency NOT IN ` + cashflowReaisCurrenciesSQL + `))`
 )
 
 // cashflowHeldOutWarnings reports the held-out items. Counts only: no item or account id, no amounts.

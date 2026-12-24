@@ -74,6 +74,9 @@ func digitsOnlyCPF(value string) (string, bool) {
 // pluggyAccountRef identifies one account written by an item's accounts sync.
 // ID keys the transactions and bills syncs; Type and Subtype are what the job
 // detail reports, never the name.
+// pluggyItemForeignAccountsSQL counts an item's stored accounts in a currency other than BRL.
+const pluggyItemForeignAccountsSQL = `SELECT COUNT(*) FROM accounts WHERE item_id = ? AND currency NOT IN ` + cashflowReaisCurrenciesSQL
+
 type pluggyAccountRef struct {
 	ID      string
 	Type    string
@@ -86,6 +89,9 @@ type pluggyItemAccountsResult struct {
 	OwnDocs     map[string]struct{}
 	Accounts    []pluggyAccountRef
 	SkippedNoID int
+	// ForeignAccount is set when the item has an account in another currency, fetched or stored.
+	// Its documents stay out of the own set, or its counterparties would turn BRL rows into own transfers.
+	ForeignAccount bool
 }
 
 // syncPluggyAccountsForItem returns only the item's own document set, as before.
@@ -148,6 +154,12 @@ func (s *Service) syncPluggyAccountsForItemDetailed(ctx context.Context, client 
 		}
 	}
 
+	foreign := false
+	for _, account := range accounts {
+		if account.CurrencyCode != "" && account.CurrencyCode != defaultCurrency {
+			foreign = true
+		}
+	}
 	ownDocuments := make(map[string]struct{})
 	for _, account := range accounts {
 		if !strings.EqualFold(account.Type, "BANK") {
@@ -165,13 +177,17 @@ func (s *Service) syncPluggyAccountsForItemDetailed(ctx context.Context, client 
 	if err := s.upsertPluggyAccounts(ctx, itemID, accounts, runAt); err != nil {
 		return pluggyItemAccountsResult{}, err
 	}
+	var storedForeign int
+	if err := s.DB.QueryRowContext(ctx, pluggyItemForeignAccountsSQL, itemID).Scan(&storedForeign); err != nil {
+		return pluggyItemAccountsResult{}, fmt.Errorf("read item currencies: %w", err)
+	}
 
 	// The written accounts are the ones upsertPluggyAccounts keys: the same
 	// blank-id rule decides what is skipped, so the counts match the rows.
 	// An account id repeated across pages (or within one) is listed once,
 	// at its first occurrence, so phase 2 syncs and counts it once. The
 	// upsert above already keeps one row per id.
-	result := pluggyItemAccountsResult{OwnDocs: ownDocuments, Accounts: make([]pluggyAccountRef, 0, len(accounts))}
+	result := pluggyItemAccountsResult{OwnDocs: ownDocuments, Accounts: make([]pluggyAccountRef, 0, len(accounts)), ForeignAccount: foreign || storedForeign > 0}
 	seenAccounts := make(map[string]struct{}, len(accounts))
 	for _, account := range accounts {
 		if strings.TrimSpace(account.ID) == "" {
