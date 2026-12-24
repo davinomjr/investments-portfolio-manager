@@ -287,6 +287,19 @@ func Migrate(database *sql.DB) error {
 			UNION ALL
 			SELECT name, 'spending' FROM cashflow_owner_categories
 			WHERE name NOT IN (SELECT name FROM cashflow_categories);`,
+		// Daily buy rates as exact decimal text, never overwritten. Dates are BRT YYYY-MM-DD.
+		`CREATE TABLE IF NOT EXISTS fx_rates (
+			currency TEXT NOT NULL,
+			date TEXT NOT NULL,
+			buy TEXT NOT NULL,
+			PRIMARY KEY (currency, date)
+		);`,
+		// Days covered by the fetches. last_day is the newest rate returned, never the day asked for.
+		`CREATE TABLE IF NOT EXISTS fx_rate_coverage (
+			currency TEXT PRIMARY KEY,
+			first_day TEXT NOT NULL,
+			last_day TEXT NOT NULL
+		);`,
 	}
 	for _, stmt := range stmts {
 		if _, err := database.Exec(stmt); err != nil {
