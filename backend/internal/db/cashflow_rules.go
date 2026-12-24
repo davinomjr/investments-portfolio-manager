@@ -7,7 +7,7 @@ import (
 	"investments-portfolio-manager/backend/internal/config"
 )
 
-const cashflowCategoryKindSQL = `SELECT name, kind FROM cashflow_categories`
+const cashflowCategoryKindSQL = `SELECT name, kind FROM cashflow_category_kinds`
 
 // ResolvedCashflowRule is a rule whose class is settled. A category-only rule takes the kind of its category.
 type ResolvedCashflowRule struct {

@@ -96,6 +96,51 @@ func TestOwnerStateSurvivesRestartAndSeedReload(t *testing.T) {
 	}
 }
 
+func TestCashflowCategoryKindsHasOneRowPerNameSeedWins(t *testing.T) {
+	database := openMigrated(t)
+	if err := loadCashflowSeed(database, []byte(cashflowSeedFull)); err != nil {
+		t.Fatalf("loadCashflowSeed: %v", err)
+	}
+	for _, name := range []string{"Fake Owner Pantry", "Groceries", "Salary"} {
+		if err := InsertCashflowOwnerCategory(database, name, "2026-01-01T00:00:00Z"); err != nil {
+			t.Fatalf("InsertCashflowOwnerCategory %s: %v", name, err)
+		}
+	}
+
+	const kindsQuery = `SELECT name, kind FROM cashflow_category_kinds ORDER BY name`
+	want := "name=Fake Owner Pantry;kind=spending;\n" +
+		"name=Groceries;kind=spending;\n" +
+		"name=Salary;kind=income;\n"
+	if got := dumpRows(t, database, kindsQuery); got != want {
+		t.Errorf("cashflow_category_kinds = %q, want %q", got, want)
+	}
+	if got := cashflowCategoryDump(t, database); got != "name=Groceries;kind=spending;\nname=Salary;kind=income;\n" {
+		t.Errorf("seed table changed by owner inserts: %q", got)
+	}
+}
+
+func TestOrphanOverrideCountSkipsOwnerCategories(t *testing.T) {
+	database := openMigrated(t)
+	if err := loadCashflowSeed(database, []byte(cashflowSeedFull)); err != nil {
+		t.Fatalf("loadCashflowSeed: %v", err)
+	}
+	if err := InsertCashflowOwnerCategory(database, "Fake Owner Pantry", "2026-01-01T00:00:00Z"); err != nil {
+		t.Fatalf("InsertCashflowOwnerCategory: %v", err)
+	}
+	insertTransactionOverride(t, database, "tx-owner", "Fake Owner Pantry")
+	insertTransactionOverride(t, database, "tx-seed", "Groceries")
+	insertTransactionOverride(t, database, "tx-unknown", "fake-unknown-category")
+	insertTransactionOverride(t, database, "tx-blank", "")
+
+	var orphans int
+	if err := database.QueryRow(cashflowCountOrphanOverrides).Scan(&orphans); err != nil {
+		t.Fatalf("count orphan overrides: %v", err)
+	}
+	if orphans != 1 {
+		t.Errorf("orphan overrides = %d, want 1 (only the unknown name)", orphans)
+	}
+}
+
 func TestMigrateAddsOwnerStateToOldSchemaDB(t *testing.T) {
 	database := openMigrated(t)
 
