@@ -190,8 +190,8 @@ func TestTxMappingBankAndCardSignsStoredAsSent(t *testing.T) {
 	if cardCredit.Type != "CREDIT" || cardCredit.Status != "POSTED" {
 		t.Errorf("card CREDIT type/status=%q/%q, want CREDIT/POSTED as sent", cardCredit.Type, cardCredit.Status)
 	}
-	if cardCredit.Currency != "BRL" {
-		t.Errorf("card CREDIT currency=%q, want BRL default when currencyCode is absent", cardCredit.Currency)
+	if cardCredit.Currency != "" {
+		t.Errorf("card CREDIT currency=%q, want empty when currencyCode is absent", cardCredit.Currency)
 	}
 	if cardCredit.UpdatedAt.Valid {
 		t.Errorf("card CREDIT updated_at=%+v, want NULL when Pluggy sends none", cardCredit.UpdatedAt)

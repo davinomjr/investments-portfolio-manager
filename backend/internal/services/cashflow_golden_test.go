@@ -250,3 +250,22 @@ func TestCashflowGoldenDatasetCoverage(t *testing.T) {
 		t.Error("no committed (pending) row in the dataset")
 	}
 }
+
+// TestCashflowNoCurrencyRowsCounted checks every synced row with an empty currency is read as BRL and counted once.
+func TestCashflowNoCurrencyRowsCounted(t *testing.T) {
+	svc := goldSetUp(t)
+	var empty int
+	if err := svc.DB.QueryRowContext(context.Background(), `SELECT COUNT(*) FROM transactions WHERE currency = ''`).Scan(&empty); err != nil {
+		t.Fatalf("count empty-currency rows: %v", err)
+	}
+	if empty == 0 {
+		t.Fatal("the fake dataset has no empty-currency row")
+	}
+	summary, err := svc.CashflowSummary(context.Background())
+	if err != nil {
+		t.Fatalf("CashflowSummary: %v", err)
+	}
+	if got := summary.Observability.RowsWithoutCurrency; got != empty {
+		t.Errorf("rows_without_currency=%d, want %d", got, empty)
+	}
+}

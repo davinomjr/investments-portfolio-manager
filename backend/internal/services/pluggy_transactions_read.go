@@ -123,6 +123,10 @@ func (s *Service) ListPluggyTransactions(ctx context.Context, f TransactionFilte
 		r.BillPostDate = readNullText(billPostDate)
 		r.BillForecastMonth = readNullText(billForecast)
 		r.AmountAccountCurrency = readNullFloat(amountAccount)
+		if r.Currency == "" {
+			// Rows synced before currency was stored as empty read as the default.
+			r.Currency = "BRL"
+		}
 		if override.Valid {
 			r.Override = &override.String
 		}

@@ -263,11 +263,13 @@ type CashflowOwnerCategory struct {
 // CashflowObservability counts data the classifier could not place cleanly. All counts are
 // zero when nothing is wrong; Accounts is never null.
 type CashflowObservability struct {
-	UncategorizedRows           int                            `json:"uncategorized_rows"`
-	OrphanOverrides             int                            `json:"orphan_overrides"`
-	OverrideCategoriesNotInSeed int                            `json:"override_categories_not_in_seed"`
-	RecentCreditsWithoutSource  int                            `json:"recent_credits_without_source"`
-	Accounts                    []CashflowObservabilityAccount `json:"accounts"`
+	UncategorizedRows           int `json:"uncategorized_rows"`
+	OrphanOverrides             int `json:"orphan_overrides"`
+	OverrideCategoriesNotInSeed int `json:"override_categories_not_in_seed"`
+	RecentCreditsWithoutSource  int `json:"recent_credits_without_source"`
+	// Rows whose stored currency is empty, read as BRL. Omitted when zero.
+	RowsWithoutCurrency int                            `json:"rows_without_currency,omitempty"`
+	Accounts            []CashflowObservabilityAccount `json:"accounts"`
 }
 
 // CashflowObservabilityAccount carries only generic labels and stored completion stamps:

@@ -237,7 +237,7 @@ func (s *Service) upsertPluggyAccounts(ctx context.Context, itemID string, accou
 			account.Subtype,
 			account.Name,
 			account.MarketingName,
-			defaultString(account.CurrencyCode, "BRL"),
+			account.CurrencyCode,
 			nullableFloat(account.Balance),
 			nullableFloat(creditLimit),
 			nullableFloat(availableCreditLimit),

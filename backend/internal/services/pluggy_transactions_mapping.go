@@ -416,7 +416,7 @@ func mapPluggyTransactionForAccount(raw json.RawMessage, accountID string, bank 
 		DescriptionRaw:        maskDescriptionPII(payload.DescriptionRaw),
 		Amount:                *payload.Amount,
 		AmountAccountCurrency: payload.AmountInAccountCurrency,
-		Currency:              defaultString(payload.CurrencyCode, "BRL"),
+		Currency:              payload.CurrencyCode,
 		Type:                  payload.Type,
 		Status:                payload.Status,
 		PluggyCategory:        payload.Category,
