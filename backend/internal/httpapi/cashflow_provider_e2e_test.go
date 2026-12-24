@@ -27,6 +27,7 @@ const (
 	provE2EBankItem   = "item-prov-e2e-bank"
 	provE2EBankAcc    = "acc-prov-e2e-brl"
 	provE2EBankTxID   = "tx-prov-e2e-bank"
+	provE2EBankDesc   = "bank credit fake"
 	provE2ERSUMarker  = "rsu vesting"
 	provE2EBrokerMark = "broker transfer"
 	provE2ERSUText    = "Rsu Vesting Fake"
@@ -90,7 +91,7 @@ func newProvE2E(t *testing.T) *provE2EFixture {
 	f.fake.SetAccounts(provE2EItem, fmt.Sprintf(`{"id":%q,"type":"BANK","subtype":"CHECKING_ACCOUNT","name":"Conta Dolar Fake","currencyCode":"USD","balance":10}`, provE2EAccount))
 	f.fake.SetAccounts(provE2EBankItem, fmt.Sprintf(`{"id":%q,"type":"BANK","subtype":"CHECKING_ACCOUNT","name":"Conta Fake","currencyCode":"BRL","balance":100}`, provE2EBankAcc))
 	bank, err := testfixture.FullPluggyTransaction(f.t, testfixture.PluggyTxInput{
-		ID: provE2EBankTxID, Date: f.today.AddDate(0, 0, -3).Format(time.DateOnly), Type: "CREDIT", Amount: 50, Description: "bank credit fake",
+		ID: provE2EBankTxID, Date: f.today.AddDate(0, 0, -3).Format(time.DateOnly), Type: "CREDIT", Amount: 50, Description: provE2EBankDesc,
 	})
 	if err != nil {
 		t.Fatalf("build bank transaction: %v", err)
