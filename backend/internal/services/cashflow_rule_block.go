@@ -17,6 +17,7 @@ const (
 	cashflowBlockCardPurchase = "A card purchase can only take a spending category."
 	cashflowBlockNoResult     = "Choose what similar transactions should become."
 	cashflowBlockShortText    = "The description is too short to match."
+	cashflowBlockNoAmount     = "This row has no amount in reais, so a rule cannot decide it."
 )
 
 // cashflowRuleMinRunes is the shortest match text a rule may have, counted after folding and trimming.
@@ -26,6 +27,9 @@ const cashflowRuleMinRunes = 3
 // draft's result, and the category kinds, so a request without text can still be answered. The create save
 // refuses every row this reports. A typed text too short to match is not a reason; it is an invalid rule.
 func cashflowRuleBlock(in cashflowInput, d CashflowRuleDraft, kinds map[string]string) string {
+	if cashflowHasNoAmount(in) {
+		return cashflowBlockNoAmount
+	}
 	if in.AccountType == accountTypeBank && cashflowIncomeSourceRow(in) {
 		return cashflowBlockIncomeSource
 	}

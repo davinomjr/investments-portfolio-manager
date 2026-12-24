@@ -32,8 +32,11 @@ type cashflowOverrideContext struct {
 	KindCategory string
 	// RuleDecides reports that a rule would decide the row once its kind and category are cleared.
 	RuleDecides bool
-	// NoAmount is set for a row with no amount in reais, which takes no kind but can be reviewed.
-	NoAmount           bool
+	// NoAmount is set for a row with no amount in reais, which takes no kind.
+	NoAmount bool
+	// NoAmountReviewable is set for such a row in a currency the page does not convert, the only kind
+	// of row with no amount that may be marked reviewed.
+	NoAmountReviewable bool
 	SpendingCategories map[string]bool
 	IncomeCategories   map[string]bool
 	// MoveTypes are the move types the row takes; CardPurchase allows an untyped move.

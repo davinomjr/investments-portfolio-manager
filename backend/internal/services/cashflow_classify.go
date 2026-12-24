@@ -178,6 +178,13 @@ func cashflowReaisAmount(accountCurrency string, row cashflowRow) (float64, bool
 	return 0, false
 }
 
+// cashflowReviewableCurrency reports a currency the page does not convert. Only its row with no reais
+// amount may be marked reviewed; a dollar row waits for its amount and stays in To Review.
+func cashflowReviewableCurrency(row cashflowRow) bool {
+	cur := currencyOrDefault(row.Currency)
+	return cur != defaultCurrency && cur != "USD"
+}
+
 // cashflowNoAmountResult is the result of a row with no reais amount. It takes no kind, rule or status.
 func cashflowNoAmountResult(in cashflowInput) (cashflowResult, bool) {
 	if _, ok := cashflowReaisAmount(in.AccountCurrency, in.Row); ok {

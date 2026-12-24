@@ -257,7 +257,7 @@ func cashflowRefuseNoAmountPatch(in cashflowInput, p cashflowOverridePatch) erro
 	if (p.Kind.Set && !p.Kind.Null) || (p.MoveType.Set && !p.MoveType.Null) {
 		return errOverrideNoAmount
 	}
-	if p.Reviewed.Set && !p.Reviewed.Null && p.Reviewed.Value && cashflowDollarInBRLAccount(in) {
+	if p.Reviewed.Set && !p.Reviewed.Null && p.Reviewed.Value && !cashflowReviewableCurrency(in.Row) {
 		return errOverrideNoAmountReview
 	}
 	return nil
@@ -267,11 +267,6 @@ func cashflowRefuseNoAmountPatch(in cashflowInput, p cashflowOverridePatch) erro
 func cashflowHasNoAmount(in cashflowInput) bool {
 	_, noAmount := cashflowNoAmountResult(in)
 	return noAmount
-}
-
-// cashflowDollarInBRLAccount is a dollar row of a BRL account: its amount is missing, and it cannot be reviewed.
-func cashflowDollarInBRLAccount(in cashflowInput) bool {
-	return currencyOrDefault(in.AccountCurrency) == defaultCurrency && in.Row.Currency == "USD"
 }
 
 // cashflowPatchNewCategoryLocked stores the patch's new category and returns the patch naming it as its
@@ -402,6 +397,7 @@ func cashflowOverrideContextLocked(ctx context.Context, q cashflowCategoryKindsQ
 		KindCategory:       cashflowSeedCategory(in),
 		RuleDecides:        ruleDecides,
 		NoAmount:           cashflowHasNoAmount(in),
+		NoAmountReviewable: cashflowHasNoAmount(in) && cashflowReviewableCurrency(in.Row),
 		SpendingCategories: spending,
 		IncomeCategories:   income,
 		MoveTypes:          cashflowMoveTypesFor(in.AccountType, in.Row.Type),

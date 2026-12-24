@@ -60,6 +60,12 @@ func cashflowNotCountedNoKind(c cashflowClassified) bool {
 	return c.Result.Bucket == bucketNotCounted && !c.Result.NoAmount && (o == nil || o.Kind == nil)
 }
 
+// cashflowDollarWithoutAmount reports a row with no reais amount that cannot be reviewed. It stays in To
+// Review whatever mark or kind it carries, until it has an amount.
+func cashflowDollarWithoutAmount(c cashflowClassified) bool {
+	return c.Result.NoAmount && !cashflowReviewableCurrency(c.Input.Row)
+}
+
 // cashflowInReview decides queue membership for one classified row. A reviewed row leaves
 // the queue only while its owner category is still in the seed: a category removed from
 // the seed sends the row back, so the owner sees it again.
@@ -71,7 +77,7 @@ func cashflowInQueue(c cashflowClassified, reason string, seed map[string]bool) 
 	if reason == "" {
 		return false
 	}
-	if cashflowNotCountedNoKind(c) || cashflowCategoryUnfit(c) {
+	if cashflowNotCountedNoKind(c) || cashflowCategoryUnfit(c) || cashflowDollarWithoutAmount(c) {
 		return true
 	}
 	o := c.Input.Override
