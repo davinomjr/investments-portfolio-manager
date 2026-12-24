@@ -328,6 +328,12 @@ func TestCashflowSuggestMatchCases(t *testing.T) {
 			want: "AB 12 CD",
 		},
 		{
+			name: "installment count is kept when two characters would remain",
+			row:  "AB 3/10",
+			rows: []cashflowInput{bank("AB 3/10", txTypeDebit)},
+			want: "AB 3/10",
+		},
+		{
 			name: "matching folds accents and the piece keeps its text",
 			row:  "COMPRA NOVA 12 JOSÉ 13 ANA",
 			rows: []cashflowInput{
@@ -480,7 +486,7 @@ func FuzzCashflowSuggestMatch(f *testing.F) {
 	for _, seed := range []string{
 		"FAKE TX: PIX 12 MARIA", "***.***.***-**", "1234 5678", "JOSÉ 12 ANA", "AB", "  ",
 		"Ab1*Shop*Item 3/10", "Shop* Item 3/10", "Shop * Item 3/10", "*Shop* 3/10", "Shop24\u00a03/10",
-		"Shop ***.***.***-** Item", "LOJA*ALFA 1/10", "Shop\u00a0Item",
+		"Shop ***.***.***-** Item", "LOJA*ALFA 1/10", "Shop\u00a0Item", "AB 3/10",
 	} {
 		f.Add(seed)
 	}
