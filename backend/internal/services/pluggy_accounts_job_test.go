@@ -170,6 +170,7 @@ func (f *accountsJobFake) serve(w http.ResponseWriter, r *http.Request) {
 		accountID, cursor := query.Get("accountId"), query.Get("cursor")
 		f.mu.Lock()
 		f.record("tx:" + accountID + ":" + cursor)
+		f.record("txfrom:" + accountID + ":" + query.Get("dateFrom"))
 		body, ok := f.txPages[accountID][cursor]
 		code := f.txStatus[accountID][cursor]
 		f.mu.Unlock()
