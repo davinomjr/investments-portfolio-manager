@@ -125,6 +125,9 @@ func cashflowObservabilityFromRows(d cashflowData, rows []cashflowClassified) mo
 		if r.Input.Row.Currency == "" {
 			out.RowsWithoutCurrency++
 		}
+		if r.Result.NoAmount {
+			out.RowsWithoutReaisAmount++
+		}
 	}
 	if unsourced, _, ok := cashflowRecentBankCredits(d.Today, rows); ok {
 		out.RecentCreditsWithoutSource = unsourced

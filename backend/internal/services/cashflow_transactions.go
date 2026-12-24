@@ -136,6 +136,7 @@ func cashflowTransactionView(r cashflowClassified, acc cashflowAccount) models.C
 		Date:           in.Row.Date,
 		Description:    in.Row.Description,
 		Cents:          res.Cents,
+		NoAmount:       res.NoAmount,
 		Bucket:         string(res.Bucket),
 		NaturalKind:    cashflowNaturalKind(in),
 		Sub:            res.Sub,

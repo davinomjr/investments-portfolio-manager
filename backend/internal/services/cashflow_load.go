@@ -308,13 +308,14 @@ func loadCashflowInputsOn(ctx context.Context, q cashflowRowsQuerier, placeholde
 			}
 		}
 		out = append(out, cashflowInput{
-			Row:         r,
-			AccountType: accountType,
-			Override:    override,
-			Classes:     data.Classes,
-			Markers:     data.Markers,
-			Today:       data.Today,
-			Rules:       data.Rules,
+			Row:             r,
+			AccountType:     accountType,
+			AccountCurrency: data.AccountCurrency[r.AccountID],
+			Override:        override,
+			Classes:         data.Classes,
+			Markers:         data.Markers,
+			Today:           data.Today,
+			Rules:           data.Rules,
 			// Seed kinds for the rule override fit check.
 			SpendingCategories: data.SpendingCategories,
 			IncomeCategories:   data.IncomeCategories,

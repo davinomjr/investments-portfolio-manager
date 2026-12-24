@@ -1,5 +1,7 @@
 package models
 
+import "encoding/json"
+
 // CashflowTransaction is one stored row with its classification. Cents is the cash effect
 // on the owner (a card account's stored sign is already flipped).
 type CashflowTransaction struct {
@@ -29,6 +31,32 @@ type CashflowTransaction struct {
 	MoveTypes []string `json:"move_types"`
 	// CardPurchase is true for a card debit, the only move row that may stay untyped.
 	CardPurchase bool `json:"card_purchase"`
+	// NoAmount is set when the row has no amount in reais. Its cents are written as null.
+	NoAmount bool `json:"-"`
+}
+
+// cashflowTransactionPlain drops the method set, so MarshalJSON can encode the same fields.
+type cashflowTransactionPlain CashflowTransaction
+
+// cashflowTransactionWire shadows the cents field: the outer tag wins over the embedded one.
+type cashflowTransactionWire struct {
+	cashflowTransactionPlain
+	Cents *int64 `json:"cents"`
+}
+
+// wire is the JSON shape: cents is written as null when the row has no amount in reais, never zero.
+func (t CashflowTransaction) wire() cashflowTransactionWire {
+	w := cashflowTransactionWire{cashflowTransactionPlain: cashflowTransactionPlain(t)}
+	if !t.NoAmount {
+		cents := t.Cents
+		w.Cents = &cents
+	}
+	return w
+}
+
+// MarshalJSON writes the transaction with cents as null when it has no amount in reais.
+func (t CashflowTransaction) MarshalJSON() ([]byte, error) {
+	return json.Marshal(t.wire())
 }
 
 // CashflowTransactionOverride is the owner's edit to one row. A nil field is unset.

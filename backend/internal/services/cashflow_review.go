@@ -92,7 +92,8 @@ func cashflowReviewCounts(rows []cashflowClassified, seed map[string]bool) cashf
 			continue
 		}
 		out.Total++
-		if _, known := out.ByReason[reason]; known {
+		// The no-amount key is created only by a row that has it, so it is omitted at zero.
+		if ValidCashflowReason(reason) {
 			out.ByReason[reason]++
 		}
 	}

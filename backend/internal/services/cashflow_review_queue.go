@@ -10,6 +10,9 @@ import (
 // ValidCashflowReason reports whether a reason is one the queue lists by name. An empty
 // string is not a reason; the caller treats an absent parameter as the whole queue.
 func ValidCashflowReason(reason string) bool {
+	if reason == reasonNoReaisAmount {
+		return true
+	}
 	for _, known := range cashflowKnownReviewReasons {
 		if known == reason {
 			return true
