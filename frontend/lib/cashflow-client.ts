@@ -21,6 +21,7 @@ import type {
   MoveType,
   OverrideKind,
   ReviewReason,
+  TransactionSub,
 } from "./cashflow-types";
 
 export const API_BASE = (process.env.NEXT_PUBLIC_BASE_PATH ?? "") + (process.env.NEXT_PUBLIC_API_BASE_URL ?? "/api");
@@ -43,6 +44,8 @@ export type TransactionFilter = {
   month?: string;
   category?: string;
   bucket?: string;
+  // One classifier sub, such as investment_in; the server rejects any other value.
+  sub?: TransactionSub;
   // Keeps rows effective on or before this day of the month (1-31).
   throughDay?: number;
   // The rows one stored rule decides, in every month. The id is the only rule data in the URL.
@@ -68,6 +71,7 @@ export function transactionsUrl(filter: TransactionFilter = {}): string {
     ["month", filter.month],
     ["category", filter.category],
     ["bucket", filter.bucket],
+    ["sub", filter.sub],
     ["through_day", filter.throughDay],
     ["rule_id", filter.ruleId],
     ["page", filter.page],

@@ -99,6 +99,11 @@ export function reloadPages(loadedPages: number): number[] {
   return Array.from({ length: count }, (_, index) => index + 1);
 }
 
+// A Load More reply may arrive after a reload or filter change; it is merged only while the list is still on the generation it started from.
+export function isStillCurrent(startedGeneration: number, currentGeneration: number): boolean {
+  return startedGeneration === currentGeneration;
+}
+
 export type ReviewRowView = {
   id: string;
   date: string;
