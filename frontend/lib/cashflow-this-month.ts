@@ -10,7 +10,7 @@ const USUAL_NOTE_AVERAGE = "is the average of the last";
 const USUAL_NOTE_ONE_MONTH = "is based on the last full month";
 const USUAL_NOTE_CUT = "each cut at the same day";
 
-const CARD_TITLE = {
+export const CARD_TITLE = {
   INCOME: "Income",
   SPENDING: "Spending",
   SURPLUS: "Net",
