@@ -1,6 +1,8 @@
 import { formatUsd } from "./cashflow-format";
 import { REVIEW_REASON, type CashflowTransaction } from "./cashflow-types";
 
+const DECIMAL_SEPARATOR = ",";
+
 export const CONVERSION_LABEL = {
   FOREIGN_AMOUNT: "Foreign Amount",
   RATE: "Rate",
@@ -19,18 +21,24 @@ const NO_REAIS_BY_REASON: Partial<Record<string, string>> = {
 export type ConversionView = {
   // Already formatted; the caller wraps it in Money so Hide Values covers it.
   foreignText: string;
-  // The rate in reais per dollar as stored, or the missing-rate words when no rate exists yet.
+  // The rate in reais per dollar with a pt-BR decimal comma, or the missing-rate words when no rate exists yet.
   rateText: string;
   provisional: boolean;
 };
 
+// The stored rate with the pt-BR decimal comma used by the other money values: "5.4321" → "5,4321".
+export function formatRate(rate: string): string {
+  return rate.replace(".", DECIMAL_SEPARATOR);
+}
+
 // The dollar figures of a converted row, or null for a row the server sent without them.
 export function conversionView(row: CashflowTransaction): ConversionView | null {
   if (row.dollar_cents === undefined || row.dollar_cents === null) return null;
-  const hasRate = typeof row.rate === "string" && row.rate !== "";
+  const rate = row.rate;
+  const hasRate = typeof rate === "string" && rate !== "";
   return {
     foreignText: formatUsd(row.dollar_cents),
-    rateText: hasRate ? `R$ ${row.rate} per US$` : CONVERSION_LABEL.RATE_MISSING,
+    rateText: hasRate ? `R$ ${formatRate(rate)} per US$` : CONVERSION_LABEL.RATE_MISSING,
     provisional: hasRate && row.rate_provisional === true,
   };
 }

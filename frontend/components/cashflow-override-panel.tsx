@@ -167,6 +167,7 @@ export function CashflowOverridePanel({
   const existing = draft !== null ? existingSpendingCategory(draft.name, categories) : null;
   const reviewAction = reviewActionFor(row, categories);
   const reviewLabel = reviewAction === REVIEW_ACTION.MARK_UNREVIEWED ? MARK_UNREVIEWED_LABEL : MARK_REVIEWED_LABEL;
+  // Null when the server would refuse Mark Reviewed on this row, so the button is not offered.
   const noticeText = ruleNoticeText(row);
   // A rule-decided row hides its kind, category and type until the owner chooses to change this one.
   const fieldsHidden = noticeText !== null && !overrideRevealed;
@@ -281,15 +282,17 @@ export function CashflowOverridePanel({
         <button type="button" onClick={leave} disabled={saving} className={BUTTON_SECONDARY_CLASS}>
           {CANCEL_LABEL}
         </button>
-        <button
-          type="button"
-          onClick={() => submit(reviewAction)}
-          disabled={!canSave || apply.checked}
-          aria-describedby={hint !== null ? hintId : undefined}
-          className={BUTTON_SECONDARY_CLASS}
-        >
-          {reviewLabel}
-        </button>
+        {reviewAction !== null ? (
+          <button
+            type="button"
+            onClick={() => submit(reviewAction)}
+            disabled={!canSave || apply.checked}
+            aria-describedby={hint !== null ? hintId : undefined}
+            className={BUTTON_SECONDARY_CLASS}
+          >
+            {reviewLabel}
+          </button>
+        ) : null}
         <button type="button" onClick={() => submit(REVIEW_ACTION.SAVE)} disabled={!canSave} aria-describedby={hint !== null ? hintId : undefined} className={BUTTON_PRIMARY_CLASS}>
           {SAVE_LABEL}
         </button>

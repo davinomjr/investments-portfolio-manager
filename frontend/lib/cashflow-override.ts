@@ -117,12 +117,21 @@ export function monthOffsetOptions(date: string): MonthOffsetOption[] {
   });
 }
 
+// The server refuses to mark a dollar row reviewed while it has no rate, because it has no amount
+// in reais yet. A dollar row is one the server sent a dollar amount for. Unmarking is always allowed.
+export function markReviewedRefused(row: CashflowTransaction): boolean {
+  const hasDollars = row.dollar_cents !== undefined && row.dollar_cents !== null;
+  const hasRate = typeof row.rate === "string" && row.rate !== "";
+  return hasDollars && !hasRate;
+}
+
 // Mark Reviewed is offered on an unreviewed row, and on a reviewed row whose stored category is
 // a known override category that its effective kind does not take: Mark Reviewed drops that
 // category, so the row can leave the queue. Otherwise a reviewed row gets Mark Unreviewed.
-export function reviewActionFor(row: CashflowTransaction, categories: OverrideCategories): ReviewAction {
-  if (row.override?.reviewed !== true) return REVIEW_ACTION.MARK_REVIEWED;
-  return storedCategoryUnfit(row, categories) ? REVIEW_ACTION.MARK_REVIEWED : REVIEW_ACTION.MARK_UNREVIEWED;
+// Null when the only action would be Mark Reviewed and the server refuses it.
+export function reviewActionFor(row: CashflowTransaction, categories: OverrideCategories): ReviewAction | null {
+  if (row.override?.reviewed === true && !storedCategoryUnfit(row, categories)) return REVIEW_ACTION.MARK_UNREVIEWED;
+  return markReviewedRefused(row) ? null : REVIEW_ACTION.MARK_REVIEWED;
 }
 
 // A stored category is unfit when it is known and the effective kind (the owner's kind, else the

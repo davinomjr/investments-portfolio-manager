@@ -176,6 +176,35 @@ describe("reviewActionFor on a reviewed row whose stored category is unfit", () 
   });
 });
 
+describe("reviewActionFor on a dollar row with no rate", () => {
+  const dollarNoRate = (extra: Partial<CashflowTransaction> = {}) =>
+    row({ cents: null, dollar_cents: -10000, rate: null, rate_provisional: null, review_reason: "exchange_rate_missing", ...extra });
+
+  it("offers no review action on an unreviewed dollar row, since the server refuses Mark Reviewed", () => {
+    expect(reviewActionOf(dollarNoRate())).toBeNull();
+  });
+
+  it("offers no review action when the stored category is unfit and no rate exists", () => {
+    const unfit = dollarNoRate({ override: { category: "fake-income-a", month_offset: null, kind: null, reviewed: true } });
+    expect(reviewActionOf(unfit)).toBeNull();
+  });
+
+  it("still offers Mark Unreviewed on a reviewed dollar row with no rate", () => {
+    const reviewed = dollarNoRate({ override: { category: "", month_offset: null, kind: null, reviewed: true } });
+    expect(reviewActionOf(reviewed)).toBe(REVIEW_ACTION.MARK_UNREVIEWED);
+  });
+
+  it("offers Mark Reviewed on a dollar row once it has a rate", () => {
+    const priced = dollarNoRate({ cents: 54321, rate: "5.4321", rate_provisional: false, review_reason: "" });
+    expect(reviewActionOf(priced)).toBe(REVIEW_ACTION.MARK_REVIEWED);
+  });
+
+  it("offers Mark Reviewed on a euro row with no amount, which the server accepts", () => {
+    const euro = row({ cents: null, review_reason: "no_reais_amount" });
+    expect(reviewActionOf(euro)).toBe(REVIEW_ACTION.MARK_REVIEWED);
+  });
+});
+
 describe("reviewActionFor on a reviewed row with a stored category", () => {
   it("offers Mark Reviewed when the stored category is not the one the row shows", () => {
     const stale = row({
@@ -198,8 +227,8 @@ describe("reviewActionFor on a reviewed row with a stored category", () => {
       category: "fake-spend-a",
       override: { category: "fake-income-a", month_offset: null, kind: null, reviewed: true },
     });
-    const action = reviewActionOf(stale);
-    expect(buildOverridePatch(stale, formFromRow(stale), action, CATEGORIES)).toEqual({ reviewed: true });
+    expect(reviewActionOf(stale)).toBe(REVIEW_ACTION.MARK_REVIEWED);
+    expect(buildOverridePatch(stale, formFromRow(stale), REVIEW_ACTION.MARK_REVIEWED, CATEGORIES)).toEqual({ reviewed: true });
   });
 });
 

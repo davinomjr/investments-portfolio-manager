@@ -47,12 +47,12 @@ describe("conversionView", () => {
     [
       "a converted row with a rate",
       row({ dollar_cents: 10000, rate: "5.4321", rate_provisional: false }),
-      { foreignText: "US$ 100,00", rateText: "R$ 5.4321 per US$", provisional: false },
+      { foreignText: "US$ 100,00", rateText: "R$ 5,4321 per US$", provisional: false },
     ],
     [
       "a provisional rate",
       row({ dollar_cents: -10000, rate: "5.4321", rate_provisional: true }),
-      { foreignText: "-US$ 100,00", rateText: "R$ 5.4321 per US$", provisional: true },
+      { foreignText: "-US$ 100,00", rateText: "R$ 5,4321 per US$", provisional: true },
     ],
     [
       "a converted row with no rate yet",
