@@ -3,6 +3,8 @@ package cashflowfake
 import (
 	"testing"
 	"time"
+
+	"investments-portfolio-manager/backend/internal/models"
 )
 
 // The income scenario adds, to this month, salary, RSU and other income, the negative income
@@ -20,14 +22,21 @@ func TestIncomeScenarioAddsThisMonthSources(t *testing.T) {
 		{"rsu", income.ThisMonth.RSUCents - healthy.ThisMonth.RSUCents, incomeRSUCents},
 		{"other income, with the negative row and the moved row", income.ThisMonth.OtherIncomeCents - healthy.ThisMonth.OtherIncomeCents,
 			incomeOtherCents + incomeNegCents + incomeMovedCents},
+		{"other categories: figure minus the three sources", otherCategories(income) - otherCategories(healthy),
+			incomeLeisureCents},
 		{"figure", income.ThisMonth.Income.CurrentCents - healthy.ThisMonth.Income.CurrentCents,
-			incomeSalaryCents + incomeRSUCents + incomeOtherCents + incomeNegCents + incomeMovedCents},
+			incomeSalaryCents + incomeRSUCents + incomeOtherCents + incomeNegCents + incomeLeisureCents + incomeMovedCents},
 	}
 	for _, tt := range tests {
 		if tt.got != tt.want {
 			t.Errorf("%s changed by %d, want %d", tt.name, tt.got, tt.want)
 		}
 	}
+}
+
+// otherCategories is the figure minus the three source groups, the fourth group's total.
+func otherCategories(s models.CashflowSummary) int64 {
+	return s.ThisMonth.Income.CurrentCents - s.ThisMonth.SalaryCents - s.ThisMonth.RSUCents - s.ThisMonth.OtherIncomeCents
 }
 
 // The last full month gets salary and RSU, and nothing else from the income scenario.
