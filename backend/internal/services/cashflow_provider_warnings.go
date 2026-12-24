@@ -19,6 +19,7 @@ const (
 	providerRSUStaleMsg       = "No RSU marker has matched a provider account row for 100 days, so the markers may be out of date."
 	providerRateMissingMsg    = "Some provider dollar rows have no exchange rate yet, so they are left out of every figure."
 	providerConversionOpenMsg = "Some provider conversions to reais have no bank credit of the same amount within 5 days."
+	providerDoubleCountMsg    = "Some bank rows from the provider account have a manual kind that counts their money twice."
 )
 
 // cashflowProviderWarnings is pure. It reports nothing while the provider account is not active: its rows are then in
@@ -36,6 +37,9 @@ func cashflowProviderWarnings(d cashflowData, rows []cashflowClassified) []model
 	}
 	if n := providerUnmatchedConversions(d.Today, rows); n > 0 {
 		out = append(out, models.CashflowWarning{Code: models.CashflowWarningProviderConversionOpen, Message: providerConversionOpenMsg, Count: &n})
+	}
+	if n := providerDoubleCountRows(rows); n > 0 {
+		out = append(out, models.CashflowWarning{Code: models.CashflowWarningProviderDoubleCount, Message: providerDoubleCountMsg, Count: &n})
 	}
 	return out
 }
@@ -152,4 +156,28 @@ func abs64(v int64) int64 {
 		return -v
 	}
 	return v
+}
+
+// providerDoubleCountRow is a provider-side bank row whose manual kind counts its money a second time, because the
+// provider account already counts it. Only an own transfer or an untyped move leaves it alone. A category-only edit
+// sets no kind, so it is not counted.
+func providerDoubleCountRow(in cashflowInput) bool {
+	if !cashflowKindOverridden(in) || !cashflowProviderSideRow(in) {
+		return false
+	}
+	if *in.Override.Kind == kindMove && (in.Override.MoveType == "" || in.Override.MoveType == subOwnTransfer) {
+		return false
+	}
+	return true
+}
+
+// providerDoubleCountRows counts the rows providerDoubleCountRow takes. The drill-down filter uses the same predicate.
+func providerDoubleCountRows(rows []cashflowClassified) int {
+	n := 0
+	for _, r := range rows {
+		if providerDoubleCountRow(r.Input) {
+			n++
+		}
+	}
+	return n
 }
