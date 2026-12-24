@@ -4,8 +4,10 @@ import { NO_VALUE, formatBrl } from "./cashflow-format";
 import {
   INCOME_CATEGORY,
   INCOME_LABEL,
+  OTHER_GROUP_KEY,
   collectAllPages,
   incomeListFilter,
+  incomePanelGroups,
   incomePanelTitle,
   incomeRow,
   incomeSourceGroups,
@@ -169,6 +171,46 @@ describe("incomeRow", () => {
 
   it("uses the effective date", () => {
     expect(incomeRow(txn({ date: "2026-11-30", effective_date: "2026-12-01" })).date).toBe("2026-12-01");
+  });
+});
+
+describe("incomePanelGroups", () => {
+  const EMPTY = { items: [], status: "ready" };
+  const ROWS = { items: [{ id: "x" }], status: "ready" };
+  const totals = () => incomeTotalsOf(thisMonth())!;
+  const labels = (groups: { label: string }[]) => groups.map((group) => group.label);
+  const sum = (groups: { cents: number }[]) => groups.reduce((total, group) => total + group.cents, 0);
+
+  it("lists the three sources in order, then Other Categories when it has a total", () => {
+    const groups = incomePanelGroups(totals(), EMPTY);
+    expect(labels(groups)).toStrictEqual([INCOME_LABEL.SALARY, INCOME_LABEL.RSU, INCOME_LABEL.OTHER_INCOME, INCOME_LABEL.OTHER_CATEGORIES]);
+    expect(groups[3]).toStrictEqual({ key: OTHER_GROUP_KEY, label: INCOME_LABEL.OTHER_CATEGORIES, cents: 6500 });
+  });
+
+  it("keys the source groups by their stored category names", () => {
+    expect(incomePanelGroups(totals(), EMPTY).slice(0, 3).map((group) => group.key)).toStrictEqual([
+      INCOME_CATEGORY.SALARY,
+      INCOME_CATEGORY.RSU,
+      INCOME_CATEGORY.OTHER_INCOME,
+    ]);
+  });
+
+  it("shows Other Categories with rows even when its total is zero", () => {
+    const zero = { ...totals(), otherCategoriesCents: 0 };
+    expect(labels(incomePanelGroups(zero, ROWS))).toContain(INCOME_LABEL.OTHER_CATEGORIES);
+    expect(labels(incomePanelGroups(zero, EMPTY))).not.toContain(INCOME_LABEL.OTHER_CATEGORIES);
+  });
+
+  it("shows Other Categories on a load error so Retry stays reachable", () => {
+    const zero = { ...totals(), otherCategoriesCents: 0 };
+    expect(labels(incomePanelGroups(zero, { items: [], status: "error" }))).toContain(INCOME_LABEL.OTHER_CATEGORIES);
+  });
+
+  it("has groups that add up to the figure, with and without the fourth group", () => {
+    const withFourth = totals();
+    expect(sum(incomePanelGroups(withFourth, EMPTY))).toBe(withFourth.figureCents);
+    const withoutFourth = { ...totals(), figureCents: 1177000, otherCategoriesCents: 0 };
+    expect(sum(incomePanelGroups(withoutFourth, EMPTY))).toBe(withoutFourth.figureCents);
   });
 });
 

@@ -14,12 +14,12 @@ import { formatMonthLong } from "@/lib/cashflow-format";
 import {
   INCOME_CATEGORY,
   INCOME_LABEL,
+  OTHER_GROUP_KEY,
   incomeListFilter,
+  incomePanelGroups,
   incomePanelTitle,
   incomeRow,
-  incomeSourceGroups,
   isOtherCategory,
-  otherCategoriesShown,
   type IncomeScope,
   type IncomeTotals,
 } from "@/lib/cashflow-income";
@@ -54,28 +54,17 @@ export function CashflowIncomePanel({ scope, totals, onClose }: { scope: IncomeS
         <PanelSummaryFigure label={INCOME_LABEL.TOTAL} cents={totals.figureCents} />
       </dl>
 
-      {incomeSourceGroups(totals).map((group) => (
+      {incomePanelGroups(totals, others).map((group) => (
         <PanelListSection
-          key={group.category}
+          key={group.key}
           heading={group.label}
           cents={group.cents}
-          list={lists[group.category]}
+          list={group.key === OTHER_GROUP_KEY ? others : lists[group.key]}
           emptyText={EMPTY_TEXT}
           onSelectRow={setEditing}
           toRow={incomeRow}
         />
       ))}
-
-      {otherCategoriesShown(totals.otherCategoriesCents, others) ? (
-        <PanelListSection
-          heading={INCOME_LABEL.OTHER_CATEGORIES}
-          cents={totals.otherCategoriesCents}
-          list={others}
-          emptyText={EMPTY_TEXT}
-          onSelectRow={setEditing}
-          toRow={incomeRow}
-        />
-      ) : null}
     </CashflowSidePanel>
   );
 }
