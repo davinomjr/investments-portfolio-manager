@@ -304,6 +304,11 @@ func classifyCashflowNoRule(in cashflowInput) cashflowResult {
 		cashflowCardRule(in, &res)
 		return res
 	}
+	// While the provider item is read, its credits are own transfers: the income counts on arrival there.
+	if in.ProviderActive && in.AccountType == accountTypeBank && in.Row.Type == txTypeCredit && in.Row.SourceClass == sourceRSU {
+		res.Bucket, res.Sub = bucketMove, subOwnTransfer
+		return res
+	}
 	if in.AccountType == accountTypeBank && in.Row.Type == txTypeCredit {
 		if category, ok := cashflowSourceCategory(in.Row.SourceClass); ok {
 			res.Bucket, res.Category = bucketIncome, category
@@ -314,9 +319,12 @@ func classifyCashflowNoRule(in cashflowInput) cashflowResult {
 		}
 	}
 
-	// A provider_out debit is a real investment move, whatever its class, marker or own-transfer flag.
+	// While the provider item is read, money sent to it is an own transfer: its investment counts at the provider.
 	if in.AccountType == accountTypeBank && in.Row.Type == txTypeDebit && in.Row.SourceClass == sourceProviderOut {
 		res.Bucket, res.Sub = bucketMove, cashflowInvestmentSub(cents)
+		if in.ProviderActive {
+			res.Sub = subOwnTransfer
+		}
 		return res
 	}
 	if in.AccountType == accountTypeBank {

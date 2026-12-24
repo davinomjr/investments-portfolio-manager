@@ -59,6 +59,16 @@ func cashflowProviderSteps(in cashflowInput) (cashflowResult, bool) {
 	return foreign()
 }
 
+// cashflowProviderSideRow is a bank row that the active provider item turns into an own transfer: a provider credit
+// or a debit to the provider. A category on it has no meaning, so it never queues the row.
+func cashflowProviderSideRow(in cashflowInput) bool {
+	if !in.ProviderActive || in.AccountType != accountTypeBank {
+		return false
+	}
+	return (in.Row.Type == txTypeCredit && in.Row.SourceClass == sourceRSU) ||
+		(in.Row.Type == txTypeDebit && in.Row.SourceClass == sourceProviderOut)
+}
+
 // providerSignMatches reports whether a stored amount has the sign its type implies: a credit is positive, a debit negative.
 // A zero amount matches neither, so it is never counted as income or as an investment.
 func providerSignMatches(row cashflowRow) bool {
