@@ -140,9 +140,7 @@ const (
 	// A stored rule counts even when the validator skips it, because it still names the category.
 	cashflowCategoriesInUseSQL = `SELECT DISTINCT o.category FROM transaction_overrides o
 		JOIN transactions t ON t.id = o.transaction_id
-		JOIN accounts a ON a.id = t.account_id
 		WHERE o.category <> ''
-		AND NOT EXISTS (SELECT 1 FROM accounts f WHERE f.item_id = a.item_id AND f.currency NOT IN ('', 'BRL'))
 		UNION
 		SELECT category FROM cashflow_rules WHERE category <> ''`
 	cashflowRulesImportedSQL = `SELECT value FROM cashflow_meta WHERE key = ?`
