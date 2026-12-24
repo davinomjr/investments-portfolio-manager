@@ -23,6 +23,11 @@ type CashflowConfig struct {
 	Rules    []CashflowRule
 	RulesRaw string
 	RulesErr error
+	// The provider account variables are all set or all absent; ProviderItemID is empty when they are absent.
+	// They are not part of SourceFingerprint, so setting them never resets history.
+	ProviderItemID        string
+	ProviderRSUMarkers    []string
+	ProviderBrokerMarkers []string
 }
 
 // reserveDecimal allows at most two decimals: a thousands-separated value such as 50.000 would otherwise read as R$50.00.
@@ -56,6 +61,9 @@ func LoadCashflowFrom(getenv func(string) string) (CashflowConfig, error) {
 	cfg.LiquidityTickers = splitList(getenv("CASHFLOW_LIQUIDITY_TICKERS"))
 	cfg.LiquidityMarkers = splitList(getenv("CASHFLOW_LIQUIDITY_MARKERS"))
 	if cfg.ReserveCents, err = loadReserveCents(getenv); err != nil {
+		return CashflowConfig{}, err
+	}
+	if cfg.ProviderItemID, cfg.ProviderRSUMarkers, cfg.ProviderBrokerMarkers, err = loadProviderAccount(getenv); err != nil {
 		return CashflowConfig{}, err
 	}
 	// A bad rules value does not fail the load: startup imports it, logs the failure and applies no variable rules.
@@ -109,6 +117,39 @@ func isDigits(s string, width int) bool {
 		}
 	}
 	return true
+}
+
+// loadProviderAccount requires the three provider variables to be set together or not at all. The error
+// names the first variable that is missing and never a value.
+func loadProviderAccount(getenv func(string) string) (string, []string, []string, error) {
+	const (
+		idName     = "CASHFLOW_PROVIDER_ITEM_ID"
+		rsuName    = "CASHFLOW_PROVIDER_RSU_MARKERS"
+		brokerName = "CASHFLOW_PROVIDER_BROKER_MARKERS"
+	)
+	item := strings.TrimSpace(getenv(idName))
+	rsu := splitList(getenv(rsuName))
+	broker := splitList(getenv(brokerName))
+	set := []bool{item != "", len(rsu) > 0, len(broker) > 0}
+	names := []string{idName, rsuName, brokerName}
+	count := 0
+	for _, on := range set {
+		if on {
+			count++
+		}
+	}
+	switch count {
+	case 0:
+		return "", nil, nil, nil
+	case len(set):
+		return item, rsu, broker, nil
+	}
+	for i, on := range set {
+		if !on {
+			return "", nil, nil, fmt.Errorf("%s must be set with the other CASHFLOW_PROVIDER_* variables", names[i])
+		}
+	}
+	return "", nil, nil, nil
 }
 
 func loadReserveCents(getenv func(string) string) (*int64, error) {

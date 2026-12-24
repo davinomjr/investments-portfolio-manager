@@ -300,6 +300,18 @@ func Migrate(database *sql.DB) error {
 			first_day TEXT NOT NULL,
 			last_day TEXT NOT NULL
 		);`,
+		// One row while the provider account is on: the item it applies to, and when it was turned on and became ready.
+		`CREATE TABLE IF NOT EXISTS cashflow_provider_activation (
+			id INTEGER PRIMARY KEY CHECK (id = 1),
+			item_id TEXT NOT NULL,
+			activated_at TEXT NOT NULL,
+			ready_at TEXT
+		);`,
+		// Set when a transactions fetch of the account succeeded, full or windowed. Read only for the provider item.
+		`ALTER TABLE accounts ADD COLUMN last_complete_fetch_at TEXT;`,
+		// 1 when the item's last execution collected its transactions (UPDATED, and for PARTIAL_SUCCESS the
+		// transactions product updated). A completed history is marked only on such a run.
+		`ALTER TABLE pluggy_items ADD COLUMN transactions_updated INTEGER NOT NULL DEFAULT 0;`,
 	}
 	for _, stmt := range stmts {
 		if _, err := database.Exec(stmt); err != nil {

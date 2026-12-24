@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"slices"
 	"syscall"
 	"time"
 
@@ -39,6 +40,10 @@ func main() {
 	cashflowRuleFailure := startCashflowRules(database, cfg.Cashflow)
 	if _, err := db.ResetHistoryOnSourceChange(database, cfg.Cashflow.SourceComplete(), cfg.Cashflow.SourceFingerprint()); err != nil {
 		log.Fatalf("startup failed: cashflow history reset: %v", err)
+	}
+	providerListed := slices.Contains(cfg.PluggyItemIDs, cfg.Cashflow.ProviderItemID)
+	if _, err := db.SyncProviderActivation(database, cfg.Cashflow.ProviderItemID, providerListed, time.Now().UTC().Format(time.RFC3339)); err != nil {
+		log.Fatalf("startup failed: cashflow provider activation: %v", err)
 	}
 
 	// Railway stops the previous deployment with SIGTERM once a new one is

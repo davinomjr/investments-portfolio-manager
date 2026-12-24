@@ -38,10 +38,13 @@ type pluggyTxSyncResult struct {
 	HistoryRecorded bool
 }
 
+// pluggyTxWindowDays is the transactions window: a windowed fetch starts this many BRT days back.
+const pluggyTxWindowDays = 60
+
 // Returns the earlier of BRT today minus 60 days and the oldest stored PENDING date, so old PENDING rows stay in the window.
 // "Today" is the BRT day of now: 02:30Z is still the previous day and 03:30Z the next. Dates are YYYY-MM-DD, so they compare as text.
 func pluggyTxWindowDateFrom(now time.Time, oldestPending string) string {
-	candidate := now.In(snapshotLocation).AddDate(0, 0, -60).Format("2006-01-02")
+	candidate := now.In(snapshotLocation).AddDate(0, 0, -pluggyTxWindowDays).Format("2006-01-02")
 	if oldestPending != "" && oldestPending < candidate {
 		return oldestPending
 	}
@@ -62,12 +65,20 @@ func (s *Service) syncPluggyAccountTransactions(ctx context.Context, client *htt
 
 	// No accounts row or an empty history_complete_at means a full fetch.
 	// Without an accounts row the UPDATE below is a no-op.
-	var historyCompleteAt sql.NullString
-	err = s.DB.QueryRowContext(ctx, `SELECT history_complete_at FROM accounts WHERE id = ?`, accountID).Scan(&historyCompleteAt)
+	var historyCompleteAt, lastCompleteFetch sql.NullString
+	var itemID string
+	err = s.DB.QueryRowContext(ctx, `SELECT history_complete_at, item_id, last_complete_fetch_at FROM accounts WHERE id = ?`, accountID).Scan(&historyCompleteAt, &itemID, &lastCompleteFetch)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return result, errPluggyTransactionsWindow
 	}
 	fullHistory := errors.Is(err, sql.ErrNoRows) || !historyCompleteAt.Valid || strings.TrimSpace(historyCompleteAt.String) == ""
+	if !fullHistory && s.providerOutageFetch(itemID, lastCompleteFetch) {
+		fullHistory = true
+	}
+	markComplete, err := s.providerFetchMarksComplete(ctx, itemID)
+	if err != nil {
+		return result, errPluggyTransactionsWindow
+	}
 	result.FullHistory = fullHistory
 	if fullHistory {
 		result.DateFrom = ""
@@ -138,7 +149,26 @@ func (s *Service) syncPluggyAccountTransactions(ctx context.Context, client *htt
 		}
 		result.Deleted = int(deleted)
 
-		if result.FullHistory {
+		// Recorded on every successful fetch, so the provider outage rule measures days since a fetch that worked, not since a run.
+		if markComplete {
+			if _, err := tx.ExecContext(writeCtx, `UPDATE accounts SET last_complete_fetch_at = ? WHERE id = ?`, runAt, accountID); err != nil {
+				result.Processed = 0
+				result.Deleted = 0
+				result.HistoryRecorded = false
+				return result, errPluggyTransactionsUpsert
+			}
+		}
+
+		if result.FullHistory && !markComplete {
+			// The rows stay, but the next sync must fetch the full history again.
+			if _, err := tx.ExecContext(writeCtx, `UPDATE accounts SET history_complete_at = NULL WHERE id = ?`, accountID); err != nil {
+				result.Processed = 0
+				result.Deleted = 0
+				result.HistoryRecorded = false
+				return result, errPluggyTransactionsUpsert
+			}
+		}
+		if result.FullHistory && markComplete {
 			// COALESCE keeps the first completion stamp; a later full fetch only replaces history_complete_at.
 			res, err := tx.ExecContext(writeCtx, `UPDATE accounts SET history_complete_at = ?, history_first_complete_at = COALESCE(history_first_complete_at, ?) WHERE id = ?`, runAt, runAt, accountID)
 			if err != nil {

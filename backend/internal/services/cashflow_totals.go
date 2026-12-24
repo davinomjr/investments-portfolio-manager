@@ -14,6 +14,7 @@ const (
 		JOIN accounts a ON a.id = t.account_id
 		LEFT JOIN transaction_overrides o ON o.transaction_id = t.id
 		WHERE a.item_id IN (%s)
+		AND a.item_id <> ?
 		AND NOT EXISTS (SELECT 1 FROM accounts f WHERE f.item_id = a.item_id AND f.currency NOT IN ('', 'BRL'))`
 	// The raw path re-derives the month shift instead of calling the classifier's
 	// cashflowMonthOffset. Only cashflowCentavos and cashflowEffectiveDate are shared.
@@ -86,6 +87,8 @@ func (s *Service) cashflowRawSumsOn(ctx context.Context, q cashflowRowsQuerier) 
 		return out, nil
 	}
 	placeholders, args := cashflowInScope(items)
+	// The held-out provider item is excluded here too, with the same decision as loadCashflowScope. "" excludes nothing.
+	args = append(args, s.providerItemHeld())
 	rows, err := q.QueryContext(ctx, fmt.Sprintf(cashflowRawSumsSQL, placeholders), args...)
 	if err != nil {
 		return nil, fmt.Errorf("query cashflow raw sums: %w", err)

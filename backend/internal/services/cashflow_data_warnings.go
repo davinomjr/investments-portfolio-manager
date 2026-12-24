@@ -17,8 +17,19 @@ const (
 		WHERE o.category <> '' AND o.category NOT IN (SELECT name FROM cashflow_category_kinds)
 		AND NOT EXISTS (SELECT 1 FROM transactions t JOIN accounts a ON a.id = t.account_id
 			WHERE t.id = o.transaction_id
-			AND EXISTS (SELECT 1 FROM accounts f WHERE f.item_id = a.item_id AND f.currency NOT IN ` + cashflowReaisCurrenciesSQL + `))`
+			AND (a.item_id = ? OR EXISTS (SELECT 1 FROM accounts f WHERE f.item_id = a.item_id AND f.currency NOT IN ` + cashflowReaisCurrenciesSQL + `)))`
 )
+
+// cashflowProviderNotListedWarnings reports a configured provider account whose item is not connected. Code only, no ids.
+func cashflowProviderNotListedWarnings(d cashflowData) []models.CashflowWarning {
+	if !d.ProviderNotListed {
+		return nil
+	}
+	return []models.CashflowWarning{{
+		Code:    models.CashflowWarningProviderNotListed,
+		Message: "The provider account is configured but its item is not connected, so it is off.",
+	}}
+}
 
 // cashflowHeldOutWarnings reports the held-out items. Counts only: no item or account id, no amounts.
 func cashflowHeldOutWarnings(d cashflowData) []models.CashflowWarning {
@@ -150,7 +161,7 @@ func (s *Service) cashflowObservability(ctx context.Context, d cashflowData, row
 	if err := s.DB.QueryRowContext(ctx, cashflowOrphanOverridesSQL).Scan(&out.OrphanOverrides); err != nil {
 		return models.CashflowObservability{}, err
 	}
-	if err := s.DB.QueryRowContext(ctx, cashflowOverrideNotInSeedSQL).Scan(&out.OverrideCategoriesNotInSeed); err != nil {
+	if err := s.DB.QueryRowContext(ctx, cashflowOverrideNotInSeedSQL, s.providerItemHeld()).Scan(&out.OverrideCategoriesNotInSeed); err != nil {
 		return models.CashflowObservability{}, err
 	}
 	return out, nil

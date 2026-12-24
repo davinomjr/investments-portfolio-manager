@@ -34,6 +34,37 @@ type pluggyItemPayload struct {
 	Connector        *struct {
 		Name string `json:"name"`
 	} `json:"connector"`
+	// StatusDetail is keyed by product and read only for PARTIAL_SUCCESS. It stays raw so an unexpected shape
+	// cannot fail the health check.
+	StatusDetail json.RawMessage `json:"statusDetail"`
+}
+
+const (
+	pluggyExecutionSuccess        = "SUCCESS"
+	pluggyExecutionPartialSuccess = "PARTIAL_SUCCESS"
+	pluggyProductTransactions     = "transactions"
+)
+
+// pluggyTransactionsUpdated reports whether the item's last execution collected its transactions. A
+// PARTIAL_SUCCESS execution counts only when the transactions product itself reports updated: a failed
+// unrelated product must not block it, and a failed transactions product must not count as complete.
+func pluggyTransactionsUpdated(item pluggyItemPayload) bool {
+	if item.Status != pluggyItemUpdated {
+		return false
+	}
+	switch item.ExecutionStatus {
+	case pluggyExecutionSuccess:
+		return true
+	case pluggyExecutionPartialSuccess:
+		var detail map[string]struct {
+			IsUpdated bool `json:"isUpdated"`
+		}
+		if err := json.Unmarshal(item.StatusDetail, &detail); err != nil {
+			return false
+		}
+		return detail[pluggyProductTransactions].IsUpdated
+	}
+	return false
 }
 
 // sanitizePluggyItemCode caps a status code at 64 characters and keeps only [A-Za-z0-9_].
@@ -154,11 +185,15 @@ func (s *Service) upsertPluggyItemHealth(ctx context.Context, itemID string, ite
 	if item.Connector != nil {
 		connectorName = item.Connector.Name
 	}
+	transactionsUpdated := 0
+	if pluggyTransactionsUpdated(item) {
+		transactionsUpdated = 1
+	}
 	_, err := s.DB.ExecContext(ctx, `
 		INSERT INTO pluggy_items(
 			item_id, connector_name, status, execution_status, last_updated_at,
-			consent_expires_at, next_auto_sync_at, health_error, checked_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+			consent_expires_at, next_auto_sync_at, health_error, checked_at, transactions_updated
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(item_id) DO UPDATE SET
 			connector_name = excluded.connector_name,
 			status = excluded.status,
@@ -167,7 +202,8 @@ func (s *Service) upsertPluggyItemHealth(ctx context.Context, itemID string, ite
 			consent_expires_at = excluded.consent_expires_at,
 			next_auto_sync_at = excluded.next_auto_sync_at,
 			health_error = excluded.health_error,
-			checked_at = excluded.checked_at`,
+			checked_at = excluded.checked_at,
+			transactions_updated = excluded.transactions_updated`,
 		itemID,
 		connectorName,
 		item.Status,
@@ -177,6 +213,7 @@ func (s *Service) upsertPluggyItemHealth(ctx context.Context, itemID string, ite
 		item.NextAutoSyncAt,
 		healthError,
 		checkedAt,
+		transactionsUpdated,
 	)
 	if err != nil {
 		return fmt.Errorf("%w: pluggy item %s: %v", errPluggyItemHealthUpsert, itemID, err)

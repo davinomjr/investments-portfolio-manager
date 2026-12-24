@@ -164,8 +164,9 @@ func (s *Service) runPluggyAccountsJob(ctx context.Context, jobID int64) error {
 	// when that is empty is /identity tried, for each healthy item.
 	// An item with a foreign account contributes no documents, to this set or to /identity.
 	var ownItems []healthyItem
+	providerHeld := s.providerItemHeld()
 	for _, h := range healthy {
-		if !h.accounts.ForeignAccount {
+		if !h.accounts.ForeignAccount && h.itemID != providerHeld {
 			ownItems = append(ownItems, h)
 		}
 	}
