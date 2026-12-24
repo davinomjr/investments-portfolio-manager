@@ -401,18 +401,19 @@ func cashflowRuleSkipped(in cashflowInput) (db.ResolvedCashflowRule, bool) {
 
 // cashflowRuleMatch returns the first rule whose account type, direction and match text fit the row.
 func cashflowRuleMatch(in cashflowInput) (db.ResolvedCashflowRule, bool) {
+	folded := cashflowFold(in.Row.Description)
 	for _, rule := range in.Rules {
-		if cashflowRuleFits(in, rule) {
+		if cashflowRuleFits(in, folded, rule) {
 			return rule, true
 		}
 	}
 	return db.ResolvedCashflowRule{}, false
 }
 
-// cashflowRuleFits reports the account type, direction and match text of a rule. It does not
-// look at what else takes the row. An empty needle is contained in every description, so a rule
-// without match text never fits.
-func cashflowRuleFits(in cashflowInput, rule db.ResolvedCashflowRule) bool {
+// cashflowRuleFits reports the account type, direction and match text of a rule, not what else takes the row.
+// folded is the row's description after cashflowFold, so callers fold it once per row.
+// An empty needle is contained in every description, so a rule without match text never fits.
+func cashflowRuleFits(in cashflowInput, folded string, rule db.ResolvedCashflowRule) bool {
 	if string(rule.Rule.AccountType) != in.AccountType {
 		return false
 	}
@@ -420,7 +421,7 @@ func cashflowRuleFits(in cashflowInput, rule db.ResolvedCashflowRule) bool {
 		return false
 	}
 	needle := cashflowFold(rule.Rule.Match)
-	return strings.TrimSpace(needle) != "" && strings.Contains(cashflowFold(in.Row.Description), needle)
+	return strings.TrimSpace(needle) != "" && strings.Contains(folded, needle)
 }
 
 // cashflowRuleExcluded holds the rows no rule may touch: committed rows, manual edits (a kind,

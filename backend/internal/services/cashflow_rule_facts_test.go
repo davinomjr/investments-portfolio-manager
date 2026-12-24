@@ -136,6 +136,23 @@ func TestCashflowRuleFactsCases(t *testing.T) {
 			want: models.CashflowRuleFacts{Fits: 2, Future: 2},
 		},
 		{
+			name:  "pending future salary row is protected",
+			rules: factsRules(),
+			inputs: []cashflowInput{{
+				Row:         futureSalaryRow("merchant m pay"),
+				AccountType: accountTypeBank,
+			}},
+			id:   "r_old",
+			want: models.CashflowRuleFacts{Fits: 1, Protected: 1},
+		},
+		{
+			name:   "future row fitting a newer rule counts as future",
+			rules:  factsRules(),
+			inputs: []cashflowInput{{Row: futureRow("merchant m e charge"), AccountType: accountTypeBank}},
+			id:     "r_old",
+			want:   models.CashflowRuleFacts{Fits: 1, Future: 1},
+		},
+		{
 			name:  "mix whose parts add up",
 			rules: factsRules(),
 			inputs: []cashflowInput{
@@ -187,6 +204,44 @@ func futureRow(desc string) cashflowRow {
 	return row
 }
 
+// futureSalaryRow is a pending credit from salary, dated after today.
+func futureSalaryRow(desc string) cashflowRow {
+	row := ruleTestRow(desc, txTypeCredit, sourceSalary, ruleTestCatSeedSalary)
+	row.Status = txStatusPending
+	row.Date = factsFutureDate
+	return row
+}
+
+// factsCardRule is a card spending rule that takes the row into factsCategory.
+func factsCardRule(id, match string) db.ResolvedCashflowRule {
+	return ruleTestRule(id, match, accountTypeCredit, "", classSpending, factsCategory)
+}
+
+// factsLabel names the part a row counts under for d.Rules[index], or "" when the rule does not fit the row.
+// It is worked out from the row, the rule and the newer rules, in the order the facts count them.
+func factsLabel(d cashflowData, row cashflowClassified, index int) string {
+	in := d.effectiveInput(row.Input)
+	rule := d.Rules[index]
+	if !cashflowRuleFits(in, cashflowFold(in.Row.Description), rule) {
+		return ""
+	}
+	switch {
+	case row.Result.RuleID == rule.Rule.ID:
+		return "decided"
+	case cashflowKindOverridden(in) || cashflowCategoryExists(in):
+		return "edited"
+	case cashflowProtectedRow(in):
+		return "protected"
+	case cashflowIsCommitted(in):
+		return "future"
+	}
+	in.Rules = d.Rules[:index]
+	if _, ok := cashflowRuleMatch(in); ok {
+		return "newer"
+	}
+	return "none"
+}
+
 // factsRowBytes is the number of fuzz bytes one fake row takes.
 const factsRowBytes = 7
 
@@ -221,7 +276,8 @@ func factsRowFromBytes(b []byte, n int) cashflowInput {
 	return in
 }
 
-// FuzzCashflowRuleFactsSum checks, for every valid rule and any mix of rows, that the parts add up to Fits.
+// FuzzCashflowRuleFactsSum checks, for every valid rule and any mix of rows, that the parts add up to Fits,
+// that each part equals the count of rows labelled with it, and that Decided is the rule's classifier count.
 func FuzzCashflowRuleFactsSum(f *testing.F) {
 	f.Add([]byte{0, 0, 0, 0, 0, 0, 0})
 	f.Add([]byte{1, 1, 0, 1, 1, 1, 1, 2, 0, 2, 2, 2, 2, 3, 1, 0, 0, 3, 3, 4, 0, 1, 2, 4, 4})
@@ -231,15 +287,37 @@ func FuzzCashflowRuleFactsSum(f *testing.F) {
 		for i := 0; i+factsRowBytes <= len(data) && len(inputs) < 30; i += factsRowBytes {
 			inputs = append(inputs, factsRowFromBytes(data[i:i+factsRowBytes], i))
 		}
-		d := factsData(factsRules(), inputs...)
-		byID := cashflowRuleFactsByID(d, d.classifyAll())
-		for _, rule := range d.Rules {
-			got, ok := byID[rule.Rule.ID]
+		rules := append([]db.ResolvedCashflowRule{factsCardRule("r_card", factsNeedle)}, factsRules()...)
+		d := factsData(rules, inputs...)
+		rows := d.classifyAll()
+		byID := cashflowRuleFactsByID(d, rows)
+		stats := cashflowRuleStatsByID(rows)
+		for i, rule := range d.Rules {
+			id := rule.Rule.ID
+			got, ok := byID[id]
 			if !ok {
-				t.Fatalf("valid rule %s has no facts", rule.Rule.ID)
+				t.Fatalf("valid rule %s has no facts", id)
 			}
 			if sum := got.Decided + got.Edited + got.Protected + got.Future + got.Newer; sum != got.Fits {
-				t.Errorf("rule %s: parts add to %d, fits %d (%+v)", rule.Rule.ID, sum, got.Fits, got)
+				t.Errorf("rule %s: parts add to %d, fits %d (%+v)", id, sum, got.Fits, got)
+			}
+			if got.Decided != stats[id].Count {
+				t.Errorf("rule %s: decided %d, classifier count %d", id, got.Decided, stats[id].Count)
+			}
+			want := map[string]int{}
+			for _, row := range rows {
+				if label := factsLabel(d, row, i); label != "" {
+					want[label]++
+				}
+			}
+			parts := map[string]int{"decided": got.Decided, "edited": got.Edited, "protected": got.Protected, "future": got.Future, "newer": got.Newer, "none": 0}
+			for label, n := range parts {
+				if want[label] != n {
+					t.Errorf("rule %s: %s = %d, labelled %d (%+v)", id, label, n, want[label], got)
+				}
+			}
+			if got.Fits != want["decided"]+want["edited"]+want["protected"]+want["future"]+want["newer"]+want["none"] {
+				t.Errorf("rule %s: rows labelled %v do not add to fits %d", id, want, got.Fits)
 			}
 		}
 	})
