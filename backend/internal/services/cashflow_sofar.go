@@ -25,7 +25,9 @@ type cashflowSoFar struct {
 	InvestedNet cashflowSoFarMetric
 	// Applied and redeemed are the real-investment totals through the same day cut as the net.
 	InvestedAppliedCents, InvestedRedeemedCents int64
-	Categories                                  map[string]cashflowSoFarMetric
+	// Income by source through the same day cut as Income.Current.
+	SalaryCents, RSUCents, OtherIncomeCents int64
+	Categories                              map[string]cashflowSoFarMetric
 }
 
 // thisMonthSoFar compares the current month up to today with its usual value: the mean of
@@ -67,6 +69,9 @@ func (d cashflowData) thisMonthSoFar(rows []cashflowClassified) cashflowSoFar {
 		// Both are the current month's own totals, so they match cur.InvestedNetCents.
 		InvestedAppliedCents:  cur.InvestedAppliedCents,
 		InvestedRedeemedCents: cur.InvestedRedeemedCents,
+		SalaryCents:           cashflowSourceIncome(cur.IncomeByCategory, sourceSalary),
+		RSUCents:              cashflowSourceIncome(cur.IncomeByCategory, sourceRSU),
+		OtherIncomeCents:      cashflowSourceIncome(cur.IncomeByCategory, sourceOtherIncome),
 		Categories:            map[string]cashflowSoFarMetric{},
 	}
 	cats := map[string]struct{}{}
