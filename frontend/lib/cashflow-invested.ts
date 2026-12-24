@@ -1,7 +1,7 @@
 import type { TransactionFilter } from "./cashflow-client";
 import { DRILLDOWN_LABEL, drilldownRow, type DrilldownRow } from "./cashflow-drilldown";
 import { formatBrl } from "./cashflow-format";
-import { TRANSACTION_SUB, type CashflowTransaction, type TransactionSub } from "./cashflow-types";
+import { TRANSACTION_SUB, type CashflowTransaction, type ThisMonth, type TransactionSub } from "./cashflow-types";
 
 export const INVESTED_LABEL = {
   TITLE: "Net Invested So Far",
@@ -18,6 +18,11 @@ export type InvestedScope = {
   month: string;
   throughDay?: number;
 };
+
+// The figure stops at today's day, so the panel opened from it covers the same days.
+export function investedScopeOfThisMonth(thisMonth: Pick<ThisMonth, "month" | "day">): InvestedScope {
+  return { month: thisMonth.month, throughDay: thisMonth.day };
+}
 
 // One list filter for both directions. It never sets a bucket, so a list cannot drift into spending.
 export function investedFilter(scope: InvestedScope, sub: TransactionSub): TransactionFilter {

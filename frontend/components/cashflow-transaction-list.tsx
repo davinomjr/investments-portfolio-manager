@@ -12,7 +12,7 @@ import {
   type DrilldownRow,
 } from "@/lib/cashflow-drilldown";
 import { pageMatchesSub } from "@/lib/cashflow-invested";
-import { REVIEW_LABEL, mergeReviewItems, reloadPages } from "@/lib/cashflow-review";
+import { REVIEW_LABEL, isStillCurrent, mergeReviewItems, reloadPages } from "@/lib/cashflow-review";
 import { HOVER_BUTTON_CLASS, HOVER_CELL_CLASS, HOVER_CHIP_CLASS, HOVER_ROW_CLASS, MUTED_TEXT_CLASS, TEXT_BUTTON_CLASS } from "@/lib/cashflow-style";
 import type { CashflowTransaction, CashflowTransactionsPage } from "@/lib/cashflow-types";
 
@@ -111,7 +111,7 @@ export function useCashflowTransactionList(filter: PagedListFilter): CashflowTra
     fetchCashflowTransactions({ ...filter, page: nextPage, pageSize: DRILLDOWN_PAGE_SIZE })
       .then((page) => {
         // The filter or a save changed while this page loaded: its rows belong to the old list.
-        if (started !== generation.current) return;
+        if (!isStillCurrent(started, generation.current)) return;
         const rows = rowsOfPages([page], filter.sub);
         loadedPages.current = nextPage;
         setState((previous) => ({
@@ -123,7 +123,7 @@ export function useCashflowTransactionList(filter: PagedListFilter): CashflowTra
         }));
       })
       .catch((error: unknown) => {
-        if (started !== generation.current) return;
+        if (!isStillCurrent(started, generation.current)) return;
         setState((previous) => ({ ...previous, loadingMore: false, error: errorText(error) }));
       });
   }

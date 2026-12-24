@@ -8,6 +8,7 @@ import {
   reviewRowView,
   focusPendingOnStart,
   mergeReviewItems,
+  isStillCurrent,
   reloadPages,
   shouldRestoreTabFocus,
   reviewTabs,
@@ -132,6 +133,16 @@ describe("mergeReviewItems", () => {
 
   it("returns the incoming items when nothing is loaded yet", () => {
     expect(mergeReviewItems([], [{ id: "x" }])).toEqual([{ id: "x" }]);
+  });
+});
+
+describe("isStillCurrent", () => {
+  it.each([
+    { name: "same generation, reply merges", started: 3, current: 3, want: true },
+    { name: "a reload bumped it, reply is dropped", started: 3, current: 4, want: false },
+    { name: "a filter change bumped it twice, reply is dropped", started: 3, current: 5, want: false },
+  ])("$name", ({ started, current, want }) => {
+    expect(isStillCurrent(started, current)).toBe(want);
   });
 });
 

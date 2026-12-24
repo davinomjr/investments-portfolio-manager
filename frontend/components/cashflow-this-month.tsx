@@ -7,7 +7,7 @@ import { CashflowInvestedPanel } from "@/components/cashflow-invested-panel";
 import { Money } from "@/components/money";
 import { sectionTitleId } from "@/components/cashflow-section";
 import type { DrilldownTarget, DrilldownTotals } from "@/lib/cashflow-drilldown";
-import { INVESTED_LABEL, investedTotals } from "@/lib/cashflow-invested";
+import { INVESTED_LABEL, investedScopeOfThisMonth, investedTotals } from "@/lib/cashflow-invested";
 import { HOVER_BUTTON_CLASS, HOVER_CELL_CLASS, HOVER_ROW_CLASS, MUTED_TEXT_CLASS, TEXT_BUTTON_CLASS } from "@/lib/cashflow-style";
 import { categoryRowsOf, cardsOf, monthsUsedNote, thisMonthHeading, usualHeader } from "@/lib/cashflow-this-month";
 import type { CategoriesReport, ThisMonth } from "@/lib/cashflow-types";
@@ -53,14 +53,14 @@ export function CashflowThisMonth({ thisMonth, categoriesReport }: { thisMonth: 
             <p className={`break-words text-xs uppercase tracking-[0.2em] ${MUTED_TEXT_CLASS}`}>{card.title}</p>
             <p className="break-words text-xl font-semibold leading-tight sm:text-2xl">
               {card.flows !== null && invested !== null ? (
-                // The visible chevron is the sign; the name omits the amount so a screen reader does not read it twice.
+                // The amount stays the button's name; the sr-only suffix says it opens a list. The chevron is decorative.
                 <button
                   type="button"
                   onClick={() => setInvestedOpen(true)}
-                  aria-label={`${card.title}${INVESTED_LABEL.OPEN_SUFFIX}`}
                   className={`inline-flex max-w-full items-center gap-2 rounded-lg text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-white ${HOVER_BUTTON_CLASS}`}
                 >
                   <Money>{card.value}</Money>
+                  <span className="sr-only">{INVESTED_LABEL.OPEN_SUFFIX}</span>
                   <ChevronRight aria-hidden="true" className="h-4 w-4 shrink-0 text-white/70" />
                 </button>
               ) : card.valueMoney ? (
@@ -129,7 +129,8 @@ export function CashflowThisMonth({ thisMonth, categoriesReport }: { thisMonth: 
 
       {investedOpen && invested !== null ? (
         <CashflowInvestedPanel
-          scope={{ month: thisMonth.month, throughDay: thisMonth.day }}
+          key={thisMonth.month}
+          scope={investedScopeOfThisMonth(thisMonth)}
           totals={invested}
           onClose={() => setInvestedOpen(false)}
         />

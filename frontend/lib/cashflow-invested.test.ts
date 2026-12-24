@@ -8,6 +8,7 @@ import {
   investedFilter,
   investedListFilters,
   investedRow,
+  investedScopeOfThisMonth,
   investedTotals,
   pageMatchesSub,
 } from "./cashflow-invested";
@@ -53,6 +54,12 @@ describe("investedListFilters", () => {
       putIn: { month: "2026-11", sub: "investment_in" },
       takenOut: { month: "2026-11", sub: "investment_out" },
     });
+  });
+});
+
+describe("investedScopeOfThisMonth", () => {
+  it("takes the month and cuts at the day the figure stops", () => {
+    expect(investedScopeOfThisMonth({ month: MONTH, day: 20 })).toStrictEqual({ month: MONTH, throughDay: 20 });
   });
 });
 
