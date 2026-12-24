@@ -346,3 +346,36 @@ func TestCashflowSoFarDropsCancelledCategory(t *testing.T) {
 }
 
 func ptrInt64(v int64) *int64 { return &v }
+
+func TestCashflowSoFarInvestedAppliedMinusRedeemedIsNet(t *testing.T) {
+	data := cashflowSoFarData(cashflowSoFarToday, "2026-12-01")
+	rows := []cashflowClassified{
+		cashflowSoFarRow("2026-12-03", 0, bucketMove, subInvestmentIn, "", -30000),
+		cashflowSoFarRow("2026-12-22", 0, bucketMove, subInvestmentIn, "", -90000),
+		cashflowSoFarRow("2026-12-10", 0, bucketMove, subInvestmentOut, "", 12000),
+		cashflowSoFarRow("2026-12-21", 0, bucketMove, subInvestmentOut, "", 500),
+		cashflowSoFarRow("2026-12-22", 0, bucketMove, subInvestmentOut, "", 7000),
+		cashflowSoFarRow("2026-12-05", 0, bucketMove, subLiquidityIn, "", -700000),
+		cashflowSoFarRow("2026-12-06", 0, bucketMove, subLiquidityOut, "", 40000),
+	}
+	got := data.thisMonthSoFar(rows)
+	if got.InvestedAppliedCents != 30000 || got.InvestedRedeemedCents != 12500 {
+		t.Fatalf("applied %d redeemed %d, want 30000 and 12500", got.InvestedAppliedCents, got.InvestedRedeemedCents)
+	}
+	if got.InvestedAppliedCents-got.InvestedRedeemedCents != got.InvestedNet.Current {
+		t.Errorf("applied - redeemed = %d, invested net = %d", got.InvestedAppliedCents-got.InvestedRedeemedCents, got.InvestedNet.Current)
+	}
+	model := cashflowThisMonthModel(got)
+	if model.InvestedAppliedCents != 30000 || model.InvestedRedeemedCents != 12500 {
+		t.Errorf("model applied %d redeemed %d, want 30000 and 12500", model.InvestedAppliedCents, model.InvestedRedeemedCents)
+	}
+}
+
+func TestCashflowSoFarInvestedZeroWhenNoMove(t *testing.T) {
+	data := cashflowSoFarData(cashflowSoFarToday, "2026-12-01")
+	got := data.thisMonthSoFar([]cashflowClassified{cashflowSoFarIncome("2026-12-01", 500)})
+	model := cashflowThisMonthModel(got)
+	if model.InvestedAppliedCents != 0 || model.InvestedRedeemedCents != 0 {
+		t.Errorf("applied %d redeemed %d, want 0 and 0", model.InvestedAppliedCents, model.InvestedRedeemedCents)
+	}
+}

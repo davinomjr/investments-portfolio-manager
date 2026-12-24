@@ -48,6 +48,11 @@ export function CashflowThisMonth({ thisMonth, categoriesReport }: { thisMonth: 
             <p className="break-words text-xl font-semibold leading-tight sm:text-2xl">
               {card.valueMoney ? <Money>{card.value}</Money> : card.value}
             </p>
+            {card.flows !== null ? (
+              <p className={`break-words text-xs ${MUTED_TEXT_CLASS}`}>
+                Put in <Money>{card.flows.putIn}</Money> · Taken out <Money>{card.flows.takenOut}</Money>
+              </p>
+            ) : null}
             <p className={`break-words text-xs ${MUTED_TEXT_CLASS}`}>
               {card.usuallyMoney ? <Money>{card.usually}</Money> : card.usually}
             </p>

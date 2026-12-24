@@ -94,6 +94,9 @@ export type ThisMonth = {
   spending: Card;
   surplus: Card;
   invested_net: Card;
+  // Optional so a frontend deployed before the backend still renders; the card leaves its line out when absent.
+  invested_applied_cents?: number;
+  invested_redeemed_cents?: number;
   categories: {
     category: string;
     current_cents: number;

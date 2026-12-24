@@ -1,4 +1,5 @@
 import { deltaTone, formatBrl, formatDeltaText, formatMonthName } from "./cashflow-format";
+import { FAINT_TEXT_CLASS } from "./cashflow-style";
 import type { Card, ThisMonth } from "./cashflow-types";
 
 const NO_EARLIER_COMPARISON = "no earlier months to compare";
@@ -13,8 +14,11 @@ const CARD_TITLE = {
   INCOME: "Income",
   SPENDING: "Spending",
   SURPLUS: "Net",
-  INVESTED: "Invested So Far",
+  INVESTED: "Net Invested So Far",
 } as const;
+
+// putIn and takenOut are R$ amounts, hidden with the values.
+export type ThisMonthFlows = { putIn: string; takenOut: string };
 
 // valueMoney and usuallyMoney say whether the text is a R$ amount (and so hidden with the values).
 export type ThisMonthCard = {
@@ -25,6 +29,7 @@ export type ThisMonthCard = {
   usuallyMoney: boolean;
   delta: string;
   tone: string;
+  flows: ThisMonthFlows | null;
 };
 export type ThisMonthCategoryRow = {
   category: string;
@@ -64,7 +69,27 @@ function cardOf(title: string, card: Card, day: number): ThisMonthCard {
     usuallyMoney: card.usual_cents !== null,
     delta: formatDeltaText(card.delta),
     tone: deltaTone(card.delta),
+    flows: null,
   };
+}
+
+// A negative value makes "+n%" read as more invested, so the invested card drops its percentage and colour.
+function hasNegativeValue(card: Card): boolean {
+  return card.current_cents < 0 || (card.usual_cents !== null && card.usual_cents < 0);
+}
+
+// Both fields come from the API together; an older API omits them and the line is left out.
+function flowsOf(thisMonth: ThisMonth): ThisMonthFlows | null {
+  const { invested_applied_cents: applied, invested_redeemed_cents: redeemed } = thisMonth;
+  if (typeof applied !== "number" || typeof redeemed !== "number") return null;
+  return { putIn: formatBrl(applied), takenOut: formatBrl(redeemed) };
+}
+
+function investedCardOf(thisMonth: ThisMonth): ThisMonthCard {
+  const card = cardOf(CARD_TITLE.INVESTED, thisMonth.invested_net, thisMonth.day);
+  const flows = flowsOf(thisMonth);
+  if (!hasNegativeValue(thisMonth.invested_net)) return { ...card, flows };
+  return { ...card, delta: "", tone: FAINT_TEXT_CLASS, flows };
 }
 
 export function cardsOf(thisMonth: ThisMonth): ThisMonthCard[] {
@@ -73,7 +98,7 @@ export function cardsOf(thisMonth: ThisMonth): ThisMonthCard[] {
     cardOf(CARD_TITLE.INCOME, thisMonth.income, day),
     cardOf(CARD_TITLE.SPENDING, thisMonth.spending, day),
     cardOf(CARD_TITLE.SURPLUS, thisMonth.surplus, day),
-    cardOf(CARD_TITLE.INVESTED, thisMonth.invested_net, day),
+    investedCardOf(thisMonth),
   ];
 }
 
