@@ -12,6 +12,7 @@ import {
   type DrilldownRow,
 } from "@/lib/cashflow-drilldown";
 import { pageMatchesSub } from "@/lib/cashflow-invested";
+import { collectAllPages } from "@/lib/cashflow-income";
 import { REVIEW_LABEL, isStillCurrent, mergeReviewItems, reloadPages } from "@/lib/cashflow-review";
 import { HOVER_BUTTON_CLASS, HOVER_CELL_CLASS, HOVER_CHIP_CLASS, HOVER_ROW_CLASS, MUTED_TEXT_CLASS, TEXT_BUTTON_CLASS } from "@/lib/cashflow-style";
 import type { CashflowTransaction, CashflowTransactionsPage } from "@/lib/cashflow-types";
@@ -54,6 +55,7 @@ const CELL_CLASS = `border-t border-white/10 px-2 py-2 align-top ${HOVER_CELL_CL
 const RETRY_BUTTON_CLASS =
   `rounded-full border border-white/25 px-3 py-1 text-sm text-white/85 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white ${HOVER_BUTTON_CLASS}`;
 const RETRY_LABEL = "Retry";
+const NO_DESCRIPTION_LABEL = "No description";
 
 function errorText(error: unknown): string {
   return error instanceof Error && error.message !== "" ? error.message : DRILLDOWN_LABEL.LOAD_FAILED;
@@ -139,6 +141,52 @@ export function useCashflowTransactionList(filter: PagedListFilter): CashflowTra
   };
 }
 
+// The server's largest page. A list that keeps only some rows of the period must read every page first.
+const ALL_PAGES_SIZE = 500;
+
+// Every page of one filter, then the rows keep accepts. The filter runs after the last page, so a row on a later page is found.
+// The list is complete, so it has no Load More; a failed page sets the error and Retry reads all pages again.
+export function useCashflowAllTransactionList(
+  filter: PagedListFilter,
+  keep: (item: CashflowTransaction) => boolean,
+): CashflowTransactionList {
+  const [state, setState] = useState<{ items: CashflowTransaction[]; status: "loading" | "ready" | "error"; error: string | null }>({
+    items: [],
+    status: "loading",
+    error: null,
+  });
+  const [attempt, setAttempt] = useState(0);
+  const { refreshVersion } = useCashflowOverrides();
+  const filterKey = JSON.stringify(filter);
+
+  useEffect(() => {
+    let cancelled = false;
+    setState((previous) => ({ ...previous, status: previous.status === "error" ? "loading" : previous.status, error: null }));
+    collectAllPages((page) => fetchCashflowTransactions({ ...filter, page, pageSize: ALL_PAGES_SIZE }))
+      .then((all) => {
+        if (cancelled) return;
+        setState({ items: all.filter(keep), status: "ready", error: null });
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        setState((previous) => ({ ...previous, status: "error", error: errorText(error) }));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [filterKey, refreshVersion, attempt]);
+
+  return {
+    items: state.items,
+    total: state.items.length,
+    status: state.status,
+    loadingMore: false,
+    error: state.error,
+    retry: () => setAttempt((value) => value + 1),
+    loadMore: () => {},
+  };
+}
+
 // Rows open an override form through onSelectRow; without it the rows are read-only.
 // toRow maps a row for a list that shows its amounts or tags differently; the default is the drill-down row.
 export function CashflowTransactionTable({
@@ -153,10 +201,15 @@ export function CashflowTransactionTable({
   toRow?: (item: CashflowTransaction) => DrilldownRow;
 }) {
   const more = moreText(list.total, list.items.length);
-  const rows: DrilldownRow[] = list.items.map((item) => ({
-    ...toRow(item),
-    onSelect: onSelectRow ? () => onSelectRow(item) : undefined,
-  }));
+  const rows: DrilldownRow[] = list.items.map((item) => {
+    const row = toRow(item);
+    // An empty description gets a visible label so the row still has a button to open the form.
+    return {
+      ...row,
+      description: row.description === "" ? NO_DESCRIPTION_LABEL : row.description,
+      onSelect: onSelectRow ? () => onSelectRow(item) : undefined,
+    };
+  });
 
   return (
     <>

@@ -1,7 +1,8 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { CashflowInvestedPanel, InvestedFigureButton } from "@/components/cashflow-invested-panel";
+import { CashflowInvestedPanel } from "@/components/cashflow-invested-panel";
+import { FigureButton } from "@/components/cashflow-panel-parts";
 import { Money } from "@/components/money";
 import { formatMonthLong } from "@/lib/cashflow-format";
 import { MUTED_TEXT_CLASS } from "@/lib/cashflow-style";
@@ -96,7 +97,7 @@ function MonthReviewBody({
             <p className={`break-words text-xs uppercase tracking-[0.2em] ${MUTED_TEXT_CLASS}`}>{card.title}</p>
             <p className="break-words text-xl font-semibold leading-tight sm:text-2xl">
               {card.title === REVIEW_CARD_TITLE.INVESTED && invested !== null ? (
-                <InvestedFigureButton title={card.title} value={card.value} onOpen={() => setInvestedOpen(true)} />
+                <FigureButton title={card.title} value={card.value} onOpen={() => setInvestedOpen(true)} />
               ) : card.valueMoney ? (
                 <Money>{card.value}</Money>
               ) : (

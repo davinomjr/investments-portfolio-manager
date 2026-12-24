@@ -6,7 +6,6 @@ import { TRANSACTION_SUB, type CashflowTransaction, type ThisMonth, type Transac
 export const INVESTED_LABEL = {
   TITLE: "Net Invested So Far",
   FULL_MONTH_TITLE: "Invested",
-  OPEN_SUFFIX: ", show transactions",
   PUT_IN: "Put In",
   TAKEN_OUT: "Taken Out",
   NET: "Net",

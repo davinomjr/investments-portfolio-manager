@@ -2,13 +2,16 @@
 
 import { useState } from "react";
 import { CashflowDrilldown } from "@/components/cashflow-drilldown";
-import { CashflowInvestedPanel, InvestedFigureButton } from "@/components/cashflow-invested-panel";
+import { CashflowIncomePanel } from "@/components/cashflow-income-panel";
+import { CashflowInvestedPanel } from "@/components/cashflow-invested-panel";
+import { FigureButton } from "@/components/cashflow-panel-parts";
 import { Money } from "@/components/money";
 import { sectionTitleId } from "@/components/cashflow-section";
 import type { DrilldownTarget, DrilldownTotals } from "@/lib/cashflow-drilldown";
-import { INVESTED_LABEL, investedScopeOfThisMonth, investedTotals } from "@/lib/cashflow-invested";
+import { incomeScopeOfThisMonth, incomeTotalsOf } from "@/lib/cashflow-income";
+import { investedScopeOfThisMonth, investedTotals } from "@/lib/cashflow-invested";
 import { HOVER_CELL_CLASS, HOVER_ROW_CLASS, MUTED_TEXT_CLASS, TEXT_BUTTON_CLASS } from "@/lib/cashflow-style";
-import { categoryRowsOf, cardsOf, monthsUsedNote, thisMonthHeading, usualHeader } from "@/lib/cashflow-this-month";
+import { CARD_TITLE, categoryRowsOf, cardsOf, monthsUsedNote, thisMonthHeading, usualHeader } from "@/lib/cashflow-this-month";
 import type { CategoriesReport, ThisMonth } from "@/lib/cashflow-types";
 
 const NO_SPENDING_TEXT = "No spending yet this month.";
@@ -17,11 +20,13 @@ const SECTION_NUMBER = 1;
 export function CashflowThisMonth({ thisMonth, categoriesReport }: { thisMonth: ThisMonth; categoriesReport: CategoriesReport }) {
   const [target, setTarget] = useState<DrilldownTarget | null>(null);
   const [investedOpen, setInvestedOpen] = useState(false);
+  const [incomeOpen, setIncomeOpen] = useState(false);
   const cards = cardsOf(thisMonth);
   const categories = categoryRowsOf(thisMonth);
   const note = monthsUsedNote(thisMonth.months_used, thisMonth.day);
   // Null from an older API: the figure stays plain text and has no panel.
   const invested = investedTotals(thisMonth.invested_applied_cents, thisMonth.invested_redeemed_cents);
+  const income = incomeTotalsOf(thisMonth);
 
   // The header total stops at today, so the list is cut to the same day.
   function openCategory(index: number) {
@@ -51,8 +56,10 @@ export function CashflowThisMonth({ thisMonth, categoriesReport }: { thisMonth: 
           <div key={card.title} className="flex min-w-0 flex-col gap-2 rounded-2xl border border-white/10 bg-white/5 p-4">
             <p className={`break-words text-xs uppercase tracking-[0.2em] ${MUTED_TEXT_CLASS}`}>{card.title}</p>
             <p className="break-words text-xl font-semibold leading-tight sm:text-2xl">
-              {card.flows !== null && invested !== null ? (
-                <InvestedFigureButton title={card.title} value={card.value} onOpen={() => setInvestedOpen(true)} />
+              {card.title === CARD_TITLE.INCOME && income !== null ? (
+                <FigureButton title={card.title} value={card.value} onOpen={() => setIncomeOpen(true)} />
+              ) : card.flows !== null && invested !== null ? (
+                <FigureButton title={card.title} value={card.value} onOpen={() => setInvestedOpen(true)} />
               ) : card.valueMoney ? (
                 <Money>{card.value}</Money>
               ) : (
@@ -115,6 +122,15 @@ export function CashflowThisMonth({ thisMonth, categoriesReport }: { thisMonth: 
 
       {target !== null ? (
         <CashflowDrilldown key={`${target.month}|${target.category}`} target={target} totals={totalsFor(target)} onClose={() => setTarget(null)} />
+      ) : null}
+
+      {incomeOpen && income !== null ? (
+        <CashflowIncomePanel
+          key={thisMonth.month}
+          scope={incomeScopeOfThisMonth(thisMonth)}
+          totals={income}
+          onClose={() => setIncomeOpen(false)}
+        />
       ) : null}
 
       {investedOpen && invested !== null ? (

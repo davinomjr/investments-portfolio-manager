@@ -108,6 +108,10 @@ export type ThisMonth = {
   // Optional so a frontend deployed before the backend still renders; the card leaves its line out when absent.
   invested_applied_cents?: number;
   invested_redeemed_cents?: number;
+  // Income by source through the same day cut as the income card; absent from an older API.
+  salary_cents?: number;
+  rsu_cents?: number;
+  other_income_cents?: number;
   categories: {
     category: string;
     current_cents: number;
