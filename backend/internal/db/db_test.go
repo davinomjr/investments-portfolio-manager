@@ -127,7 +127,7 @@ func TestPluggyAccountTablesHaveExactColumns(t *testing.T) {
 	want := map[string][]string{
 		"pluggy_items": {
 			"item_id", "connector_name", "status", "execution_status", "last_updated_at",
-			"consent_expires_at", "next_auto_sync_at", "health_error", "checked_at",
+			"consent_expires_at", "next_auto_sync_at", "health_error", "checked_at", "transactions_updated",
 		},
 		"accounts": {
 			"id", "item_id", "type", "subtype", "name", "marketing_name", "currency",

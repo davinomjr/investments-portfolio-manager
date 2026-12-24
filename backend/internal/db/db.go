@@ -309,6 +309,9 @@ func Migrate(database *sql.DB) error {
 		);`,
 		// Set when a transactions fetch of the account succeeded, full or windowed. Read only for the provider item.
 		`ALTER TABLE accounts ADD COLUMN last_complete_fetch_at TEXT;`,
+		// 1 when the item's last execution collected its transactions (UPDATED, and for PARTIAL_SUCCESS the
+		// transactions product updated). A completed history is marked only on such a run.
+		`ALTER TABLE pluggy_items ADD COLUMN transactions_updated INTEGER NOT NULL DEFAULT 0;`,
 	}
 	for _, stmt := range stmts {
 		if _, err := database.Exec(stmt); err != nil {

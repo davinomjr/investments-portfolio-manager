@@ -67,13 +67,14 @@ func (s *Service) providerFetchMarksComplete(ctx context.Context, itemID string)
 	if s.Config.Cashflow.ProviderItemID == "" || itemID != s.Config.Cashflow.ProviderItemID {
 		return true, nil
 	}
-	var status, healthError string
-	err := s.DB.QueryRowContext(ctx, `SELECT COALESCE(status, ''), COALESCE(health_error, '') FROM pluggy_items WHERE item_id = ?`, itemID).Scan(&status, &healthError)
+	var healthError string
+	var transactionsUpdated int
+	err := s.DB.QueryRowContext(ctx, `SELECT COALESCE(health_error, ''), transactions_updated FROM pluggy_items WHERE item_id = ?`, itemID).Scan(&healthError, &transactionsUpdated)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
 	if err != nil {
 		return false, err
 	}
-	return status == pluggyItemUpdated && healthError == "", nil
+	return transactionsUpdated == 1 && healthError == "", nil
 }
