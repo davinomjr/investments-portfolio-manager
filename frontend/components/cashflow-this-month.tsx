@@ -53,12 +53,13 @@ export function CashflowThisMonth({ thisMonth, categoriesReport }: { thisMonth: 
             <p className={`break-words text-xs uppercase tracking-[0.2em] ${MUTED_TEXT_CLASS}`}>{card.title}</p>
             <p className="break-words text-xl font-semibold leading-tight sm:text-2xl">
               {card.flows !== null && invested !== null ? (
-                // The amount stays the button's name; the sr-only suffix says it opens a list. The chevron is decorative.
+                // The sr-only card title and suffix name the figure and say it opens a list. The chevron is decorative.
                 <button
                   type="button"
                   onClick={() => setInvestedOpen(true)}
                   className={`inline-flex max-w-full items-center gap-2 rounded-lg text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-white ${HOVER_BUTTON_CLASS}`}
                 >
+                  <span className="sr-only">{card.title}, </span>
                   <Money>{card.value}</Money>
                   <span className="sr-only">{INVESTED_LABEL.OPEN_SUFFIX}</span>
                   <ChevronRight aria-hidden="true" className="h-4 w-4 shrink-0 text-white/70" />

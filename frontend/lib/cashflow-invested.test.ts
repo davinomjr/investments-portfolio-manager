@@ -7,6 +7,7 @@ import {
   investedAmountCents,
   investedFilter,
   investedListFilters,
+  investedPanelTitle,
   investedRow,
   investedScopeOfThisMonth,
   investedTotals,
@@ -54,6 +55,16 @@ describe("investedListFilters", () => {
       putIn: { month: "2026-11", sub: "investment_in" },
       takenOut: { month: "2026-11", sub: "investment_out" },
     });
+  });
+});
+
+describe("investedPanelTitle", () => {
+  it("names the figure to today when the scope is cut at a day", () => {
+    expect(investedPanelTitle({ month: MONTH, throughDay: 20 })).toBe("Net Invested So Far");
+  });
+
+  it("is plain Invested for a full past month", () => {
+    expect(investedPanelTitle({ month: "2026-11" })).toBe("Invested");
   });
 });
 

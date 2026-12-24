@@ -10,6 +10,7 @@ import { formatBrl, formatMonthLong } from "@/lib/cashflow-format";
 import {
   INVESTED_LABEL,
   investedListFilters,
+  investedPanelTitle,
   investedRow,
   type InvestedScope,
   type InvestedSide,
@@ -40,7 +41,7 @@ export function CashflowInvestedPanel({
   }
 
   return (
-    <CashflowSidePanel title={INVESTED_LABEL.TITLE} onClose={onClose}>
+    <CashflowSidePanel title={investedPanelTitle(scope)} onClose={onClose}>
       <p className={`break-words text-sm ${MUTED_TEXT_CLASS}`}>
         {formatMonthLong(scope.month)} · {totalLabel(scope.throughDay)}
       </p>
