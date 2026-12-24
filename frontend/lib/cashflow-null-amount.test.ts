@@ -60,8 +60,8 @@ describe("rows with no amount in reais", () => {
     expect(tab?.count).toBe(1);
   });
 
-  it("read as zero for a reason absent from the counts", () => {
+  it("has no tab for it while the counts omit it", () => {
     const tabs = reviewTabs({ total: 0, by_reason: {} });
-    expect(tabs.find((t) => t.tab === REVIEW_REASON.NO_REAIS_AMOUNT)?.count).toBe(0);
+    expect(tabs.find((t) => t.tab === REVIEW_REASON.NO_REAIS_AMOUNT)).toBeUndefined();
   });
 });
