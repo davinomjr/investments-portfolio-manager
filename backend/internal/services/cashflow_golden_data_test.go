@@ -60,8 +60,10 @@ type goldTx struct {
 	day                  int
 	cents                int64
 	payerDoc, payerISPB  string
+	receiverDoc          string
 	receiverISPB         string
 	noCurrency           bool
+	currency             string
 	fxCents              int64
 }
 
@@ -74,13 +76,14 @@ const (
 var goldBankMonthly = []goldTx{
 	{slug: "salary", day: 5, typ: goldCredit, cat: goldSalaryCat, desc: "salary deposit", cents: 500000, payerDoc: goldTaxNumber, payerISPB: goldSalaryISPB},
 	{slug: "provider-company", day: 9, typ: goldCredit, cat: goldCatIncome, desc: "rsu vest", cents: 150000, payerDoc: goldProviderCompany},
-	{slug: "provider-account", day: 11, typ: goldCredit, cat: goldCatIncome, desc: "provider account credit", cents: 80000, payerISPB: goldProviderISPB},
-	{slug: "provider-out", day: 13, typ: goldDebit, cat: goldCatInvest, desc: "provider withdrawal", cents: -300000, receiverISPB: goldProviderISPB},
-	{slug: "own-out", day: 14, typ: goldDebit, cat: goldCatGeneric, desc: "own account move", cents: -200000, receiverISPB: goldConnectedISPB},
-	{slug: "own-in", day: 16, typ: goldCredit, cat: goldCatGeneric, desc: "own account return", cents: 100000, payerISPB: goldConnectedISPB},
+	{slug: "provider-account", day: 11, typ: goldCredit, cat: goldCatIncome, desc: "provider account credit", cents: 80000, payerDoc: goldTaxNumber, payerISPB: goldProviderISPB},
+	{slug: "provider-out", day: 13, typ: goldDebit, cat: goldCatGeneric, desc: "provider withdrawal", cents: -300000, receiverDoc: goldTaxNumber, receiverISPB: goldProviderISPB},
+	{slug: "own-out", day: 14, typ: goldDebit, cat: goldCatGeneric, desc: "own account move", cents: -200000, receiverDoc: goldTaxNumber, receiverISPB: goldConnectedISPB},
+	{slug: "own-in", day: 16, typ: goldCredit, cat: goldCatGeneric, desc: "own account return", cents: 100000, payerDoc: goldTaxNumber, payerISPB: goldConnectedISPB},
 	{slug: "investment", day: 15, typ: goldDebit, cat: goldCatInvest, desc: "investment contribution", cents: -100000},
 	{slug: "fund-marker", day: 17, typ: goldDebit, cat: goldCatInvest, desc: "gold fund " + goldLiquidityMarker, cents: -50000},
-	{slug: "marketplace", day: 18, typ: goldCredit, cat: goldCatIncome, desc: "marketplace payout", cents: 10000, payerISPB: goldMarketplaceISPB},
+	{slug: "marketplace", day: 18, typ: goldCredit, cat: goldCatIncome, desc: "marketplace payout", cents: 10000, payerDoc: goldTaxNumber, payerISPB: goldMarketplaceISPB},
+	{slug: "foreign-bank", day: 20, typ: goldDebit, cat: goldCatShopping, desc: "gold foreign bank shop", cents: -15000, fxCents: 3000, currency: "USD"},
 	{slug: "taxi", day: 7, typ: goldDebit, cat: goldCatLeisure, desc: "gold taxi ride", cents: -8000},
 	{slug: "refund", day: 19, typ: goldCredit, cat: goldCatShopping, desc: "gold refund shop", cents: 4500},
 	{slug: "no-currency", day: 21, typ: goldDebit, cat: goldCatGroceries, desc: "gold no currency debit", cents: -2500, noCurrency: true},
@@ -103,7 +106,7 @@ var goldCardMonthly = []goldTx{
 // goldSavingsMonthly is the second bank account of the bank item, with no currency field.
 var goldSavingsMonthly = []goldTx{
 	{slug: "interest", day: 2, typ: goldCredit, desc: "gold interest", cents: 1234, noCurrency: true},
-	{slug: "savings-out", day: 18, typ: goldDebit, cat: goldCatGeneric, desc: "gold savings withdrawal", cents: -2000, receiverISPB: goldConnectedISPB, noCurrency: true},
+	{slug: "savings-out", day: 18, typ: goldDebit, cat: goldCatGeneric, desc: "gold savings withdrawal", cents: -2000, receiverDoc: goldTaxNumber, receiverISPB: goldConnectedISPB, noCurrency: true},
 }
 
 // goldDataset is the fake Pluggy data and the stored settings the golden is recorded from.
@@ -124,7 +127,7 @@ func (ds *goldDataset) add(t *testing.T, dst *[]string, id, date, status string,
 	in := testfixture.PluggyTxInput{
 		ID: id, Date: date, Type: g.typ, Status: status, Amount: float64(g.cents) / 100,
 		CategoryID: g.cat, Description: g.desc, PayerDocument: g.payerDoc, PayerISPB: g.payerISPB,
-		ReceiverISPB: g.receiverISPB,
+		ReceiverDocument: g.receiverDoc, ReceiverISPB: g.receiverISPB,
 	}
 	if g.fxCents != 0 {
 		fx := float64(g.fxCents) / 100
@@ -140,6 +143,9 @@ func (ds *goldDataset) add(t *testing.T, dst *[]string, id, date, status string,
 	}
 	if g.noCurrency {
 		delete(tx, "currencyCode")
+	}
+	if g.currency != "" {
+		tx["currencyCode"] = g.currency
 	}
 	if billID != "" {
 		tx[goldBillLabel] = map[string]any{"billId": billID}
@@ -161,7 +167,7 @@ func (ds *goldDataset) build(t *testing.T) {
 		purchases = append(purchases, goldCardMonthly...)
 		if m == 11 {
 			purchases = append(purchases, goldTx{slug: "foreign", day: 12, typ: goldDebit, cat: goldCatShopping,
-				desc: "gold foreign shop", cents: goldFXCardCent, fxCents: goldFXCents})
+				desc: "gold foreign shop", cents: goldFXCardCent, fxCents: goldFXCents, currency: "USD"})
 		}
 		billID := fmt.Sprintf(goldBillIDFmt, m)
 		for _, g := range purchases {
@@ -179,7 +185,11 @@ func (ds *goldDataset) build(t *testing.T) {
 			}
 			ds.add(t, &ds.bank, fmt.Sprintf(goldMonthKey, m, g.slug), date, "", g, "")
 		}
+		// The savings account starts a month after the others, so the first month has accounts that are not covered.
 		for _, g := range goldSavingsMonthly {
+			if m == goldFirstMonth {
+				break
+			}
 			date, ok := goldDay(month, g.day)
 			if !ok {
 				continue
@@ -235,6 +245,7 @@ func goldCashflowConfig() config.CashflowConfig {
 // goldRules are stored through the page's table, newest position first, so the first matching one wins.
 func goldRules() []config.CashflowRule {
 	return []config.CashflowRule{
+		{ID: "gold_provider", Match: "provider account", AccountType: config.RuleAccountBank, Direction: config.RuleDirectionCredit, Category: "Shopping"},
 		{ID: "gold_taxi", Match: "gold taxi", AccountType: config.RuleAccountBank, Direction: config.RuleDirectionDebit, Category: "Travel"},
 		{ID: "gold_fund", Match: "gold fund", AccountType: config.RuleAccountBank, Direction: config.RuleDirectionDebit, Class: classInvestmentMove},
 		{ID: "gold_refund", Match: "gold refund", AccountType: config.RuleAccountBank, Direction: config.RuleDirectionCredit, Category: "Shopping"},
@@ -261,6 +272,7 @@ func goldOverrides() []goldOverride {
 		{id: "gold-10-eating", monthOffset: &shift},
 		{id: "gold-12-committed", category: "Eating Out"},
 		{id: "gold-11-foreign", category: "Groceries"},
+		{id: "gold-11-provider-out", kind: "spending"},
 	}
 }
 

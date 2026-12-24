@@ -1,19 +1,6 @@
 {
   "rows": [
     {
-      "id": "gold-09-sav-interest",
-      "bucket": "spending",
-      "sub": "",
-      "category": "Uncategorized",
-      "review_reason": "uncategorized",
-      "in_review": true,
-      "queue_reason": "uncategorized",
-      "rule_id": "",
-      "effective_month": "2026-09",
-      "effective_date": "2026-09-02",
-      "cents": 1234
-    },
-    {
       "id": "gold-09-groceries",
       "bucket": "spending",
       "sub": "",
@@ -134,7 +121,7 @@
       "id": "gold-09-provider-account",
       "bucket": "income",
       "sub": "",
-      "category": "Other income",
+      "category": "RSU",
       "review_reason": "",
       "in_review": false,
       "queue_reason": "",
@@ -171,12 +158,12 @@
     },
     {
       "id": "gold-09-own-out",
-      "bucket": "spending",
-      "sub": "",
-      "category": "Uncategorized",
-      "review_reason": "bank_transfers",
-      "in_review": true,
-      "queue_reason": "bank_transfers",
+      "bucket": "move",
+      "sub": "own_transfer",
+      "category": "",
+      "review_reason": "",
+      "in_review": false,
+      "queue_reason": "",
       "rule_id": "",
       "effective_month": "2026-09",
       "effective_date": "2026-09-14",
@@ -223,12 +210,12 @@
     },
     {
       "id": "gold-09-own-in",
-      "bucket": "spending",
-      "sub": "",
-      "category": "Uncategorized",
-      "review_reason": "bank_transfers",
-      "in_review": true,
-      "queue_reason": "bank_transfers",
+      "bucket": "move",
+      "sub": "own_transfer",
+      "category": "",
+      "review_reason": "",
+      "in_review": false,
+      "queue_reason": "",
       "rule_id": "",
       "effective_month": "2026-09",
       "effective_date": "2026-09-16",
@@ -261,19 +248,6 @@
       "cents": 10000
     },
     {
-      "id": "gold-09-sav-savings-out",
-      "bucket": "spending",
-      "sub": "",
-      "category": "Uncategorized",
-      "review_reason": "bank_transfers",
-      "in_review": true,
-      "queue_reason": "bank_transfers",
-      "rule_id": "",
-      "effective_month": "2026-09",
-      "effective_date": "2026-09-18",
-      "cents": -2000
-    },
-    {
       "id": "gold-09-refund",
       "bucket": "spending",
       "sub": "",
@@ -285,6 +259,19 @@
       "effective_month": "2026-09",
       "effective_date": "2026-09-19",
       "cents": 4500
+    },
+    {
+      "id": "gold-09-foreign-bank",
+      "bucket": "spending",
+      "sub": "",
+      "category": "Shopping",
+      "review_reason": "",
+      "in_review": false,
+      "queue_reason": "",
+      "rule_id": "",
+      "effective_month": "2026-09",
+      "effective_date": "2026-09-20",
+      "cents": 3000
     },
     {
       "id": "gold-09-no-currency",
@@ -472,7 +459,7 @@
       "id": "gold-10-provider-account",
       "bucket": "income",
       "sub": "",
-      "category": "Other income",
+      "category": "RSU",
       "review_reason": "",
       "in_review": false,
       "queue_reason": "",
@@ -509,12 +496,12 @@
     },
     {
       "id": "gold-10-own-out",
-      "bucket": "spending",
-      "sub": "",
-      "category": "Uncategorized",
-      "review_reason": "bank_transfers",
-      "in_review": true,
-      "queue_reason": "bank_transfers",
+      "bucket": "move",
+      "sub": "own_transfer",
+      "category": "",
+      "review_reason": "",
+      "in_review": false,
+      "queue_reason": "",
       "rule_id": "",
       "effective_month": "2026-10",
       "effective_date": "2026-10-14",
@@ -561,12 +548,12 @@
     },
     {
       "id": "gold-10-own-in",
-      "bucket": "spending",
-      "sub": "",
-      "category": "Uncategorized",
-      "review_reason": "bank_transfers",
-      "in_review": true,
-      "queue_reason": "bank_transfers",
+      "bucket": "move",
+      "sub": "own_transfer",
+      "category": "",
+      "review_reason": "",
+      "in_review": false,
+      "queue_reason": "",
       "rule_id": "",
       "effective_month": "2026-10",
       "effective_date": "2026-10-16",
@@ -600,12 +587,12 @@
     },
     {
       "id": "gold-10-sav-savings-out",
-      "bucket": "spending",
-      "sub": "",
-      "category": "Uncategorized",
-      "review_reason": "bank_transfers",
-      "in_review": true,
-      "queue_reason": "bank_transfers",
+      "bucket": "move",
+      "sub": "own_transfer",
+      "category": "",
+      "review_reason": "",
+      "in_review": false,
+      "queue_reason": "",
       "rule_id": "",
       "effective_month": "2026-10",
       "effective_date": "2026-10-18",
@@ -623,6 +610,19 @@
       "effective_month": "2026-10",
       "effective_date": "2026-10-19",
       "cents": 4500
+    },
+    {
+      "id": "gold-10-foreign-bank",
+      "bucket": "spending",
+      "sub": "",
+      "category": "Shopping",
+      "review_reason": "",
+      "in_review": false,
+      "queue_reason": "",
+      "rule_id": "",
+      "effective_month": "2026-10",
+      "effective_date": "2026-10-20",
+      "cents": 3000
     },
     {
       "id": "gold-10-no-currency",
@@ -810,7 +810,7 @@
       "id": "gold-11-provider-account",
       "bucket": "income",
       "sub": "",
-      "category": "Other income",
+      "category": "RSU",
       "review_reason": "",
       "in_review": false,
       "queue_reason": "",
@@ -847,9 +847,9 @@
     },
     {
       "id": "gold-11-provider-out",
-      "bucket": "move",
-      "sub": "investment_in",
-      "category": "",
+      "bucket": "spending",
+      "sub": "",
+      "category": "Uncategorized",
       "review_reason": "",
       "in_review": false,
       "queue_reason": "",
@@ -860,12 +860,12 @@
     },
     {
       "id": "gold-11-own-out",
-      "bucket": "spending",
-      "sub": "",
-      "category": "Uncategorized",
-      "review_reason": "bank_transfers",
-      "in_review": true,
-      "queue_reason": "bank_transfers",
+      "bucket": "move",
+      "sub": "own_transfer",
+      "category": "",
+      "review_reason": "",
+      "in_review": false,
+      "queue_reason": "",
       "rule_id": "",
       "effective_month": "2026-11",
       "effective_date": "2026-11-14",
@@ -912,12 +912,12 @@
     },
     {
       "id": "gold-11-own-in",
-      "bucket": "spending",
-      "sub": "",
-      "category": "Uncategorized",
-      "review_reason": "bank_transfers",
-      "in_review": true,
-      "queue_reason": "bank_transfers",
+      "bucket": "move",
+      "sub": "own_transfer",
+      "category": "",
+      "review_reason": "",
+      "in_review": false,
+      "queue_reason": "",
       "rule_id": "",
       "effective_month": "2026-11",
       "effective_date": "2026-11-16",
@@ -951,12 +951,12 @@
     },
     {
       "id": "gold-11-sav-savings-out",
-      "bucket": "spending",
-      "sub": "",
-      "category": "Uncategorized",
-      "review_reason": "bank_transfers",
-      "in_review": true,
-      "queue_reason": "bank_transfers",
+      "bucket": "move",
+      "sub": "own_transfer",
+      "category": "",
+      "review_reason": "",
+      "in_review": false,
+      "queue_reason": "",
       "rule_id": "",
       "effective_month": "2026-11",
       "effective_date": "2026-11-18",
@@ -974,6 +974,19 @@
       "effective_month": "2026-11",
       "effective_date": "2026-11-19",
       "cents": 4500
+    },
+    {
+      "id": "gold-11-foreign-bank",
+      "bucket": "spending",
+      "sub": "",
+      "category": "Shopping",
+      "review_reason": "",
+      "in_review": false,
+      "queue_reason": "",
+      "rule_id": "",
+      "effective_month": "2026-11",
+      "effective_date": "2026-11-20",
+      "cents": 3000
     },
     {
       "id": "gold-11-no-currency",
@@ -1161,7 +1174,7 @@
       "id": "gold-12-provider-account",
       "bucket": "income",
       "sub": "",
-      "category": "Other income",
+      "category": "RSU",
       "review_reason": "",
       "in_review": false,
       "queue_reason": "",
@@ -1198,12 +1211,12 @@
     },
     {
       "id": "gold-12-own-out",
-      "bucket": "spending",
-      "sub": "",
-      "category": "Uncategorized",
-      "review_reason": "bank_transfers",
-      "in_review": true,
-      "queue_reason": "bank_transfers",
+      "bucket": "move",
+      "sub": "own_transfer",
+      "category": "",
+      "review_reason": "",
+      "in_review": false,
+      "queue_reason": "",
       "rule_id": "",
       "effective_month": "2026-12",
       "effective_date": "2026-12-14",
@@ -1266,7 +1279,7 @@
     "this_month": {
       "day": 15,
       "month": "2026-12",
-      "months_used": 2,
+      "months_used": 1,
       "income": {
         "current_cents": 730000,
         "usual_cents": 730000,
@@ -1277,30 +1290,30 @@
         }
       },
       "spending": {
-        "current_cents": 349587,
-        "usual_cents": 351712,
+        "current_cents": 149587,
+        "usual_cents": 462837,
         "delta": {
-          "flag": "",
+          "flag": "good",
           "is_new": false,
-          "pct": -0.6041875170594122
+          "pct": -67.68041448717366
         }
       },
       "surplus": {
-        "current_cents": 380413,
-        "usual_cents": 378288,
+        "current_cents": 580413,
+        "usual_cents": 267163,
         "delta": {
-          "flag": "",
+          "flag": "good",
           "is_new": false,
-          "pct": 0.5617413187835723
+          "pct": 117.25051747435086
         }
       },
       "invested_net": {
         "current_cents": 400000,
-        "usual_cents": 400000,
+        "usual_cents": 100000,
         "delta": {
-          "flag": "",
+          "flag": "good",
           "is_new": false,
-          "pct": 0
+          "pct": 300
         }
       },
       "invested_applied_cents": 400000,
@@ -1309,21 +1322,21 @@
         {
           "category": "Eating Out",
           "current_cents": 17500,
-          "usual_cents": 17500,
+          "usual_cents": 26500,
           "delta": {
-            "flag": "",
+            "flag": "good",
             "is_new": false,
-            "pct": 0
+            "pct": -33.9622641509434
           }
         },
         {
           "category": "Groceries",
           "current_cents": 68000,
-          "usual_cents": 70125,
+          "usual_cents": 72250,
           "delta": {
             "flag": "",
             "is_new": false,
-            "pct": -3.0303030303030303
+            "pct": -5.882352941176471
           }
         },
         {
@@ -1348,12 +1361,12 @@
         },
         {
           "category": "Uncategorized",
-          "current_cents": 198766,
-          "usual_cents": 198766,
+          "current_cents": -1234,
+          "usual_cents": 298766,
           "delta": {
-            "flag": "",
+            "flag": "good",
             "is_new": false,
-            "pct": 0
+            "pct": -100.41303227274857
           }
         }
       ]
@@ -1507,36 +1520,36 @@
         "month": "2026-09",
         "current": false,
         "full": false,
-        "accounts_covered": 3,
+        "accounts_covered": 2,
         "accounts_in_scope": 3,
         "income_cents": 740000,
         "salary_cents": 500000,
-        "rsu_cents": 150000,
-        "other_income_cents": 90000,
-        "spending_cents": 257487,
-        "surplus_cents": 482513,
+        "rsu_cents": 230000,
+        "other_income_cents": 10000,
+        "spending_cents": 153721,
+        "surplus_cents": 586279,
         "invested_net_cents": 400000,
         "into_liquidity_net_cents": 50000,
-        "left_in_accounts_cents": 32513,
-        "savings_rate": 0.6520445945945946,
+        "left_in_accounts_cents": 136279,
+        "savings_rate": 0.7922689189189189,
         "investment_income_cents": 0
       },
       {
         "month": "2026-10",
         "current": false,
-        "full": true,
+        "full": false,
         "accounts_covered": 3,
         "accounts_in_scope": 3,
         "income_cents": 740000,
         "salary_cents": 500000,
-        "rsu_cents": 150000,
-        "other_income_cents": 90000,
-        "spending_cents": 248487,
-        "surplus_cents": 491513,
+        "rsu_cents": 230000,
+        "other_income_cents": 10000,
+        "spending_cents": 143487,
+        "surplus_cents": 596513,
         "invested_net_cents": 400000,
         "into_liquidity_net_cents": 50000,
-        "left_in_accounts_cents": 41513,
-        "savings_rate": 0.6642067567567568,
+        "left_in_accounts_cents": 146513,
+        "savings_rate": 0.8060986486486487,
         "investment_income_cents": 0
       },
       {
@@ -1547,14 +1560,14 @@
         "accounts_in_scope": 3,
         "income_cents": 740000,
         "salary_cents": 500000,
-        "rsu_cents": 150000,
-        "other_income_cents": 90000,
-        "spending_cents": 270737,
-        "surplus_cents": 469263,
-        "invested_net_cents": 400000,
+        "rsu_cents": 230000,
+        "other_income_cents": 10000,
+        "spending_cents": 465737,
+        "surplus_cents": 274263,
+        "invested_net_cents": 100000,
         "into_liquidity_net_cents": 50000,
-        "left_in_accounts_cents": 19263,
-        "savings_rate": 0.6341391891891892,
+        "left_in_accounts_cents": 124263,
+        "savings_rate": 0.37062567567567567,
         "investment_income_cents": 0
       },
       {
@@ -1565,56 +1578,36 @@
         "accounts_in_scope": 3,
         "income_cents": 730000,
         "salary_cents": 500000,
-        "rsu_cents": 150000,
-        "other_income_cents": 80000,
-        "spending_cents": 349587,
-        "surplus_cents": 380413,
+        "rsu_cents": 230000,
+        "other_income_cents": 0,
+        "spending_cents": 149587,
+        "surplus_cents": 580413,
         "invested_net_cents": 400000,
         "into_liquidity_net_cents": 0,
-        "left_in_accounts_cents": -19587,
-        "savings_rate": 0.521113698630137,
+        "left_in_accounts_cents": 180413,
+        "savings_rate": 0.795086301369863,
         "investment_income_cents": 0
       }
     ],
     "month_review": {
-      "2026-10": {
-        "surplus_cents": 491513,
-        "invested_net_cents": 400000,
-        "invested_pct_of_surplus": 81.38136732904317,
-        "savings_rate": 0.6642067567567568,
-        "savings_rate_6m": 0.6642067567567568,
-        "income": {
-          "salary_cents": 500000,
-          "rsu_cents": 150000,
-          "other_income_cents": 90000,
-          "total_cents": 740000
-        },
-        "investment_income_cents": 0,
-        "split": {
-          "invested_net_cents": 400000,
-          "into_liquidity_net_cents": 50000,
-          "left_in_accounts_cents": 41513,
-          "surplus_cents": 491513
-        }
-      },
       "2026-11": {
-        "surplus_cents": 469263,
-        "invested_net_cents": 400000,
-        "invested_pct_of_surplus": 85.2400466263055,
-        "savings_rate": 0.6341391891891892,
-        "savings_rate_6m": 0.6491729729729729,
+        "surplus_cents": 274263,
+        "invested_net_cents": 100000,
+        "invested_pct_of_surplus": 36.46135278911118,
+        "savings_rate": 0.37062567567567567,
+        "savings_rate_6m": 0.37062567567567567,
         "income": {
           "salary_cents": 500000,
-          "rsu_cents": 150000,
-          "other_income_cents": 90000,
+          "rsu_cents": 230000,
+          "other_income_cents": 10000,
           "total_cents": 740000
         },
         "investment_income_cents": 0,
         "split": {
-          "invested_net_cents": 400000,
+          "invested_net_cents": 100000,
           "into_liquidity_net_cents": 50000,
-          "left_in_accounts_cents": 19263,
-          "surplus_cents": 469263
+          "left_in_accounts_cents": 124263,
+          "surplus_cents": 274263
         }
       }
     },
@@ -1624,75 +1617,48 @@
           "category": "Eating Out",
           "months": [
             {
-              "month": "2026-10",
-              "cents": 14900,
-              "delta": {
-                "flag": "good",
-                "is_new": false,
-                "pct": -28.019323671497585
-              }
-            },
-            {
               "month": "2026-11",
               "cents": 26500,
               "delta": {
-                "flag": "bad",
+                "flag": "",
                 "is_new": false,
-                "pct": 28.019323671497585
+                "pct": 0
               }
             }
           ],
-          "average_cents": 20700,
+          "average_cents": 26500,
           "last_month_delta": {
-            "flag": "bad",
+            "flag": "",
             "is_new": false,
-            "pct": 28.019323671497585
+            "pct": 0
           }
         },
         {
           "category": "Groceries",
           "months": [
             {
-              "month": "2026-10",
-              "cents": 70500,
-              "delta": {
-                "flag": "",
-                "is_new": false,
-                "pct": -4.954499494438827
-              }
-            },
-            {
               "month": "2026-11",
               "cents": 77850,
               "delta": {
                 "flag": "",
                 "is_new": false,
-                "pct": 4.954499494438827
+                "pct": 0
               }
             }
           ],
-          "average_cents": 74175,
+          "average_cents": 77850,
           "last_month_delta": {
             "flag": "",
             "is_new": false,
-            "pct": 4.954499494438827
+            "pct": 0
           }
         },
         {
           "category": "Shopping",
           "months": [
             {
-              "month": "2026-10",
-              "cents": 52821,
-              "delta": {
-                "flag": "",
-                "is_new": false,
-                "pct": 0
-              }
-            },
-            {
               "month": "2026-11",
-              "cents": 52821,
+              "cents": 49821,
               "delta": {
                 "flag": "",
                 "is_new": false,
@@ -1700,7 +1666,7 @@
               }
             }
           ],
-          "average_cents": 52821,
+          "average_cents": 49821,
           "last_month_delta": {
             "flag": "",
             "is_new": false,
@@ -1710,15 +1676,6 @@
         {
           "category": "Travel",
           "months": [
-            {
-              "month": "2026-10",
-              "cents": 8000,
-              "delta": {
-                "flag": "",
-                "is_new": false,
-                "pct": 0
-              }
-            },
             {
               "month": "2026-11",
               "cents": 8000,
@@ -1740,49 +1697,26 @@
           "category": "Uncategorized",
           "months": [
             {
-              "month": "2026-10",
-              "cents": 102266,
-              "delta": {
-                "flag": "",
-                "is_new": false,
-                "pct": -1.5878209322914663
-              }
-            },
-            {
               "month": "2026-11",
-              "cents": 105566,
+              "cents": 303566,
               "delta": {
                 "flag": "",
                 "is_new": false,
-                "pct": 1.5878209322914663
+                "pct": 0
               }
             }
           ],
-          "average_cents": 103916,
+          "average_cents": 303566,
           "last_month_delta": {
             "flag": "",
             "is_new": false,
-            "pct": 1.5878209322914663
+            "pct": 0
           }
         }
       ],
-      "biggest_increases": [
-        {
-          "category": "Eating Out",
-          "increase_cents": 5800
-        },
-        {
-          "category": "Groceries",
-          "increase_cents": 3675
-        },
-        {
-          "category": "Uncategorized",
-          "increase_cents": 1650
-        }
-      ],
-      "months_used": 2,
+      "biggest_increases": [],
+      "months_used": 1,
       "months": [
-        "2026-10",
         "2026-11"
       ]
     },
@@ -1812,34 +1746,23 @@
     "outputs": {
       "months": [
         {
-          "month": "2026-10",
-          "surplus_cents": 491513,
-          "invested_net_cents": 400000,
-          "invested_applied_cents": 400000,
-          "invested_redeemed_cents": 0,
-          "into_liquidity_net_cents": 50000,
-          "into_liquidity_applied_cents": 50000,
-          "into_liquidity_redeemed_cents": 0,
-          "left_in_accounts_cents": 41513
-        },
-        {
           "month": "2026-11",
-          "surplus_cents": 469263,
-          "invested_net_cents": 400000,
-          "invested_applied_cents": 400000,
+          "surplus_cents": 274263,
+          "invested_net_cents": 100000,
+          "invested_applied_cents": 100000,
           "invested_redeemed_cents": 0,
           "into_liquidity_net_cents": 50000,
           "into_liquidity_applied_cents": 50000,
           "into_liquidity_redeemed_cents": 0,
-          "left_in_accounts_cents": 19263
+          "left_in_accounts_cents": 124263
         }
       ],
-      "average_monthly_spending_cents": 259612,
-      "months_used": 2,
+      "average_monthly_spending_cents": 465737,
+      "months_used": 1,
       "liquidity_balance_cents": 9000000,
       "reserve_setting_cents": 8000000,
       "emergency_reserve_cents": 8000000,
-      "reserve_coverage_months": 30.815216553934334,
+      "reserve_coverage_months": 17.17707633278009,
       "invested_unreliable": false
     },
     "liquidity": {
@@ -1850,7 +1773,7 @@
       "emergency_reserve_cents": 8000000,
       "available_cents": 1000000,
       "missing_cents": 0,
-      "coverage_months": 30.815216553934334,
+      "coverage_months": 17.17707633278009,
       "history": [
         {
           "month": "2026-01",
@@ -1909,10 +1832,10 @@
       "last_completed_at": "\u003csync time\u003e",
       "last_terminal": {
         "status": "completed",
-        "detail": "Synced 3 accounts, 54 transactions (0 pending removed), 4 bills",
+        "detail": "Synced 3 accounts, 56 transactions (0 pending removed), 4 bills",
         "at": "\u003csync time\u003e"
       },
-      "data_stops_at": "2026-12-24",
+      "data_stops_at": "\u003csync date\u003e",
       "unhealthy_items": []
     },
     "bills": [
@@ -1962,80 +1885,70 @@
       }
     ],
     "review": {
-      "total": 18,
+      "total": 7,
       "by_reason": {
-        "bank_transfers": 11,
+        "bank_transfers": 1,
         "exchange": 0,
         "own_account_elsewhere": 0,
-        "uncategorized": 7
+        "uncategorized": 6
       }
     },
     "moves": {
       "months": [
-        "2026-10",
         "2026-11"
       ],
       "lines": [
         {
           "line": "card_payments",
           "cents": [
-            69821,
             92821
           ]
         },
         {
           "line": "own_transfers",
           "cents": [
-            0,
-            0
+            202000
           ]
         },
         {
           "line": "into_liquidity",
           "cents": [
-            50000,
             50000
           ]
         },
         {
           "line": "out_of_liquidity",
           "cents": [
-            0,
             0
           ]
         },
         {
           "line": "into_investments",
           "cents": [
-            400000,
-            400000
+            100000
           ]
         },
         {
           "line": "out_of_investments",
           "cents": [
-            0,
             0
           ]
         },
         {
           "line": "investment_taxes",
           "cents": [
-            0,
             0
           ]
         },
         {
           "line": "automatic_sweeps",
           "cents": [
-            0,
             0
           ]
         },
         {
           "line": "other_manual",
           "cents": [
-            0,
             0
           ]
         }
@@ -2044,10 +1957,10 @@
     "warnings": [],
     "invested_unreliable": false,
     "observability": {
-      "uncategorized_rows": 18,
+      "uncategorized_rows": 8,
       "orphan_overrides": 0,
       "override_categories_not_in_seed": 0,
-      "recent_credits_without_source": 10,
+      "recent_credits_without_source": 4,
       "accounts": [
         {
           "type": "BANK",
@@ -2101,6 +2014,13 @@
     },
     "rules": [
       {
+        "id": "gold_provider",
+        "match": "provider account",
+        "applied": 0,
+        "changed": 0,
+        "skipped": 0
+      },
+      {
         "id": "gold_taxi",
         "match": "gold taxi",
         "applied": 4,
@@ -2145,6 +2065,32 @@
     "foreign": {
       "items": [
         {
+          "id": "gold-11-foreign-bank",
+          "account_id": "gold-acc-bank",
+          "account": "Checking",
+          "account_type": "BANK",
+          "date": "2026-11-20",
+          "description": "FAKE TX: gold foreign bank shop",
+          "cents": 3000,
+          "bucket": "spending",
+          "natural_kind": "spending",
+          "sub": "",
+          "category": "Shopping",
+          "review_reason": "",
+          "effective_month": "2026-11",
+          "effective_date": "2026-11-20",
+          "status": "POSTED",
+          "override": null,
+          "rule_id": null,
+          "rule_match": null,
+          "move_types": [
+            "card_payment",
+            "own_transfer",
+            "investment"
+          ],
+          "card_purchase": false
+        },
+        {
           "id": "gold-11-foreign",
           "account_id": "gold-acc-card",
           "account": "Card",
@@ -2171,9 +2117,61 @@
           "rule_match": null,
           "move_types": [],
           "card_purchase": true
+        },
+        {
+          "id": "gold-10-foreign-bank",
+          "account_id": "gold-acc-bank",
+          "account": "Checking",
+          "account_type": "BANK",
+          "date": "2026-10-20",
+          "description": "FAKE TX: gold foreign bank shop",
+          "cents": 3000,
+          "bucket": "spending",
+          "natural_kind": "spending",
+          "sub": "",
+          "category": "Shopping",
+          "review_reason": "",
+          "effective_month": "2026-10",
+          "effective_date": "2026-10-20",
+          "status": "POSTED",
+          "override": null,
+          "rule_id": null,
+          "rule_match": null,
+          "move_types": [
+            "card_payment",
+            "own_transfer",
+            "investment"
+          ],
+          "card_purchase": false
+        },
+        {
+          "id": "gold-09-foreign-bank",
+          "account_id": "gold-acc-bank",
+          "account": "Checking",
+          "account_type": "BANK",
+          "date": "2026-09-20",
+          "description": "FAKE TX: gold foreign bank shop",
+          "cents": 3000,
+          "bucket": "spending",
+          "natural_kind": "spending",
+          "sub": "",
+          "category": "Shopping",
+          "review_reason": "",
+          "effective_month": "2026-09",
+          "effective_date": "2026-09-20",
+          "status": "POSTED",
+          "override": null,
+          "rule_id": null,
+          "rule_match": null,
+          "move_types": [
+            "card_payment",
+            "own_transfer",
+            "investment"
+          ],
+          "card_purchase": false
         }
       ],
-      "total": 1,
+      "total": 4,
       "page": 1,
       "page_size": 200
     },
@@ -2402,6 +2400,32 @@
           "card_purchase": false
         },
         {
+          "id": "gold-11-foreign-bank",
+          "account_id": "gold-acc-bank",
+          "account": "Checking",
+          "account_type": "BANK",
+          "date": "2026-11-20",
+          "description": "FAKE TX: gold foreign bank shop",
+          "cents": 3000,
+          "bucket": "spending",
+          "natural_kind": "spending",
+          "sub": "",
+          "category": "Shopping",
+          "review_reason": "",
+          "effective_month": "2026-11",
+          "effective_date": "2026-11-20",
+          "status": "POSTED",
+          "override": null,
+          "rule_id": null,
+          "rule_match": null,
+          "move_types": [
+            "card_payment",
+            "own_transfer",
+            "investment"
+          ],
+          "card_purchase": false
+        },
+        {
           "id": "gold-11-refund",
           "account_id": "gold-acc-bank",
           "account": "Checking",
@@ -2435,11 +2459,11 @@
           "date": "2026-11-18",
           "description": "FAKE TX: gold savings withdrawal",
           "cents": -2000,
-          "bucket": "spending",
-          "natural_kind": "spending",
-          "sub": "",
-          "category": "Uncategorized",
-          "review_reason": "bank_transfers",
+          "bucket": "move",
+          "natural_kind": "move",
+          "sub": "own_transfer",
+          "category": "",
+          "review_reason": "",
           "effective_month": "2026-11",
           "effective_date": "2026-11-18",
           "status": "POSTED",
@@ -2686,6 +2710,32 @@
           "card_purchase": false
         },
         {
+          "id": "gold-10-foreign-bank",
+          "account_id": "gold-acc-bank",
+          "account": "Checking",
+          "account_type": "BANK",
+          "date": "2026-10-20",
+          "description": "FAKE TX: gold foreign bank shop",
+          "cents": 3000,
+          "bucket": "spending",
+          "natural_kind": "spending",
+          "sub": "",
+          "category": "Shopping",
+          "review_reason": "",
+          "effective_month": "2026-10",
+          "effective_date": "2026-10-20",
+          "status": "POSTED",
+          "override": null,
+          "rule_id": null,
+          "rule_match": null,
+          "move_types": [
+            "card_payment",
+            "own_transfer",
+            "investment"
+          ],
+          "card_purchase": false
+        },
+        {
           "id": "gold-10-refund",
           "account_id": "gold-acc-bank",
           "account": "Checking",
@@ -2719,11 +2769,11 @@
           "date": "2026-10-18",
           "description": "FAKE TX: gold savings withdrawal",
           "cents": -2000,
-          "bucket": "spending",
-          "natural_kind": "spending",
-          "sub": "",
-          "category": "Uncategorized",
-          "review_reason": "bank_transfers",
+          "bucket": "move",
+          "natural_kind": "move",
+          "sub": "own_transfer",
+          "category": "",
+          "review_reason": "",
           "effective_month": "2026-10",
           "effective_date": "2026-10-18",
           "status": "POSTED",
@@ -2942,6 +2992,32 @@
           "card_purchase": false
         },
         {
+          "id": "gold-09-foreign-bank",
+          "account_id": "gold-acc-bank",
+          "account": "Checking",
+          "account_type": "BANK",
+          "date": "2026-09-20",
+          "description": "FAKE TX: gold foreign bank shop",
+          "cents": 3000,
+          "bucket": "spending",
+          "natural_kind": "spending",
+          "sub": "",
+          "category": "Shopping",
+          "review_reason": "",
+          "effective_month": "2026-09",
+          "effective_date": "2026-09-20",
+          "status": "POSTED",
+          "override": null,
+          "rule_id": null,
+          "rule_match": null,
+          "move_types": [
+            "card_payment",
+            "own_transfer",
+            "investment"
+          ],
+          "card_purchase": false
+        },
+        {
           "id": "gold-09-refund",
           "account_id": "gold-acc-bank",
           "account": "Checking",
@@ -2960,32 +3036,6 @@
           "override": null,
           "rule_id": "gold_refund",
           "rule_match": "gold refund",
-          "move_types": [
-            "card_payment",
-            "own_transfer",
-            "investment"
-          ],
-          "card_purchase": false
-        },
-        {
-          "id": "gold-09-sav-savings-out",
-          "account_id": "gold-acc-savings",
-          "account": "Savings",
-          "account_type": "BANK",
-          "date": "2026-09-18",
-          "description": "FAKE TX: gold savings withdrawal",
-          "cents": -2000,
-          "bucket": "spending",
-          "natural_kind": "spending",
-          "sub": "",
-          "category": "Uncategorized",
-          "review_reason": "bank_transfers",
-          "effective_month": "2026-09",
-          "effective_date": "2026-09-18",
-          "status": "POSTED",
-          "override": null,
-          "rule_id": null,
-          "rule_match": null,
           "move_types": [
             "card_payment",
             "own_transfer",
@@ -3066,35 +3116,9 @@
             "investment"
           ],
           "card_purchase": false
-        },
-        {
-          "id": "gold-09-sav-interest",
-          "account_id": "gold-acc-savings",
-          "account": "Savings",
-          "account_type": "BANK",
-          "date": "2026-09-02",
-          "description": "FAKE TX: gold interest",
-          "cents": 1234,
-          "bucket": "spending",
-          "natural_kind": "spending",
-          "sub": "",
-          "category": "Uncategorized",
-          "review_reason": "uncategorized",
-          "effective_month": "2026-09",
-          "effective_date": "2026-09-02",
-          "status": "POSTED",
-          "override": null,
-          "rule_id": null,
-          "rule_match": null,
-          "move_types": [
-            "card_payment",
-            "own_transfer",
-            "investment"
-          ],
-          "card_purchase": false
         }
       ],
-      "total": 35,
+      "total": 36,
       "page": 1,
       "page_size": 200
     }
@@ -3102,33 +3126,6 @@
   "review": {
     "": {
       "items": [
-        {
-          "id": "gold-12-own-out",
-          "account_id": "gold-acc-bank",
-          "account": "Checking",
-          "account_type": "BANK",
-          "date": "2026-12-14",
-          "description": "FAKE TX: own account move",
-          "cents": -200000,
-          "bucket": "spending",
-          "natural_kind": "spending",
-          "sub": "",
-          "category": "Uncategorized",
-          "review_reason": "bank_transfers",
-          "effective_month": "2026-12",
-          "effective_date": "2026-12-14",
-          "status": "POSTED",
-          "override": null,
-          "rule_id": null,
-          "rule_match": null,
-          "move_types": [
-            "card_payment",
-            "own_transfer",
-            "investment"
-          ],
-          "card_purchase": false,
-          "reason": "bank_transfers"
-        },
         {
           "id": "gold-12-sav-interest",
           "account_id": "gold-acc-savings",
@@ -3217,87 +3214,6 @@
           "reason": "bank_transfers"
         },
         {
-          "id": "gold-11-sav-savings-out",
-          "account_id": "gold-acc-savings",
-          "account": "Savings",
-          "account_type": "BANK",
-          "date": "2026-11-18",
-          "description": "FAKE TX: gold savings withdrawal",
-          "cents": -2000,
-          "bucket": "spending",
-          "natural_kind": "spending",
-          "sub": "",
-          "category": "Uncategorized",
-          "review_reason": "bank_transfers",
-          "effective_month": "2026-11",
-          "effective_date": "2026-11-18",
-          "status": "POSTED",
-          "override": null,
-          "rule_id": null,
-          "rule_match": null,
-          "move_types": [
-            "card_payment",
-            "own_transfer",
-            "investment"
-          ],
-          "card_purchase": false,
-          "reason": "bank_transfers"
-        },
-        {
-          "id": "gold-11-own-in",
-          "account_id": "gold-acc-bank",
-          "account": "Checking",
-          "account_type": "BANK",
-          "date": "2026-11-16",
-          "description": "FAKE TX: own account return",
-          "cents": 100000,
-          "bucket": "spending",
-          "natural_kind": "spending",
-          "sub": "",
-          "category": "Uncategorized",
-          "review_reason": "bank_transfers",
-          "effective_month": "2026-11",
-          "effective_date": "2026-11-16",
-          "status": "POSTED",
-          "override": null,
-          "rule_id": null,
-          "rule_match": null,
-          "move_types": [
-            "card_payment",
-            "own_transfer",
-            "investment"
-          ],
-          "card_purchase": false,
-          "reason": "bank_transfers"
-        },
-        {
-          "id": "gold-11-own-out",
-          "account_id": "gold-acc-bank",
-          "account": "Checking",
-          "account_type": "BANK",
-          "date": "2026-11-14",
-          "description": "FAKE TX: own account move",
-          "cents": -200000,
-          "bucket": "spending",
-          "natural_kind": "spending",
-          "sub": "",
-          "category": "Uncategorized",
-          "review_reason": "bank_transfers",
-          "effective_month": "2026-11",
-          "effective_date": "2026-11-14",
-          "status": "POSTED",
-          "override": null,
-          "rule_id": null,
-          "rule_match": null,
-          "move_types": [
-            "card_payment",
-            "own_transfer",
-            "investment"
-          ],
-          "card_purchase": false,
-          "reason": "bank_transfers"
-        },
-        {
           "id": "gold-11-sav-interest",
           "account_id": "gold-acc-savings",
           "account": "Savings",
@@ -3352,87 +3268,6 @@
           "reason": "uncategorized"
         },
         {
-          "id": "gold-10-sav-savings-out",
-          "account_id": "gold-acc-savings",
-          "account": "Savings",
-          "account_type": "BANK",
-          "date": "2026-10-18",
-          "description": "FAKE TX: gold savings withdrawal",
-          "cents": -2000,
-          "bucket": "spending",
-          "natural_kind": "spending",
-          "sub": "",
-          "category": "Uncategorized",
-          "review_reason": "bank_transfers",
-          "effective_month": "2026-10",
-          "effective_date": "2026-10-18",
-          "status": "POSTED",
-          "override": null,
-          "rule_id": null,
-          "rule_match": null,
-          "move_types": [
-            "card_payment",
-            "own_transfer",
-            "investment"
-          ],
-          "card_purchase": false,
-          "reason": "bank_transfers"
-        },
-        {
-          "id": "gold-10-own-in",
-          "account_id": "gold-acc-bank",
-          "account": "Checking",
-          "account_type": "BANK",
-          "date": "2026-10-16",
-          "description": "FAKE TX: own account return",
-          "cents": 100000,
-          "bucket": "spending",
-          "natural_kind": "spending",
-          "sub": "",
-          "category": "Uncategorized",
-          "review_reason": "bank_transfers",
-          "effective_month": "2026-10",
-          "effective_date": "2026-10-16",
-          "status": "POSTED",
-          "override": null,
-          "rule_id": null,
-          "rule_match": null,
-          "move_types": [
-            "card_payment",
-            "own_transfer",
-            "investment"
-          ],
-          "card_purchase": false,
-          "reason": "bank_transfers"
-        },
-        {
-          "id": "gold-10-own-out",
-          "account_id": "gold-acc-bank",
-          "account": "Checking",
-          "account_type": "BANK",
-          "date": "2026-10-14",
-          "description": "FAKE TX: own account move",
-          "cents": -200000,
-          "bucket": "spending",
-          "natural_kind": "spending",
-          "sub": "",
-          "category": "Uncategorized",
-          "review_reason": "bank_transfers",
-          "effective_month": "2026-10",
-          "effective_date": "2026-10-14",
-          "status": "POSTED",
-          "override": null,
-          "rule_id": null,
-          "rule_match": null,
-          "move_types": [
-            "card_payment",
-            "own_transfer",
-            "investment"
-          ],
-          "card_purchase": false,
-          "reason": "bank_transfers"
-        },
-        {
           "id": "gold-10-sav-interest",
           "account_id": "gold-acc-savings",
           "account": "Savings",
@@ -3485,149 +3320,14 @@
           ],
           "card_purchase": false,
           "reason": "uncategorized"
-        },
-        {
-          "id": "gold-09-sav-savings-out",
-          "account_id": "gold-acc-savings",
-          "account": "Savings",
-          "account_type": "BANK",
-          "date": "2026-09-18",
-          "description": "FAKE TX: gold savings withdrawal",
-          "cents": -2000,
-          "bucket": "spending",
-          "natural_kind": "spending",
-          "sub": "",
-          "category": "Uncategorized",
-          "review_reason": "bank_transfers",
-          "effective_month": "2026-09",
-          "effective_date": "2026-09-18",
-          "status": "POSTED",
-          "override": null,
-          "rule_id": null,
-          "rule_match": null,
-          "move_types": [
-            "card_payment",
-            "own_transfer",
-            "investment"
-          ],
-          "card_purchase": false,
-          "reason": "bank_transfers"
-        },
-        {
-          "id": "gold-09-own-in",
-          "account_id": "gold-acc-bank",
-          "account": "Checking",
-          "account_type": "BANK",
-          "date": "2026-09-16",
-          "description": "FAKE TX: own account return",
-          "cents": 100000,
-          "bucket": "spending",
-          "natural_kind": "spending",
-          "sub": "",
-          "category": "Uncategorized",
-          "review_reason": "bank_transfers",
-          "effective_month": "2026-09",
-          "effective_date": "2026-09-16",
-          "status": "POSTED",
-          "override": null,
-          "rule_id": null,
-          "rule_match": null,
-          "move_types": [
-            "card_payment",
-            "own_transfer",
-            "investment"
-          ],
-          "card_purchase": false,
-          "reason": "bank_transfers"
-        },
-        {
-          "id": "gold-09-own-out",
-          "account_id": "gold-acc-bank",
-          "account": "Checking",
-          "account_type": "BANK",
-          "date": "2026-09-14",
-          "description": "FAKE TX: own account move",
-          "cents": -200000,
-          "bucket": "spending",
-          "natural_kind": "spending",
-          "sub": "",
-          "category": "Uncategorized",
-          "review_reason": "bank_transfers",
-          "effective_month": "2026-09",
-          "effective_date": "2026-09-14",
-          "status": "POSTED",
-          "override": null,
-          "rule_id": null,
-          "rule_match": null,
-          "move_types": [
-            "card_payment",
-            "own_transfer",
-            "investment"
-          ],
-          "card_purchase": false,
-          "reason": "bank_transfers"
-        },
-        {
-          "id": "gold-09-sav-interest",
-          "account_id": "gold-acc-savings",
-          "account": "Savings",
-          "account_type": "BANK",
-          "date": "2026-09-02",
-          "description": "FAKE TX: gold interest",
-          "cents": 1234,
-          "bucket": "spending",
-          "natural_kind": "spending",
-          "sub": "",
-          "category": "Uncategorized",
-          "review_reason": "uncategorized",
-          "effective_month": "2026-09",
-          "effective_date": "2026-09-02",
-          "status": "POSTED",
-          "override": null,
-          "rule_id": null,
-          "rule_match": null,
-          "move_types": [
-            "card_payment",
-            "own_transfer",
-            "investment"
-          ],
-          "card_purchase": false,
-          "reason": "uncategorized"
         }
       ],
-      "total": 18,
+      "total": 7,
       "page": 1,
       "page_size": 200
     },
     "bank_transfers": {
       "items": [
-        {
-          "id": "gold-12-own-out",
-          "account_id": "gold-acc-bank",
-          "account": "Checking",
-          "account_type": "BANK",
-          "date": "2026-12-14",
-          "description": "FAKE TX: own account move",
-          "cents": -200000,
-          "bucket": "spending",
-          "natural_kind": "spending",
-          "sub": "",
-          "category": "Uncategorized",
-          "review_reason": "bank_transfers",
-          "effective_month": "2026-12",
-          "effective_date": "2026-12-14",
-          "status": "POSTED",
-          "override": null,
-          "rule_id": null,
-          "rule_match": null,
-          "move_types": [
-            "card_payment",
-            "own_transfer",
-            "investment"
-          ],
-          "card_purchase": false,
-          "reason": "bank_transfers"
-        },
         {
           "id": "gold-11-kind-edit",
           "account_id": "gold-acc-bank",
@@ -3660,252 +3360,9 @@
           ],
           "card_purchase": false,
           "reason": "bank_transfers"
-        },
-        {
-          "id": "gold-11-sav-savings-out",
-          "account_id": "gold-acc-savings",
-          "account": "Savings",
-          "account_type": "BANK",
-          "date": "2026-11-18",
-          "description": "FAKE TX: gold savings withdrawal",
-          "cents": -2000,
-          "bucket": "spending",
-          "natural_kind": "spending",
-          "sub": "",
-          "category": "Uncategorized",
-          "review_reason": "bank_transfers",
-          "effective_month": "2026-11",
-          "effective_date": "2026-11-18",
-          "status": "POSTED",
-          "override": null,
-          "rule_id": null,
-          "rule_match": null,
-          "move_types": [
-            "card_payment",
-            "own_transfer",
-            "investment"
-          ],
-          "card_purchase": false,
-          "reason": "bank_transfers"
-        },
-        {
-          "id": "gold-11-own-in",
-          "account_id": "gold-acc-bank",
-          "account": "Checking",
-          "account_type": "BANK",
-          "date": "2026-11-16",
-          "description": "FAKE TX: own account return",
-          "cents": 100000,
-          "bucket": "spending",
-          "natural_kind": "spending",
-          "sub": "",
-          "category": "Uncategorized",
-          "review_reason": "bank_transfers",
-          "effective_month": "2026-11",
-          "effective_date": "2026-11-16",
-          "status": "POSTED",
-          "override": null,
-          "rule_id": null,
-          "rule_match": null,
-          "move_types": [
-            "card_payment",
-            "own_transfer",
-            "investment"
-          ],
-          "card_purchase": false,
-          "reason": "bank_transfers"
-        },
-        {
-          "id": "gold-11-own-out",
-          "account_id": "gold-acc-bank",
-          "account": "Checking",
-          "account_type": "BANK",
-          "date": "2026-11-14",
-          "description": "FAKE TX: own account move",
-          "cents": -200000,
-          "bucket": "spending",
-          "natural_kind": "spending",
-          "sub": "",
-          "category": "Uncategorized",
-          "review_reason": "bank_transfers",
-          "effective_month": "2026-11",
-          "effective_date": "2026-11-14",
-          "status": "POSTED",
-          "override": null,
-          "rule_id": null,
-          "rule_match": null,
-          "move_types": [
-            "card_payment",
-            "own_transfer",
-            "investment"
-          ],
-          "card_purchase": false,
-          "reason": "bank_transfers"
-        },
-        {
-          "id": "gold-10-sav-savings-out",
-          "account_id": "gold-acc-savings",
-          "account": "Savings",
-          "account_type": "BANK",
-          "date": "2026-10-18",
-          "description": "FAKE TX: gold savings withdrawal",
-          "cents": -2000,
-          "bucket": "spending",
-          "natural_kind": "spending",
-          "sub": "",
-          "category": "Uncategorized",
-          "review_reason": "bank_transfers",
-          "effective_month": "2026-10",
-          "effective_date": "2026-10-18",
-          "status": "POSTED",
-          "override": null,
-          "rule_id": null,
-          "rule_match": null,
-          "move_types": [
-            "card_payment",
-            "own_transfer",
-            "investment"
-          ],
-          "card_purchase": false,
-          "reason": "bank_transfers"
-        },
-        {
-          "id": "gold-10-own-in",
-          "account_id": "gold-acc-bank",
-          "account": "Checking",
-          "account_type": "BANK",
-          "date": "2026-10-16",
-          "description": "FAKE TX: own account return",
-          "cents": 100000,
-          "bucket": "spending",
-          "natural_kind": "spending",
-          "sub": "",
-          "category": "Uncategorized",
-          "review_reason": "bank_transfers",
-          "effective_month": "2026-10",
-          "effective_date": "2026-10-16",
-          "status": "POSTED",
-          "override": null,
-          "rule_id": null,
-          "rule_match": null,
-          "move_types": [
-            "card_payment",
-            "own_transfer",
-            "investment"
-          ],
-          "card_purchase": false,
-          "reason": "bank_transfers"
-        },
-        {
-          "id": "gold-10-own-out",
-          "account_id": "gold-acc-bank",
-          "account": "Checking",
-          "account_type": "BANK",
-          "date": "2026-10-14",
-          "description": "FAKE TX: own account move",
-          "cents": -200000,
-          "bucket": "spending",
-          "natural_kind": "spending",
-          "sub": "",
-          "category": "Uncategorized",
-          "review_reason": "bank_transfers",
-          "effective_month": "2026-10",
-          "effective_date": "2026-10-14",
-          "status": "POSTED",
-          "override": null,
-          "rule_id": null,
-          "rule_match": null,
-          "move_types": [
-            "card_payment",
-            "own_transfer",
-            "investment"
-          ],
-          "card_purchase": false,
-          "reason": "bank_transfers"
-        },
-        {
-          "id": "gold-09-sav-savings-out",
-          "account_id": "gold-acc-savings",
-          "account": "Savings",
-          "account_type": "BANK",
-          "date": "2026-09-18",
-          "description": "FAKE TX: gold savings withdrawal",
-          "cents": -2000,
-          "bucket": "spending",
-          "natural_kind": "spending",
-          "sub": "",
-          "category": "Uncategorized",
-          "review_reason": "bank_transfers",
-          "effective_month": "2026-09",
-          "effective_date": "2026-09-18",
-          "status": "POSTED",
-          "override": null,
-          "rule_id": null,
-          "rule_match": null,
-          "move_types": [
-            "card_payment",
-            "own_transfer",
-            "investment"
-          ],
-          "card_purchase": false,
-          "reason": "bank_transfers"
-        },
-        {
-          "id": "gold-09-own-in",
-          "account_id": "gold-acc-bank",
-          "account": "Checking",
-          "account_type": "BANK",
-          "date": "2026-09-16",
-          "description": "FAKE TX: own account return",
-          "cents": 100000,
-          "bucket": "spending",
-          "natural_kind": "spending",
-          "sub": "",
-          "category": "Uncategorized",
-          "review_reason": "bank_transfers",
-          "effective_month": "2026-09",
-          "effective_date": "2026-09-16",
-          "status": "POSTED",
-          "override": null,
-          "rule_id": null,
-          "rule_match": null,
-          "move_types": [
-            "card_payment",
-            "own_transfer",
-            "investment"
-          ],
-          "card_purchase": false,
-          "reason": "bank_transfers"
-        },
-        {
-          "id": "gold-09-own-out",
-          "account_id": "gold-acc-bank",
-          "account": "Checking",
-          "account_type": "BANK",
-          "date": "2026-09-14",
-          "description": "FAKE TX: own account move",
-          "cents": -200000,
-          "bucket": "spending",
-          "natural_kind": "spending",
-          "sub": "",
-          "category": "Uncategorized",
-          "review_reason": "bank_transfers",
-          "effective_month": "2026-09",
-          "effective_date": "2026-09-14",
-          "status": "POSTED",
-          "override": null,
-          "rule_id": null,
-          "rule_match": null,
-          "move_types": [
-            "card_payment",
-            "own_transfer",
-            "investment"
-          ],
-          "card_purchase": false,
-          "reason": "bank_transfers"
         }
       ],
-      "total": 11,
+      "total": 1,
       "page": 1,
       "page_size": 200
     }
@@ -4030,6 +3487,32 @@
           "card_purchase": false
         },
         {
+          "id": "gold-11-foreign-bank",
+          "account_id": "gold-acc-bank",
+          "account": "Checking",
+          "account_type": "BANK",
+          "date": "2026-11-20",
+          "description": "FAKE TX: gold foreign bank shop",
+          "cents": 3000,
+          "bucket": "spending",
+          "natural_kind": "spending",
+          "sub": "",
+          "category": "Shopping",
+          "review_reason": "",
+          "effective_month": "2026-11",
+          "effective_date": "2026-11-20",
+          "status": "POSTED",
+          "override": null,
+          "rule_id": null,
+          "rule_match": null,
+          "move_types": [
+            "card_payment",
+            "own_transfer",
+            "investment"
+          ],
+          "card_purchase": false
+        },
+        {
           "id": "gold-11-refund",
           "account_id": "gold-acc-bank",
           "account": "Checking",
@@ -4048,58 +3531,6 @@
           "override": null,
           "rule_id": "gold_refund",
           "rule_match": "gold refund",
-          "move_types": [
-            "card_payment",
-            "own_transfer",
-            "investment"
-          ],
-          "card_purchase": false
-        },
-        {
-          "id": "gold-11-sav-savings-out",
-          "account_id": "gold-acc-savings",
-          "account": "Savings",
-          "account_type": "BANK",
-          "date": "2026-11-18",
-          "description": "FAKE TX: gold savings withdrawal",
-          "cents": -2000,
-          "bucket": "spending",
-          "natural_kind": "spending",
-          "sub": "",
-          "category": "Uncategorized",
-          "review_reason": "bank_transfers",
-          "effective_month": "2026-11",
-          "effective_date": "2026-11-18",
-          "status": "POSTED",
-          "override": null,
-          "rule_id": null,
-          "rule_match": null,
-          "move_types": [
-            "card_payment",
-            "own_transfer",
-            "investment"
-          ],
-          "card_purchase": false
-        },
-        {
-          "id": "gold-11-own-in",
-          "account_id": "gold-acc-bank",
-          "account": "Checking",
-          "account_type": "BANK",
-          "date": "2026-11-16",
-          "description": "FAKE TX: own account return",
-          "cents": 100000,
-          "bucket": "spending",
-          "natural_kind": "spending",
-          "sub": "",
-          "category": "Uncategorized",
-          "review_reason": "bank_transfers",
-          "effective_month": "2026-11",
-          "effective_date": "2026-11-16",
-          "status": "POSTED",
-          "override": null,
-          "rule_id": null,
-          "rule_match": null,
           "move_types": [
             "card_payment",
             "own_transfer",
@@ -4130,32 +3561,6 @@
           "card_purchase": true
         },
         {
-          "id": "gold-11-own-out",
-          "account_id": "gold-acc-bank",
-          "account": "Checking",
-          "account_type": "BANK",
-          "date": "2026-11-14",
-          "description": "FAKE TX: own account move",
-          "cents": -200000,
-          "bucket": "spending",
-          "natural_kind": "spending",
-          "sub": "",
-          "category": "Uncategorized",
-          "review_reason": "bank_transfers",
-          "effective_month": "2026-11",
-          "effective_date": "2026-11-14",
-          "status": "POSTED",
-          "override": null,
-          "rule_id": null,
-          "rule_match": null,
-          "move_types": [
-            "card_payment",
-            "own_transfer",
-            "investment"
-          ],
-          "card_purchase": false
-        },
-        {
           "id": "gold-11-shopping",
           "account_id": "gold-acc-bank",
           "account": "Checking",
@@ -4172,6 +3577,38 @@
           "effective_date": "2026-11-14",
           "status": "POSTED",
           "override": null,
+          "rule_id": null,
+          "rule_match": null,
+          "move_types": [
+            "card_payment",
+            "own_transfer",
+            "investment"
+          ],
+          "card_purchase": false
+        },
+        {
+          "id": "gold-11-provider-out",
+          "account_id": "gold-acc-bank",
+          "account": "Checking",
+          "account_type": "BANK",
+          "date": "2026-11-13",
+          "description": "FAKE TX: provider withdrawal",
+          "cents": -300000,
+          "bucket": "spending",
+          "natural_kind": "move",
+          "sub": "",
+          "category": "Uncategorized",
+          "review_reason": "",
+          "effective_month": "2026-11",
+          "effective_date": "2026-11-13",
+          "status": "POSTED",
+          "override": {
+            "category": "",
+            "month_offset": null,
+            "kind": "spending",
+            "reviewed": null,
+            "move_type": null
+          },
           "rule_id": null,
           "rule_match": null,
           "move_types": [
@@ -4418,7 +3855,7 @@
           "card_purchase": false
         }
       ],
-      "total": 19,
+      "total": 18,
       "page": 1,
       "page_size": 200
     },

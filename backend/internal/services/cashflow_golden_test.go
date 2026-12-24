@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"flag"
 	"os"
@@ -73,19 +74,32 @@ func cashflowGoldenCapture(t *testing.T, svc *Service) cashflowGolden {
 
 // goldenSyncStamp replaces the sync job's own timestamps. The job writes them from the real clock, so
 // the golden holds this placeholder; the test still checks each one is set and parses.
-const goldenSyncStamp = "<sync time>"
+const (
+	goldenSyncStamp = "<sync time>"
+	goldenSyncDate  = "<sync date>"
+)
 
-// goldenNormalizeSyncStamps checks the two job timestamps are set and replaces them with the placeholder.
+// goldenNormalizeSyncStamps checks the job timestamps are set, that data_stops_at is the day of the sync,
+// and replaces all of them with placeholders. The job writes them from the real clock.
 func goldenNormalizeSyncStamps(t *testing.T, s models.CashflowSummary) models.CashflowSummary {
 	t.Helper()
 	if s.Status.LastCompletedAt == nil {
 		t.Fatal("status.last_completed_at is unset after the sync")
 	}
-	if _, err := time.Parse(time.RFC3339, *s.Status.LastCompletedAt); err != nil {
+	completed, err := time.Parse(time.RFC3339, *s.Status.LastCompletedAt)
+	if err != nil {
 		t.Fatalf("status.last_completed_at %q: %v", *s.Status.LastCompletedAt, err)
+	}
+	if s.Status.DataStopsAt == nil {
+		t.Fatal("status.data_stops_at is unset after the sync")
+	}
+	if want := completed.In(snapshotLocation).Format(cashflowDayLayout); *s.Status.DataStopsAt != want {
+		t.Fatalf("status.data_stops_at %q, want the day of last_completed_at %q", *s.Status.DataStopsAt, want)
 	}
 	placeholder := goldenSyncStamp
 	s.Status.LastCompletedAt = &placeholder
+	date := goldenSyncDate
+	s.Status.DataStopsAt = &date
 	if s.Status.LastTerminal == nil {
 		t.Fatal("status.last_terminal is unset after the sync")
 	}
@@ -179,6 +193,54 @@ func TestCashflowGoldenDatasetCoverage(t *testing.T) {
 	}
 	if withAmount == 0 {
 		t.Error("no row has an amount in account currency")
+	}
+	wantClass := map[string]string{
+		"gold-11-salary":           sourceSalary,
+		"gold-11-provider-company": sourceRSU,
+		"gold-11-provider-account": sourceRSU,
+		"gold-11-provider-out":     sourceProviderOut,
+		"gold-11-own-out":          sourceOwnConnected,
+		"gold-11-own-in":           sourceOwnConnected,
+		"gold-11-marketplace":      sourceOtherIncome,
+		"gold-11-sav-savings-out":  sourceOwnConnected,
+	}
+	for id, want := range wantClass {
+		var got string
+		if err := svc.DB.QueryRowContext(context.Background(), `SELECT source_class FROM transactions WHERE id = ?`, id).Scan(&got); err != nil {
+			t.Fatalf("source class of %s: %v", id, err)
+		}
+		if got != want {
+			t.Errorf("row %s has source class %q, want %q", id, got, want)
+		}
+	}
+	var foreignCurrency string
+	var foreignAmount sql.NullFloat64
+	if err := svc.DB.QueryRowContext(context.Background(),
+		`SELECT currency, amount_account_currency FROM transactions WHERE id = ?`, "gold-11-foreign").Scan(&foreignCurrency, &foreignAmount); err != nil {
+		t.Fatalf("read foreign row: %v", err)
+	}
+	if foreignCurrency == "BRL" || !foreignAmount.Valid {
+		t.Errorf("foreign row has currency %q and account amount valid=%v, want a non-BRL currency and an account amount", foreignCurrency, foreignAmount.Valid)
+	}
+	var noCurrency string
+	if err := svc.DB.QueryRowContext(context.Background(), `SELECT currency FROM transactions WHERE id = ?`, "gold-11-no-currency").Scan(&noCurrency); err != nil {
+		t.Fatalf("read row without currency: %v", err)
+	}
+	if noCurrency != "BRL" {
+		t.Errorf("row without currency is stored as %q, want the BRL default the golden records", noCurrency)
+	}
+	summary, err := svc.CashflowSummary(context.Background())
+	if err != nil {
+		t.Fatalf("CashflowSummary: %v", err)
+	}
+	partial := false
+	for _, m := range summary.Months {
+		if m.AccountsCovered > 0 && m.AccountsCovered < m.AccountsInScope {
+			partial = true
+		}
+	}
+	if !partial {
+		t.Error("no month is covered by only some accounts")
 	}
 	if err := svc.DB.QueryRowContext(context.Background(),
 		`SELECT COUNT(*) FROM transactions WHERE status = 'PENDING'`).Scan(&pending); err != nil {
