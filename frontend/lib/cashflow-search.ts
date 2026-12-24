@@ -1,6 +1,6 @@
 import { rowTags } from "./cashflow-drilldown";
 import { formatBrl } from "./cashflow-format";
-import { BUCKET, type CashflowTransaction } from "./cashflow-types";
+import { BUCKET, type CashflowBucket, type CashflowTransaction } from "./cashflow-types";
 
 export const SEARCH_PAGE_SIZE = 100;
 
@@ -34,12 +34,16 @@ export function titleWords(text: string): string {
 }
 
 // Committed and not-counted-yet rows keep their own label; other buckets read as their name.
-export function howItCounts(item: CashflowTransaction): string {
+export function countsLabel(outcome: { bucket: CashflowBucket; category: string; sub: string }): string {
   let head: string;
-  if (item.bucket === BUCKET.COMMITTED) head = SEARCH_LABEL.COMMITTED;
-  else if (item.bucket === BUCKET.NOT_COUNTED_YET) head = SEARCH_LABEL.NOT_COUNTED_YET;
-  else head = titleWords(item.bucket);
-  return [head, titleWords(item.category), titleWords(item.sub)].filter((part) => part !== "").join(" · ");
+  if (outcome.bucket === BUCKET.COMMITTED) head = SEARCH_LABEL.COMMITTED;
+  else if (outcome.bucket === BUCKET.NOT_COUNTED_YET) head = SEARCH_LABEL.NOT_COUNTED_YET;
+  else head = titleWords(outcome.bucket);
+  return [head, titleWords(outcome.category), titleWords(outcome.sub)].filter((part) => part !== "").join(" · ");
+}
+
+export function howItCounts(item: CashflowTransaction): string {
+  return countsLabel(item);
 }
 
 export type SearchRowView = {

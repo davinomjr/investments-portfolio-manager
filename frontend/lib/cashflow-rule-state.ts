@@ -20,6 +20,8 @@ export type RuleFormState = {
   revision: number;
   // Counts reloads and preview retries. It is part of the preview key, so each one runs the preview again.
   generation: number;
+  // Counts accepted preview answers; each one gets its own seq, even for the same key.
+  answers: number;
   preview: PreviewState | null;
   saving: boolean;
   // Set after a stale revision until the rule is read again: Save stays off.
@@ -50,6 +52,7 @@ export function initialRuleForm(rule: CashflowRuleView, draft: RuleDraft): RuleF
     draft,
     revision: rule.revision,
     generation: 0,
+    answers: 0,
     preview: null,
     saving: false,
     stale: false,
@@ -60,7 +63,7 @@ export function initialRuleForm(rule: CashflowRuleView, draft: RuleDraft): RuleF
 
 // The state of a create that applies to one transaction. Its draft carries the row, so its preview key names the row.
 export function initialCreateForm(draft: RuleDraft): RuleFormState {
-  return { ruleId: null, draft, revision: 0, generation: 0, preview: null, saving: false, stale: false, terminal: false, error: null };
+  return { ruleId: null, draft, revision: 0, generation: 0, answers: 0, preview: null, saving: false, stale: false, terminal: false, error: null };
 }
 
 // The key of the draft as it stands, or "" when the draft is not ready to preview.
@@ -86,7 +89,8 @@ export function reduceRuleForm(state: RuleFormState, action: RuleFormAction, cat
       return { ...state, draft: action.draft, error: state.terminal ? state.error : null };
     case "previewReady":
       if (!isCurrent(state, action.key, categories)) return state;
-      return { ...state, preview: { key: action.key, status: "ready", preview: action.preview } };
+      const seq = state.answers + 1;
+      return { ...state, answers: seq, preview: { key: action.key, seq, status: "ready", preview: action.preview } };
     case "previewFailed":
       if (!isCurrent(state, action.key, categories)) return state;
       return { ...state, preview: { key: action.key, status: "failed", message: action.message } };
@@ -95,6 +99,8 @@ export function reduceRuleForm(state: RuleFormState, action: RuleFormAction, cat
       return { ...state, preview: null, draft: { ...state.draft, newCategory: markNewCategoryTaken(state.draft.newCategory) } };
     }
     case "retry":
+      // A retry while a save is in flight or the form has ended would start a preview that no screen can use.
+      if (state.saving || state.terminal) return state;
       return { ...state, generation: state.generation + 1, preview: null, error: null };
     case "saveStart":
       return { ...state, saving: true, error: null };

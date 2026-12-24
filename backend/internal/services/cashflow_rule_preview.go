@@ -422,5 +422,5 @@ func cashflowPreviewRows(matched []int, inputs []cashflowInput, before, after []
 }
 
 func cashflowPreviewOutcome(r cashflowResult) models.CashflowRulePreviewOutcome {
-	return models.CashflowRulePreviewOutcome{Bucket: string(r.Bucket), Category: r.Category, Month: r.EffectiveMonth}
+	return models.CashflowRulePreviewOutcome{Bucket: string(r.Bucket), Sub: r.Sub, Category: r.Category, Month: r.EffectiveMonth}
 }

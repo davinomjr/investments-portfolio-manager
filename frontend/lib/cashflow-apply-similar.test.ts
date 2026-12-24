@@ -69,6 +69,7 @@ function preview(changes: Partial<CashflowRulePreview> = {}): CashflowRulePrevie
     changed_months: 1,
     keep_manual_edit: 0,
     months: [],
+    rows: { page: 1, page_size: 100, total: 0, items: [] },
     transaction_decided: true,
     transaction_reason: null,
     ...changes,

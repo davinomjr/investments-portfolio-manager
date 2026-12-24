@@ -438,9 +438,11 @@ type CashflowRulePreviewRow struct {
 	After       CashflowRulePreviewOutcome `json:"after"`
 }
 
-// CashflowRulePreviewOutcome is where a row lands: its bucket, category and effective month.
+// CashflowRulePreviewOutcome is where a row lands: its bucket, sub (for a move or investment, the type), category
+// and effective month. Sub is what tells apart two outcomes in the same bucket, such as two kinds of move.
 type CashflowRulePreviewOutcome struct {
 	Bucket   string `json:"bucket"`
+	Sub      string `json:"sub"`
 	Category string `json:"category"`
 	Month    string `json:"month"`
 }

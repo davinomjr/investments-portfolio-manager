@@ -2,6 +2,7 @@
 
 import { useId } from "react";
 import { PreviewBody } from "@/components/cashflow-rule-form";
+import { previewCashflowRule } from "@/lib/cashflow-client";
 import { APPLY_SIMILAR_LABEL, APPLY_SIMILAR_MATCH_LABEL } from "@/lib/cashflow-apply-similar";
 import { CONTROL_CLASS, FIELD_LABEL_CLASS, MUTED_TEXT_CLASS } from "@/lib/cashflow-style";
 import type { CashflowRulePreview } from "@/lib/cashflow-types";
@@ -17,6 +18,8 @@ export function CashflowApplySimilar({
   notice,
   match,
   ready,
+  answerId,
+  request,
   failedMessage,
   hasBody,
   disabled,
@@ -29,6 +32,8 @@ export function CashflowApplySimilar({
   notice: string | null;
   match: string;
   ready: CashflowRulePreview | null;
+  answerId: string;
+  request: Parameters<typeof previewCashflowRule>[0] | null;
   failedMessage: string | null;
   hasBody: boolean;
   disabled: boolean;
@@ -87,7 +92,15 @@ export function CashflowApplySimilar({
             <h3 id={previewId} className="text-sm font-semibold">
               {PREVIEW_HEADING}
             </h3>
-            <PreviewBody hasBody={hasBody} ready={ready} failedMessage={failedMessage} onRetry={onRetry} disabled={disabled} />
+            <PreviewBody
+              hasBody={hasBody}
+              ready={ready}
+              answerId={answerId}
+              request={request}
+              failedMessage={failedMessage}
+              onRetry={onRetry}
+              disabled={disabled}
+            />
           </section>
         </>
       ) : null}

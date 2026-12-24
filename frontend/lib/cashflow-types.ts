@@ -445,6 +445,32 @@ export type CashflowRulePreviewOverlap = {
   newer_rules_win_rows: number;
 };
 
+export type CashflowRulePreviewOutcome = {
+  bucket: CashflowBucket;
+  // The move or investment type, empty when the bucket has none.
+  sub: string;
+  category: string;
+  month: string;
+};
+
+export type CashflowRulePreviewRow = {
+  id: string;
+  date: string;
+  description: string;
+  manual_edit: boolean;
+  changed: boolean;
+  before: CashflowRulePreviewOutcome;
+  after: CashflowRulePreviewOutcome;
+};
+
+// One page of the rows the draft text matches, newest first.
+export type CashflowRulePreviewRows = {
+  page: number;
+  page_size: number;
+  total: number;
+  items: CashflowRulePreviewRow[];
+};
+
 // POST /cashflow/rules/preview for a create or an edit. Overlap is set for both; Delete is not used here.
 export type CashflowRulePreview = {
   account_type: string;
@@ -460,6 +486,7 @@ export type CashflowRulePreview = {
   // The text to offer for the named row when the draft has none.
   suggested_match?: string;
   months: CashflowRulePreviewMonth[];
+  rows: CashflowRulePreviewRows;
   overlap?: CashflowRulePreviewOverlap;
 };
 

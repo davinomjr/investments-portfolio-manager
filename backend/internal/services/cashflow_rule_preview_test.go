@@ -722,3 +722,35 @@ func TestPreviewCashflowRuleUsesClearedEdit(t *testing.T) {
 		t.Fatalf("keep_manual_edit = %d, want 2 (the named row's edit is cleared, not kept)", preview.KeepManualEdit)
 	}
 }
+
+// Two moves in the same bucket differ only by sub; the outcome must carry it so the form can tell them apart.
+func TestCashflowPreviewOutcomeCarriesSub(t *testing.T) {
+	tests := []struct {
+		name   string
+		result cashflowResult
+		want   models.CashflowRulePreviewOutcome
+	}{
+		{
+			name:   "own transfer",
+			result: cashflowResult{Bucket: bucketMove, Sub: "own_transfer", EffectiveMonth: "2026-03"},
+			want:   models.CashflowRulePreviewOutcome{Bucket: string(bucketMove), Sub: "own_transfer", Month: "2026-03"},
+		},
+		{
+			name:   "investment",
+			result: cashflowResult{Bucket: bucketMove, Sub: "investment_in", Category: "", EffectiveMonth: "2026-03"},
+			want:   models.CashflowRulePreviewOutcome{Bucket: string(bucketMove), Sub: "investment_in", Month: "2026-03"},
+		},
+		{
+			name:   "spending keeps its category and no sub",
+			result: cashflowResult{Bucket: bucketSpending, Category: "Fake Groceries", EffectiveMonth: "2026-04"},
+			want:   models.CashflowRulePreviewOutcome{Bucket: string(bucketSpending), Category: "Fake Groceries", Month: "2026-04"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := cashflowPreviewOutcome(tt.result); got != tt.want {
+				t.Fatalf("outcome = %+v, want %+v", got, tt.want)
+			}
+		})
+	}
+}

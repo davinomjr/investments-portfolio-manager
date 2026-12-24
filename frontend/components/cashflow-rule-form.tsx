@@ -2,6 +2,8 @@
 
 import { useEffect, useId, useMemo, useReducer, useRef, type ReactNode } from "react";
 import { CashflowNewCategory } from "@/components/cashflow-new-category";
+import { CashflowPreviewDetails } from "@/components/cashflow-preview-details";
+import { previewAnswerId } from "@/lib/cashflow-preview-rows";
 import { CashflowSidePanel } from "@/components/cashflow-side-panel";
 import { useCashflowOverrides } from "@/components/cashflow-override-context";
 import { fetchCashflowRules, previewCashflowRule, updateCashflowRule } from "@/lib/cashflow-client";
@@ -371,6 +373,8 @@ export function CashflowRuleForm({
           <PreviewBody
             hasBody={body !== null}
             ready={ready}
+            answerId={previewMatchesDraft(preview, key) ? previewAnswerId(key, preview.seq) : ""}
+            request={body === null ? null : previewBody(rule.id, body)}
             failedMessage={failedMessage}
             onRetry={() => dispatch({ type: "retry" })}
             disabled={locked}
@@ -389,12 +393,17 @@ export function CashflowRuleForm({
 export function PreviewBody({
   hasBody,
   ready,
+  answerId,
+  request,
   failedMessage,
   onRetry,
   disabled,
 }: {
   hasBody: boolean;
   ready: CashflowRulePreview | null;
+  // Names the accepted answer ready came from ("" when none); the body re-requests its rows pages.
+  answerId: string;
+  request: Parameters<typeof previewCashflowRule>[0] | null;
   failedMessage: string | null;
   onRetry: () => void;
   disabled: boolean;
@@ -414,12 +423,15 @@ export function PreviewBody({
   }
   if (ready === null) return <p className={`mt-2 text-sm ${MUTED_TEXT_CLASS}`}>{RULE_PREVIEW_PENDING_TEXT}</p>;
   return (
-    <ul className="mt-2 flex list-none flex-col gap-1 text-sm">
-      {previewLines(ready).map((line) => (
-        <li key={line} className="break-words">
-          {line}
-        </li>
-      ))}
-    </ul>
+    <div className="mt-2 flex min-w-0 flex-col gap-3">
+      <ul className="flex list-none flex-col gap-1 text-sm">
+        {previewLines(ready).map((line) => (
+          <li key={line} className="break-words">
+            {line}
+          </li>
+        ))}
+      </ul>
+      {request === null ? null : <CashflowPreviewDetails key={answerId} answerId={answerId} preview={ready} request={request} onRerun={onRetry} />}
+    </div>
   );
 }

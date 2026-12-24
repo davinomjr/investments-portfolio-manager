@@ -35,7 +35,7 @@ function storedRule(changes: Partial<CashflowRuleView> = {}): CashflowRuleView {
 }
 
 function preview(changes: Partial<CashflowRulePreview> = {}): CashflowRulePreview {
-  return { account_type: "BANK", matches: 1, total: 5, changed: 0, changed_months: 0, keep_manual_edit: 0, months: [], ...changes };
+  return { account_type: "BANK", matches: 1, total: 5, changed: 0, changed_months: 0, keep_manual_edit: 0, months: [], rows: { page: 1, page_size: 100, total: 0, items: [] }, ...changes };
 }
 
 // A form open on a stored rule with a draft that is ready to preview.
@@ -241,5 +241,36 @@ describe("edits", () => {
   it("emptyRuleDraft has no preview key until it is complete", () => {
     const state = initialRuleForm(storedRule(), emptyRuleDraft());
     expect(previewKeyFor(state, CATEGORIES)).toBe("");
+  });
+});
+
+describe("accepted preview answers", () => {
+  it("gives two answers for the same draft different seq values", () => {
+    const first = readyForm(openForm());
+    const key = previewKeyFor(first, CATEGORIES);
+    const again = run(first, { type: "previewReady", key, preview: preview({ changed: 2 }) });
+    expect(first.preview?.status).toBe("ready");
+    expect(again.preview?.status).toBe("ready");
+    expect(again.preview?.key).toBe(first.preview?.key);
+    expect(again.preview?.status === "ready" && first.preview?.status === "ready" ? again.preview.seq !== first.preview.seq : false).toBe(true);
+  });
+
+  it("ignores an answer for a key that is no longer current, so it takes no seq", () => {
+    const state = openForm();
+    const stale = run(state, { type: "retry" });
+    const after = run(stale, { type: "previewReady", key: previewKeyFor(state, CATEGORIES), preview: preview() });
+    expect(after.answers).toBe(stale.answers);
+  });
+});
+
+describe("retry while a save is in flight or the form ended", () => {
+  it("is ignored while saving", () => {
+    const saving = run(openForm(), { type: "saveStart" });
+    expect(run(saving, { type: "retry" })).toBe(saving);
+  });
+
+  it("is ignored once the form is terminal", () => {
+    const gone = run(openForm(), { type: "gone" });
+    expect(run(gone, { type: "retry" })).toBe(gone);
   });
 });
