@@ -62,20 +62,31 @@ type cashflowClassified struct {
 // loadCashflow reads the in-scope accounts and transactions. Scope is PluggyItemIDs,
 // so an empty list yields no accounts and no inputs.
 func (s *Service) loadCashflow(ctx context.Context) (cashflowData, error) {
+	return s.loadCashflowOn(ctx, s.DB)
+}
+
+// cashflowRowsQuerier is *sql.DB or *sql.Conn. A rule save reads the whole state on its locked connection,
+// because the pool holds one connection and a read through it would wait forever.
+type cashflowRowsQuerier interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+}
+
+// loadCashflowOn is loadCashflow over q.
+func (s *Service) loadCashflowOn(ctx context.Context, q cashflowRowsQuerier) (cashflowData, error) {
 	today := s.pluggyNow().In(snapshotLocation).Format(cashflowDayLayout)
-	classes, err := s.loadCashflowClasses(ctx)
+	classes, err := loadCashflowClassesOn(ctx, q)
 	if err != nil {
 		return cashflowData{}, err
 	}
-	seed, err := s.loadCashflowSeedCategories(ctx)
+	seed, err := loadCashflowSeedCategoriesOn(ctx, q)
 	if err != nil {
 		return cashflowData{}, err
 	}
-	spending, income, err := s.loadCashflowCategoryKinds(ctx)
+	spending, income, err := cashflowCategoryKindsOn(ctx, q)
 	if err != nil {
 		return cashflowData{}, err
 	}
-	statuses, err := db.LoadCashflowRuleStatuses(ctx, s.DB)
+	statuses, err := db.LoadCashflowRuleStatuses(ctx, q)
 	if err != nil {
 		return cashflowData{}, fmt.Errorf("load cashflow rules: %w", err)
 	}
@@ -88,10 +99,10 @@ func (s *Service) loadCashflow(ctx context.Context) (cashflowData, error) {
 	}
 	placeholders, args := cashflowInScope(items)
 
-	if data.Accounts, err = s.loadCashflowAccounts(ctx, placeholders, args); err != nil {
+	if data.Accounts, err = loadCashflowAccountsOn(ctx, q, placeholders, args); err != nil {
 		return cashflowData{}, err
 	}
-	if data.Inputs, err = s.loadCashflowInputs(ctx, placeholders, args, data); err != nil {
+	if data.Inputs, err = loadCashflowInputsOn(ctx, q, placeholders, args, data); err != nil {
 		return cashflowData{}, err
 	}
 	return data, nil
@@ -106,7 +117,11 @@ func cashflowInScope(items []string) (string, []any) {
 }
 
 func (s *Service) loadCashflowClasses(ctx context.Context) (map[string]cashflowClassEntry, error) {
-	rows, err := s.DB.QueryContext(ctx, cashflowClassMapSQL)
+	return loadCashflowClassesOn(ctx, s.DB)
+}
+
+func loadCashflowClassesOn(ctx context.Context, q cashflowRowsQuerier) (map[string]cashflowClassEntry, error) {
+	rows, err := q.QueryContext(ctx, cashflowClassMapSQL)
 	if err != nil {
 		return nil, fmt.Errorf("query cashflow category map: %w", err)
 	}
@@ -126,8 +141,8 @@ func (s *Service) loadCashflowClasses(ctx context.Context) (map[string]cashflowC
 	return out, nil
 }
 
-func (s *Service) loadCashflowSeedCategories(ctx context.Context) (map[string]bool, error) {
-	rows, err := s.DB.QueryContext(ctx, cashflowSeedNamesSQL)
+func loadCashflowSeedCategoriesOn(ctx context.Context, q cashflowRowsQuerier) (map[string]bool, error) {
+	rows, err := q.QueryContext(ctx, cashflowSeedNamesSQL)
 	if err != nil {
 		return nil, fmt.Errorf("query cashflow categories: %w", err)
 	}
@@ -146,8 +161,8 @@ func (s *Service) loadCashflowSeedCategories(ctx context.Context) (map[string]bo
 	return out, nil
 }
 
-func (s *Service) loadCashflowAccounts(ctx context.Context, placeholders string, args []any) ([]cashflowAccount, error) {
-	rows, err := s.DB.QueryContext(ctx, fmt.Sprintf(cashflowAccountsSQL, placeholders), args...)
+func loadCashflowAccountsOn(ctx context.Context, q cashflowRowsQuerier, placeholders string, args []any) ([]cashflowAccount, error) {
+	rows, err := q.QueryContext(ctx, fmt.Sprintf(cashflowAccountsSQL, placeholders), args...)
 	if err != nil {
 		return nil, fmt.Errorf("query cashflow accounts: %w", err)
 	}
@@ -166,8 +181,8 @@ func (s *Service) loadCashflowAccounts(ctx context.Context, placeholders string,
 	return out, nil
 }
 
-func (s *Service) loadCashflowInputs(ctx context.Context, placeholders string, args []any, data cashflowData) ([]cashflowInput, error) {
-	rows, err := s.DB.QueryContext(ctx, fmt.Sprintf(cashflowTransactionsSQL, placeholders), args...)
+func loadCashflowInputsOn(ctx context.Context, q cashflowRowsQuerier, placeholders string, args []any, data cashflowData) ([]cashflowInput, error) {
+	rows, err := q.QueryContext(ctx, fmt.Sprintf(cashflowTransactionsSQL, placeholders), args...)
 	if err != nil {
 		return nil, fmt.Errorf("query cashflow transactions: %w", err)
 	}

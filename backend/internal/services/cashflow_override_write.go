@@ -33,6 +33,8 @@ const (
 	// The stored flag is 1 or NULL: un-reviewing removes the row's mark rather than storing 0.
 	cashflowReviewedStored = 1
 
+	cashflowBeginImmediateSQL = `BEGIN IMMEDIATE`
+	cashflowCommitSQL         = `COMMIT`
 	cashflowCategoryKindsSQL  = `SELECT name, kind FROM cashflow_category_kinds`
 	cashflowOverrideReadSQL   = `SELECT category, month_offset, kind, reviewed, move_type FROM transaction_overrides WHERE transaction_id = ?`
 	cashflowOverrideDeleteSQL = `DELETE FROM transaction_overrides WHERE transaction_id = ?`
@@ -163,14 +165,14 @@ func (s *Service) writeCashflowOverrideTx(ctx context.Context, id string, p Cash
 	defer func() { _ = conn.Close() }()
 
 	// BEGIN IMMEDIATE takes the write lock before the first read, so a concurrent writer waits out busy_timeout.
-	if _, err := conn.ExecContext(ctx, `BEGIN IMMEDIATE`); err != nil {
+	if _, err := conn.ExecContext(ctx, cashflowBeginImmediateSQL); err != nil {
 		return fmt.Errorf("begin override write: %w", err)
 	}
 	if err := s.applyCashflowOverrideLocked(ctx, conn, id, p, in); err != nil {
 		rollbackCashflowOverride(conn)
 		return err
 	}
-	if _, err := conn.ExecContext(ctx, `COMMIT`); err != nil {
+	if _, err := conn.ExecContext(ctx, cashflowCommitSQL); err != nil {
 		rollbackCashflowOverride(conn)
 		return fmt.Errorf("commit override write: %w", err)
 	}

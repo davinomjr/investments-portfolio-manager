@@ -57,6 +57,7 @@ func New(svc *services.Service, cfg config.Config) http.Handler {
 	authed.HandleFunc("GET /cashflow/summary", server.handleCashflowSummary)
 	authed.HandleFunc("GET /cashflow/transactions", server.handleCashflowTransactions)
 	authed.HandleFunc("GET /cashflow/rules", server.handleCashflowRules)
+	authed.HandleFunc("POST /cashflow/rules", server.handleCashflowRuleCreate)
 	authed.HandleFunc("GET /cashflow/review", server.handleCashflowReview)
 	authed.HandleFunc("GET /cashflow/search", server.handleCashflowSearch)
 	authed.HandleFunc("PATCH /transactions/{id}/override", server.handleCashflowOverride)
