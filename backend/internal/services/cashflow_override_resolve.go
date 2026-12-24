@@ -67,6 +67,8 @@ func cashflowResolveOverride(cur cashflowOverrideState, p cashflowOverridePatch,
 
 	notCounted := ctx.NaturalKind == ""
 	noKind := fields.Kind == nil
+	// A row with no kind that is not counted can't be marked reviewed, unless it has no amount in reais.
+	unkinded := notCounted && noKind && !ctx.NoAmount
 	res := cashflowOverrideState{
 		Category:    fields.Category,
 		MonthOffset: fields.MonthOffset,
@@ -83,16 +85,16 @@ func cashflowResolveOverride(cur cashflowOverrideState, p cashflowOverridePatch,
 		case p.Reviewed.Null || !p.Reviewed.Value:
 			// false is never stored: un-reviewing removes the flag.
 			res.Reviewed = nil
-		case notCounted && noKind:
+		case unkinded:
 			return cashflowOverrideState{}, false, errOverrideReviewedNeedsKind
 		default:
 			res.Reviewed = reviewedMark()
 		}
-	} else if writeSetsField(p) && !(notCounted && noKind) {
+	} else if writeSetsField(p) && !unkinded {
 		res.Reviewed = reviewedMark()
 	}
 
-	if notCounted && noKind {
+	if unkinded {
 		res.Reviewed = nil
 	}
 

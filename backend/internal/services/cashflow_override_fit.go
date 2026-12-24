@@ -31,7 +31,9 @@ type cashflowOverrideContext struct {
 	// kind with no owner category. Kind rows take no rule, so it is the seed mapping.
 	KindCategory string
 	// RuleDecides reports that a rule would decide the row once its kind and category are cleared.
-	RuleDecides        bool
+	RuleDecides bool
+	// NoAmount is set for a row with no amount in reais, which takes no kind but can be reviewed.
+	NoAmount           bool
 	SpendingCategories map[string]bool
 	IncomeCategories   map[string]bool
 	// MoveTypes are the move types the row takes; CardPurchase allows an untyped move.

@@ -56,7 +56,8 @@ func cashflowCategoryUnfit(c cashflowClassified) bool {
 // reviewed mark does not count, so it stays queued until the owner gives it a kind.
 func cashflowNotCountedNoKind(c cashflowClassified) bool {
 	o := c.Input.Override
-	return c.Result.Bucket == bucketNotCounted && (o == nil || o.Kind == nil)
+	// A row with no amount in reais takes no kind; its reviewed mark decides its queue membership.
+	return c.Result.Bucket == bucketNotCounted && !c.Result.NoAmount && (o == nil || o.Kind == nil)
 }
 
 // cashflowInReview decides queue membership for one classified row. A reviewed row leaves
