@@ -11,6 +11,7 @@ const foreignOwnForeignDoc = "222.222.222-22"
 // on the BRL account. The control row pays the BRL account's own document and is an own transfer.
 func TestAccountsJobForeignAccountDocumentStaysOutOfOwnSet(t *testing.T) {
 	env := newAccountsJobEnv(t, accJobItemA, accJobItemB)
+	env.svc.SetRatesBaseURL(goldRatesDown(t))
 	accountsJobWorld(env)
 	env.fake.configure(func(f *accountsJobFake) {
 		f.accountsBody[accJobItemB] = accountsJobPage(fmt.Sprintf(
