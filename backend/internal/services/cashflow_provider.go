@@ -1,7 +1,9 @@
 package services
 
 import (
+	"context"
 	"database/sql"
+	"errors"
 	"strings"
 	"time"
 )
@@ -56,4 +58,22 @@ func (s *Service) providerOutageFetch(itemID string, lastFetch sql.NullString) b
 		return true
 	}
 	return s.pluggyNow().Sub(last) > pluggyTxWindowDays*24*time.Hour
+}
+
+// providerFetchMarksComplete reports whether a transactions fetch of the item may count as its complete history. The
+// provider item counts only in a run where Pluggy reports it UPDATED and healthy: a load still in progress returns a
+// partial history, and a later windowed sync would never read the rest.
+func (s *Service) providerFetchMarksComplete(ctx context.Context, itemID string) (bool, error) {
+	if s.Config.Cashflow.ProviderItemID == "" || itemID != s.Config.Cashflow.ProviderItemID {
+		return true, nil
+	}
+	var status, healthError string
+	err := s.DB.QueryRowContext(ctx, `SELECT COALESCE(status, ''), COALESCE(health_error, '') FROM pluggy_items WHERE item_id = ?`, itemID).Scan(&status, &healthError)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return status == pluggyItemUpdated && healthError == "", nil
 }

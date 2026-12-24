@@ -75,6 +75,10 @@ func (s *Service) syncPluggyAccountTransactions(ctx context.Context, client *htt
 	if !fullHistory && s.providerOutageFetch(itemID, lastCompleteFetch) {
 		fullHistory = true
 	}
+	markComplete, err := s.providerFetchMarksComplete(ctx, itemID)
+	if err != nil {
+		return result, errPluggyTransactionsWindow
+	}
 	result.FullHistory = fullHistory
 	if fullHistory {
 		result.DateFrom = ""
@@ -146,14 +150,25 @@ func (s *Service) syncPluggyAccountTransactions(ctx context.Context, client *htt
 		result.Deleted = int(deleted)
 
 		// Recorded on every successful fetch, so the provider outage rule measures days since a fetch that worked, not since a run.
-		if _, err := tx.ExecContext(writeCtx, `UPDATE accounts SET last_complete_fetch_at = ? WHERE id = ?`, runAt, accountID); err != nil {
-			result.Processed = 0
-			result.Deleted = 0
-			result.HistoryRecorded = false
-			return result, errPluggyTransactionsUpsert
+		if markComplete {
+			if _, err := tx.ExecContext(writeCtx, `UPDATE accounts SET last_complete_fetch_at = ? WHERE id = ?`, runAt, accountID); err != nil {
+				result.Processed = 0
+				result.Deleted = 0
+				result.HistoryRecorded = false
+				return result, errPluggyTransactionsUpsert
+			}
 		}
 
-		if result.FullHistory {
+		if result.FullHistory && !markComplete {
+			// The rows stay, but the next sync must fetch the full history again.
+			if _, err := tx.ExecContext(writeCtx, `UPDATE accounts SET history_complete_at = NULL WHERE id = ?`, accountID); err != nil {
+				result.Processed = 0
+				result.Deleted = 0
+				result.HistoryRecorded = false
+				return result, errPluggyTransactionsUpsert
+			}
+		}
+		if result.FullHistory && markComplete {
 			// COALESCE keeps the first completion stamp; a later full fetch only replaces history_complete_at.
 			res, err := tx.ExecContext(writeCtx, `UPDATE accounts SET history_complete_at = ?, history_first_complete_at = COALESCE(history_first_complete_at, ?) WHERE id = ?`, runAt, runAt, accountID)
 			if err != nil {
