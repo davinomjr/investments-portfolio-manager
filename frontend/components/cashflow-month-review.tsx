@@ -1,13 +1,16 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
+import { CashflowInvestedPanel, InvestedFigureButton } from "@/components/cashflow-invested-panel";
 import { Money } from "@/components/money";
 import { formatMonthLong } from "@/lib/cashflow-format";
 import { MUTED_TEXT_CLASS } from "@/lib/cashflow-style";
 import {
+  REVIEW_CARD_TITLE,
   defaultMonth,
   incomeRows,
   reviewCards,
+  reviewInvestedTotals,
   splitNote,
   splitRows,
   type MonthReviewLiquidity,
@@ -63,14 +66,27 @@ export function CashflowMonthReview({ monthKeys, monthReview, outputs, liquidity
       {review === undefined ? (
         <p className={`break-words text-sm ${MUTED_TEXT_CLASS}`}>{NO_DATA_TEXT}</p>
       ) : (
-        <MonthReviewBody review={review} outputs={outputs} liquidity={liquidity} />
+        <MonthReviewBody key={month} month={month} review={review} outputs={outputs} liquidity={liquidity} />
       )}
     </div>
   );
 }
 
-function MonthReviewBody({ review, outputs, liquidity }: { review: MonthReview; outputs: MonthReviewOutputs; liquidity: MonthReviewLiquidity }) {
+function MonthReviewBody({
+  month,
+  review,
+  outputs,
+  liquidity,
+}: {
+  month: string;
+  review: MonthReview;
+  outputs: MonthReviewOutputs;
+  liquidity: MonthReviewLiquidity;
+}) {
+  const [investedOpen, setInvestedOpen] = useState(false);
   const cards = reviewCards(review, outputs, liquidity);
+  // Null when the month's outputs lack the fields: the figure stays plain text and has no panel.
+  const invested = reviewInvestedTotals(outputs, month);
 
   return (
     <>
@@ -79,7 +95,13 @@ function MonthReviewBody({ review, outputs, liquidity }: { review: MonthReview; 
           <article key={card.title} className="flex min-w-0 flex-col gap-2 rounded-2xl border border-white/10 bg-white/5 p-4">
             <p className={`break-words text-xs uppercase tracking-[0.2em] ${MUTED_TEXT_CLASS}`}>{card.title}</p>
             <p className="break-words text-xl font-semibold leading-tight sm:text-2xl">
-              {card.valueMoney ? <Money>{card.value}</Money> : card.value}
+              {card.title === REVIEW_CARD_TITLE.INVESTED && invested !== null ? (
+                <InvestedFigureButton title={card.title} value={card.value} onOpen={() => setInvestedOpen(true)} />
+              ) : card.valueMoney ? (
+                <Money>{card.value}</Money>
+              ) : (
+                card.value
+              )}
             </p>
             {card.detail !== null ? <p className={`break-words text-xs ${MUTED_TEXT_CLASS}`}>{card.detail}</p> : null}
           </article>
@@ -95,6 +117,10 @@ function MonthReviewBody({ review, outputs, liquidity }: { review: MonthReview; 
           <p className={`break-words text-xs ${MUTED_TEXT_CLASS}`}>{splitNote(review.split)}</p>
         </ReviewPanel>
       </div>
+
+      {investedOpen && invested !== null ? (
+        <CashflowInvestedPanel key={month} scope={{ month }} totals={invested} onClose={() => setInvestedOpen(false)} />
+      ) : null}
     </>
   );
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { ChevronRight } from "lucide-react";
 import { CashflowOverridePanel } from "@/components/cashflow-override-panel";
 import { CashflowSidePanel } from "@/components/cashflow-side-panel";
 import { CashflowTransactionTable, useCashflowTransactionList, type CashflowTransactionList } from "@/components/cashflow-transaction-list";
@@ -16,8 +17,24 @@ import {
   type InvestedSide,
   type InvestedTotals,
 } from "@/lib/cashflow-invested";
-import { MUTED_TEXT_CLASS } from "@/lib/cashflow-style";
+import { HOVER_BUTTON_CLASS, MUTED_TEXT_CLASS } from "@/lib/cashflow-style";
 import type { CashflowTransaction } from "@/lib/cashflow-types";
+
+// The sr-only card title and suffix name the figure and say it opens a list. The chevron is decorative.
+export function InvestedFigureButton({ title, value, onOpen }: { title: string; value: string; onOpen: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      className={`inline-flex max-w-full items-center gap-2 rounded-lg text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-white ${HOVER_BUTTON_CLASS}`}
+    >
+      <span className="sr-only">{title}, </span>
+      <Money>{value}</Money>
+      <span className="sr-only">{INVESTED_LABEL.OPEN_SUFFIX}</span>
+      <ChevronRight aria-hidden="true" className="h-4 w-4 shrink-0 text-white/70" />
+    </button>
+  );
+}
 
 // Takes its totals from the caller on every render, so a save-driven refresh updates them.
 // A past full month can open it with the same props, its totals read from that month's outputs.

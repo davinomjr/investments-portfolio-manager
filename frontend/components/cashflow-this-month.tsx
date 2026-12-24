@@ -1,14 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import { ChevronRight } from "lucide-react";
 import { CashflowDrilldown } from "@/components/cashflow-drilldown";
-import { CashflowInvestedPanel } from "@/components/cashflow-invested-panel";
+import { CashflowInvestedPanel, InvestedFigureButton } from "@/components/cashflow-invested-panel";
 import { Money } from "@/components/money";
 import { sectionTitleId } from "@/components/cashflow-section";
 import type { DrilldownTarget, DrilldownTotals } from "@/lib/cashflow-drilldown";
 import { INVESTED_LABEL, investedScopeOfThisMonth, investedTotals } from "@/lib/cashflow-invested";
-import { HOVER_BUTTON_CLASS, HOVER_CELL_CLASS, HOVER_ROW_CLASS, MUTED_TEXT_CLASS, TEXT_BUTTON_CLASS } from "@/lib/cashflow-style";
+import { HOVER_CELL_CLASS, HOVER_ROW_CLASS, MUTED_TEXT_CLASS, TEXT_BUTTON_CLASS } from "@/lib/cashflow-style";
 import { categoryRowsOf, cardsOf, monthsUsedNote, thisMonthHeading, usualHeader } from "@/lib/cashflow-this-month";
 import type { CategoriesReport, ThisMonth } from "@/lib/cashflow-types";
 
@@ -53,17 +52,7 @@ export function CashflowThisMonth({ thisMonth, categoriesReport }: { thisMonth: 
             <p className={`break-words text-xs uppercase tracking-[0.2em] ${MUTED_TEXT_CLASS}`}>{card.title}</p>
             <p className="break-words text-xl font-semibold leading-tight sm:text-2xl">
               {card.flows !== null && invested !== null ? (
-                // The sr-only card title and suffix name the figure and say it opens a list. The chevron is decorative.
-                <button
-                  type="button"
-                  onClick={() => setInvestedOpen(true)}
-                  className={`inline-flex max-w-full items-center gap-2 rounded-lg text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-white ${HOVER_BUTTON_CLASS}`}
-                >
-                  <span className="sr-only">{card.title}, </span>
-                  <Money>{card.value}</Money>
-                  <span className="sr-only">{INVESTED_LABEL.OPEN_SUFFIX}</span>
-                  <ChevronRight aria-hidden="true" className="h-4 w-4 shrink-0 text-white/70" />
-                </button>
+                <InvestedFigureButton title={card.title} value={card.value} onOpen={() => setInvestedOpen(true)} />
               ) : card.valueMoney ? (
                 <Money>{card.value}</Money>
               ) : (
