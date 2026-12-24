@@ -173,14 +173,24 @@ function moveTypeMissing(row: CashflowTransaction, form: OverrideForm, patch: Ov
 export function canSaveOverride(row: CashflowTransaction, form: OverrideForm, categories: OverrideCategories): boolean {
   const patch = buildOverridePatch(row, form, REVIEW_ACTION.SAVE, categories);
   if (moveTypeMissing(row, form, patch)) return false;
+  if (noAmountRefusesKind(row, patch)) return false;
   if (patch.kind === undefined && patch.category === undefined) return true;
   if (!categoryRequired(form.kind)) return typeof patch.category !== "string" || categoryOptions(form.kind, row.natural_kind, categories).includes(patch.category);
   return categoryOptions(form.kind, row.natural_kind, categories).includes(form.category);
 }
 
+// The server refuses a kind or move type on a row with no amount in reais; the form says why.
+export const NO_AMOUNT_KIND_HINT = "This row has no amount in reais, so it can't take a kind. Mark it reviewed instead.";
+
+function noAmountRefusesKind(row: CashflowTransaction, patch: OverridePatch): boolean {
+  if (row.cents !== null) return false;
+  return Boolean(patch.kind) || Boolean(patch.move_type);
+}
+
 // Hint text under the form when Save is blocked, or null when it is not.
 export function categoryHint(row: CashflowTransaction, form: OverrideForm, categories: OverrideCategories): string | null {
   if (canSaveOverride(row, form, categories)) return null;
+  if (noAmountRefusesKind(row, buildOverridePatch(row, form, REVIEW_ACTION.SAVE, categories))) return NO_AMOUNT_KIND_HINT;
   if (moveTypeMissing(row, form, buildOverridePatch(row, form, REVIEW_ACTION.SAVE, categories))) return "Choose a type for this move to save.";
   if (form.kind === NATURAL_KIND) return "Choose the kind for this category to save.";
   return "Choose a category for this kind to save.";

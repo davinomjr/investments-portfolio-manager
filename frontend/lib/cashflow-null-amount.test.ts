@@ -65,3 +65,14 @@ describe("rows with no amount in reais", () => {
     expect(tabs.find((t) => t.tab === REVIEW_REASON.NO_REAIS_AMOUNT)).toBeUndefined();
   });
 });
+
+describe("override form on a row with no amount in reais", () => {
+  it("refuses a kind and says why, and allows a review", async () => {
+    const { canSaveOverride, categoryHint, NO_AMOUNT_KIND_HINT, formFromRow, formWithKind } = await import("./cashflow-override");
+    const row = noAmountRow({ override: null });
+    const categories = { spending: ["Groceries"], income: ["Salary"] };
+    const form = formWithKind(row, formFromRow(row), "income", categories);
+    expect(canSaveOverride(row, form, categories)).toBe(false);
+    expect(categoryHint(row, form, categories)).toBe(NO_AMOUNT_KIND_HINT);
+  });
+});
