@@ -158,6 +158,15 @@ func cashflowTransactionView(r cashflowClassified, acc cashflowAccount) models.C
 		view.RuleID = &id
 		view.RuleMatch = &match
 	}
+	if c := in.Row.Conversion; c != nil {
+		dollars := c.DollarCents
+		view.DollarCents = &dollars
+		if c.HasRate {
+			rate, provisional := c.Rate, c.Provisional
+			view.Rate = &rate
+			view.RateProvisional = &provisional
+		}
+	}
 	if o := in.Override; o != nil {
 		view.Override = &models.CashflowTransactionOverride{
 			Category:    o.Category,
