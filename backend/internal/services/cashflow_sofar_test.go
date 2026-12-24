@@ -354,6 +354,7 @@ func TestCashflowSoFarInvestedAppliedMinusRedeemedIsNet(t *testing.T) {
 		cashflowSoFarRow("2026-12-22", 0, bucketMove, subInvestmentIn, "", -90000),
 		cashflowSoFarRow("2026-12-10", 0, bucketMove, subInvestmentOut, "", 12000),
 		cashflowSoFarRow("2026-12-21", 0, bucketMove, subInvestmentOut, "", 500),
+		cashflowSoFarRow("2026-12-22", 0, bucketMove, subInvestmentOut, "", 7000),
 		cashflowSoFarRow("2026-12-05", 0, bucketMove, subLiquidityIn, "", -700000),
 		cashflowSoFarRow("2026-12-06", 0, bucketMove, subLiquidityOut, "", 40000),
 	}
