@@ -56,8 +56,8 @@ func rulesScenarioSummary(t *testing.T) (models.CashflowSummary, config.Cashflow
 
 func TestRulesScenarioResolvesAndCounts(t *testing.T) {
 	s, cashflow := rulesScenarioSummary(t)
-	if len(cashflow.Rules) != 10 {
-		t.Fatalf("rules loaded = %d, want 10", len(cashflow.Rules))
+	if len(cashflow.Rules) != 11 {
+		t.Fatalf("rules loaded = %d, want 11", len(cashflow.Rules))
 	}
 	want := map[string]struct{ applied, changed bool }{
 		"subscriptions":   {true, true},
@@ -69,7 +69,8 @@ func TestRulesScenarioResolvesAndCounts(t *testing.T) {
 		"category_edit":   {false, false},
 		"protected_own":   {false, false},
 		"future_only":     {false, false},
-		"mix":             {true, true},
+		"mix_newer":       {true, false},
+		"mix":             {false, false},
 	}
 	if len(s.Rules) != len(want) {
 		t.Fatalf("summary rules = %d, want %d", len(s.Rules), len(want))
@@ -105,7 +106,8 @@ func TestRulesScenarioFacts(t *testing.T) {
 		"category_edit":   {fits: 1, edited: 1},
 		"protected_own":   {fits: 1, protected: 1},
 		"future_only":     {fits: 1, future: 1},
-		"mix":             {fits: 4, decided: 1, edited: 1, protected: 1, future: 1},
+		"mix_newer":       {fits: 4, decided: 1, edited: 1, protected: 1, future: 1},
+		"mix":             {fits: 4, edited: 1, protected: 1, future: 1, newer: 1},
 	}
 	seen := map[string]bool{}
 	for _, r := range list.Rules {

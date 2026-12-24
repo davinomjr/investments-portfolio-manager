@@ -27,6 +27,7 @@ const rulesJSON = `[` +
 	`{"id":"category_edit","match":"FAKE CATEGORY MARKER","account_type":"BANK","direction":"debit","class":"spending"},` +
 	`{"id":"protected_own","match":"own account marker","account_type":"BANK","direction":"debit","class":"spending"},` +
 	`{"id":"future_only","match":"FAKE FUTURE MARKER","account_type":"BANK","direction":"debit","class":"spending"},` +
+	`{"id":"mix_newer","match":"FAKE MIX MARKER","account_type":"BANK","direction":"debit","class":"spending"},` +
 	`{"id":"mix","match":"FAKE MIX MARKER","account_type":"BANK","direction":"debit","class":"generic_transfer"}` +
 	`]`
 
@@ -37,7 +38,7 @@ const (
 	invalidRuleMatch = "FAKE INVALID MARKER"
 	invalidAccount   = "SAVINGS"
 
-	kindOverrideSQL     = `INSERT INTO transaction_overrides(transaction_id, category, updated_at, kind) VALUES(?, '', ?, 'spending')`
+	kindOverrideSQL     = `INSERT INTO transaction_overrides(transaction_id, category, updated_at, kind) VALUES(?, '', ?, ?)`
 	categoryOverrideSQL = `INSERT INTO transaction_overrides(transaction_id, category, updated_at) VALUES(?, ?, ?)`
 	// A seed spending category, so the override is an existing category.
 	existingCategory = "Eating Out"
@@ -103,7 +104,7 @@ func addRulesRows(ctx context.Context, database *sql.DB, now time.Time) error {
 			}
 		}
 		if r.kind != "" {
-			if _, err := database.ExecContext(ctx, kindOverrideSQL, r.id, stamp); err != nil {
+			if _, err := database.ExecContext(ctx, kindOverrideSQL, r.id, stamp, r.kind); err != nil {
 				return fmt.Errorf("cashflowfake: insert rules kind override: %w", err)
 			}
 		}
