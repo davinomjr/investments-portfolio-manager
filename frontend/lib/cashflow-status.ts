@@ -11,7 +11,7 @@ import {
   GOOD_HEADING_CLASS,
   GOOD_TEXT_CLASS,
 } from "./cashflow-style";
-import { TERMINAL_STATUS, type CashflowStatus, type CashflowWarning, type WarningCode } from "./cashflow-types";
+import { TERMINAL_STATUS, WARNING_CODE, type CashflowStatus, type CashflowWarning, type WarningCode } from "./cashflow-types";
 
 export const STATUS_TONE = {
   OK: "ok",
@@ -122,11 +122,17 @@ export function banner(status: CashflowStatus): Banner | null {
   return { title, lines };
 }
 
+// Owner-facing wording for codes the page words itself. Unknown codes keep the server message.
+const FOREIGN_HELD_OUT_TEXT = "A connected item has accounts in another currency, so its rows are left out of every figure. Accounts left out:";
+
 export function warningRows(warnings: CashflowWarning[]): WarningRow[] {
-  return warnings.map((warning) => ({
-    code: warning.code,
-    text: typeof warning.count === "number" ? `${warning.message} (${warning.count})` : warning.message,
-  }));
+  return warnings.map((warning) => {
+    const base = warning.code === WARNING_CODE.FOREIGN_ACCOUNT_HELD_OUT ? FOREIGN_HELD_OUT_TEXT : warning.message;
+    return {
+      code: warning.code,
+      text: typeof warning.count === "number" ? `${base} (${warning.count})` : base,
+    };
+  });
 }
 
 export function investedNotice(investedUnreliable: boolean): string | null {

@@ -231,3 +231,15 @@ describe("investedNotice", () => {
     expect(investedNotice(true)).toBe("Invested figures may be unreliable.");
   });
 });
+
+describe("held-out warning wording", () => {
+  it("words a held-out item itself and keeps its count", () => {
+    const warnings = [{ code: WARNING_CODE.FOREIGN_ACCOUNT_HELD_OUT, message: "server text", count: 2 }];
+    expect(warningRows(warnings)).toEqual([
+      {
+        code: WARNING_CODE.FOREIGN_ACCOUNT_HELD_OUT,
+        text: "A connected item has accounts in another currency, so its rows are left out of every figure. Accounts left out: (2)",
+      },
+    ]);
+  });
+});

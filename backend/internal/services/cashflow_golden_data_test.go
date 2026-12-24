@@ -295,13 +295,23 @@ func goldSnapshots(t *testing.T, svc *Service) {
 // needs, and stores the rules, overrides and liquidity the golden reads. It returns the service on the fixed clock.
 func goldSetUp(t *testing.T) *Service {
 	t.Helper()
+	return goldSetUpWith(t, false)
+}
+
+// goldSetUpWith is goldSetUp, and with foreign it also configures and syncs the held-out foreign item.
+func goldSetUpWith(t *testing.T, foreign bool) *Service {
+	t.Helper()
 	fake := testfixture.NewFakePluggy(t)
+	items := []string{goldItemBank, goldItemCard}
+	if foreign {
+		items = append(items, goldItemForeign)
+	}
 	cfg := config.Config{
 		DefaultUserID:      1,
 		PluggyClientID:     testfixture.FakePluggyClientID,
 		PluggyClientSecret: testfixture.FakePluggyClientSecret,
 		PluggyBaseURL:      fake.URL(),
-		PluggyItemIDs:      []string{goldItemBank, goldItemCard},
+		PluggyItemIDs:      items,
 		Cashflow:           goldCashflowConfig(),
 	}
 	svc := newTestServiceWithConfig(t, cfg)
@@ -309,10 +319,14 @@ func goldSetUp(t *testing.T) *Service {
 
 	ds := &goldDataset{}
 	ds.build(t)
-	fake.SetItems(map[string]string{
+	itemStatus := map[string]string{
 		goldItemBank: `{"id":"` + goldItemBank + `","status":"UPDATED"}`,
 		goldItemCard: `{"id":"` + goldItemCard + `","status":"UPDATED"}`,
-	})
+	}
+	if foreign {
+		itemStatus[goldItemForeign] = `{"id":"` + goldItemForeign + `","status":"UPDATED"}`
+	}
+	fake.SetItems(itemStatus)
 	fake.SetAccounts(goldItemBank,
 		goldAccount(t, goldAccBank, "BANK", "CHECKING_ACCOUNT", "Checking", "BRL"),
 		goldAccount(t, goldAccSavings, "BANK", "SAVINGS_ACCOUNT", "Savings", ""))
@@ -321,9 +335,13 @@ func goldSetUp(t *testing.T) *Service {
 	fake.SetTransactions(goldAccSavings, ds.savings...)
 	fake.SetTransactions(goldAccCard, ds.card...)
 	fake.SetBills(goldAccCard, ds.bills...)
+	accounts := []string{goldAccBank, goldAccSavings, goldAccCard}
+	if foreign {
+		accounts = append(accounts, goldAddForeignItem(t, fake)...)
+	}
 
 	goldSync(t, svc)
-	for _, id := range []string{goldAccBank, goldAccSavings, goldAccCard} {
+	for _, id := range accounts {
 		if _, err := svc.DB.ExecContext(context.Background(), `UPDATE accounts SET history_first_complete_at = ? WHERE id = ?`,
 			"2000-01-01T00:00:00Z", id); err != nil {
 			t.Fatalf("set history start %s: %v", id, err)
@@ -390,4 +408,52 @@ func goldSync(t *testing.T, svc *Service) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
+}
+
+// Fake ids of the held-out foreign item. Its rows are invented; the currency is what matters.
+const (
+	goldItemForeign    = "gold-item-foreign"
+	goldAccForeignUSD  = "gold-acc-foreign-usd"
+	goldAccForeignBRL  = "gold-acc-foreign-brl"
+	goldAccForeignCard = "gold-acc-foreign-card"
+)
+
+// goldAddForeignItem gives the fake server a configured item with a dollar account, a reais account and a
+// card with a bill, plus an older month that only the dollar account has. It returns the account ids.
+func goldAddForeignItem(t *testing.T, fake *testfixture.FakePluggy) []string {
+	t.Helper()
+	ds := &goldDataset{}
+	for _, g := range []goldTx{
+		{slug: "fx-debit", day: 10, typ: goldDebit, cat: goldCatShopping, desc: "foreign shop", cents: -10000, fxCents: 1200, currency: "USD"},
+	} {
+		for m := goldFirstMonth; m <= goldLastMonth; m++ {
+			if date, ok := goldDay(time.Month(m), g.day); ok {
+				ds.add(t, &ds.bank, fmt.Sprintf(goldMonthKey, m, "foreign-"+g.slug), date, "", g, "")
+			}
+		}
+	}
+	ds.add(t, &ds.bank, "gold-foreign-older", "2026-08-10", "", goldTx{typ: goldDebit, cat: goldCatShopping, desc: "older foreign shop", cents: -5000, currency: "USD"}, "")
+	ds.add(t, &ds.savings, "gold-foreign-brl-11", "2026-11-12", "", goldTx{typ: goldDebit, cat: goldCatGroceries, desc: "foreign reais groceries", cents: -4000}, "")
+	var bills []string
+	for m := goldFirstMonth; m <= goldLastMonth; m++ {
+		month := time.Month(m)
+		date, ok := goldDay(month, 4)
+		if !ok {
+			continue
+		}
+		billID := fmt.Sprintf("gold-foreign-bill-%02d", m)
+		ds.add(t, &ds.card, fmt.Sprintf(goldMonthKey, m, "foreign-card"), date, "", goldTx{typ: goldDebit, cat: goldCatShopping, desc: "foreign card shop", cents: 20000}, billID)
+		closing := time.Date(goldNow.Year(), month, goldBillDay, 0, 0, 0, 0, snapshotLocation).Format(goldDateLayout)
+		due := time.Date(goldNow.Year(), month, goldDueDay, 0, 0, 0, 0, snapshotLocation).Format(goldDateLayout)
+		bills = append(bills, fmt.Sprintf(`{"id":%q,"billClosingDate":%q,"dueDate":%q,"totalAmount":200.00,"totalAmountCurrencyCode":"BRL"}`, billID, closing, due))
+	}
+	fake.SetAccounts(goldItemForeign,
+		goldAccount(t, goldAccForeignUSD, "BANK", "CHECKING_ACCOUNT", "Foreign", "USD"),
+		goldAccount(t, goldAccForeignBRL, "BANK", "SAVINGS_ACCOUNT", "Foreign reais", "BRL"),
+		goldAccount(t, goldAccForeignCard, "CREDIT", "CREDIT_CARD", "Foreign card", "BRL"))
+	fake.SetTransactions(goldAccForeignUSD, ds.bank...)
+	fake.SetTransactions(goldAccForeignBRL, ds.savings...)
+	fake.SetTransactions(goldAccForeignCard, ds.card...)
+	fake.SetBills(goldAccForeignCard, bills...)
+	return []string{goldAccForeignUSD, goldAccForeignBRL, goldAccForeignCard}
 }

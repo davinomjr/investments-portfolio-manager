@@ -226,8 +226,8 @@ func TestCashflowGoldenDatasetCoverage(t *testing.T) {
 	if err := svc.DB.QueryRowContext(context.Background(), `SELECT currency FROM transactions WHERE id = ?`, "gold-11-no-currency").Scan(&noCurrency); err != nil {
 		t.Fatalf("read row without currency: %v", err)
 	}
-	if noCurrency != "" && noCurrency != "BRL" {
-		t.Errorf("row without currency is stored as %q, want empty or the BRL default", noCurrency)
+	if noCurrency != "" {
+		t.Errorf("row without currency is stored as %q, want empty", noCurrency)
 	}
 	summary, err := svc.CashflowSummary(context.Background())
 	if err != nil {
@@ -248,5 +248,24 @@ func TestCashflowGoldenDatasetCoverage(t *testing.T) {
 	}
 	if pending == 0 {
 		t.Error("no committed (pending) row in the dataset")
+	}
+}
+
+// TestCashflowNoCurrencyRowsCounted checks every synced row with an empty currency is read as BRL and counted once.
+func TestCashflowNoCurrencyRowsCounted(t *testing.T) {
+	svc := goldSetUp(t)
+	var empty int
+	if err := svc.DB.QueryRowContext(context.Background(), `SELECT COUNT(*) FROM transactions WHERE currency = ''`).Scan(&empty); err != nil {
+		t.Fatalf("count empty-currency rows: %v", err)
+	}
+	if empty == 0 {
+		t.Fatal("the fake dataset has no empty-currency row")
+	}
+	summary, err := svc.CashflowSummary(context.Background())
+	if err != nil {
+		t.Fatalf("CashflowSummary: %v", err)
+	}
+	if got := summary.Observability.RowsWithoutCurrency; got != empty {
+		t.Errorf("rows_without_currency=%d, want %d", got, empty)
 	}
 }

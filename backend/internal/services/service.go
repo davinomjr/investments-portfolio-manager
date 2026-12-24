@@ -39,6 +39,10 @@ type Service struct {
 	// to force a failure at every step; the steps are "category", "rule", "clear" and "month".
 	cashflowRuleFault func(step string) error
 
+	// cashflowSnapshotHook, when set, runs between the loader and the conservation read of the summary, inside its
+	// snapshot. Tests use it to write through another handle. Nil in production.
+	cashflowSnapshotHook func()
+
 	fxMu        sync.Mutex
 	fxRate      float64
 	fxFetchedAt time.Time

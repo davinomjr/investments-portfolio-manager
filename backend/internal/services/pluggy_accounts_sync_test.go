@@ -327,8 +327,8 @@ func TestAccountsSyncUpsertsAccountsAndPages(t *testing.T) {
 	if credit.Name != "" || credit.MarketingName != "" {
 		t.Errorf("credit JSON-null name/marketingName stored as %q/%q, want ''/''", credit.Name, credit.MarketingName)
 	}
-	if credit.Currency != "BRL" {
-		t.Errorf("credit currency=%q, want BRL default for an empty currencyCode", credit.Currency)
+	if credit.Currency != "" {
+		t.Errorf("credit currency=%q, want empty for an empty currencyCode", credit.Currency)
 	}
 	if !credit.Balance.Valid || credit.Balance.Float64 != -200.25 {
 		t.Errorf("credit balance=%+v, want valid -200.25", credit.Balance)

@@ -110,6 +110,16 @@ func (s *Service) cashflowUnhealthyItems(ctx context.Context) ([]models.Cashflow
 	for _, id := range s.Config.PluggyItemIDs {
 		inScope[id] = true
 	}
+	// A held-out item is still listed as unhealthy, but its update time does not move data_stops_at:
+	// the figures do not read it.
+	read, err := loadCashflowScope(ctx, s.DB, s.Config.PluggyItemIDs, &cashflowData{})
+	if err != nil {
+		return nil, "", err
+	}
+	readItems := make(map[string]bool, len(read))
+	for _, id := range read {
+		readItems[id] = true
+	}
 	rows, err := s.DB.QueryContext(ctx, cashflowStatusItemsSQL)
 	if err != nil {
 		return nil, "", fmt.Errorf("query cashflow status items: %w", err)
@@ -134,6 +144,9 @@ func (s *Service) cashflowUnhealthyItems(ctx context.Context) ([]models.Cashflow
 			reason = healthError
 		}
 		out = append(out, models.CashflowUnhealthyItem{Name: connector, Reason: reason})
+		if !readItems[itemID] {
+			continue
+		}
 		if at, err := time.Parse(time.RFC3339Nano, lastUpdated); err == nil && (earliest.IsZero() || at.Before(earliest)) {
 			earliest = at
 		}

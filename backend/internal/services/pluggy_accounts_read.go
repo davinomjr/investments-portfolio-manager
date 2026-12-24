@@ -54,6 +54,7 @@ func (s *Service) ListPluggyAccounts(ctx context.Context, includeAll bool) ([]mo
 			&minimumPayment, &updatedAt, &a.SyncedAt, &history); err != nil {
 			return nil, fmt.Errorf("scan pluggy account: %w", err)
 		}
+		a.Currency = currencyOrDefault(a.Currency)
 		a.Balance = readNullFloat(balance)
 		a.CreditLimit = readNullFloat(creditLimit)
 		a.AvailableCreditLimit = readNullFloat(availableLimit)

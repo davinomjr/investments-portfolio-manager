@@ -2,7 +2,9 @@ package services
 
 import (
 	"context"
+	"database/sql"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 
@@ -24,15 +26,11 @@ var errCashflowSummaryUnavailable = errors.New(cashflowSummaryUnavailableMsg)
 // CashflowSummary loads, classifies and checks the cash flow, then assembles the summary.
 // A conservation mismatch fails the whole call rather than showing wrong numbers.
 func (s *Service) CashflowSummary(ctx context.Context) (models.CashflowSummary, error) {
-	d, err := s.loadCashflow(ctx)
+	d, raw, err := s.cashflowSnapshot(ctx)
 	if err != nil {
 		return models.CashflowSummary{}, err
 	}
 	rows := d.classifyAll()
-	raw, err := s.cashflowRawSums(ctx)
-	if err != nil {
-		return models.CashflowSummary{}, err
-	}
 	if err := cashflowSummaryGate(rows, raw); err != nil {
 		return models.CashflowSummary{}, err
 	}
@@ -49,7 +47,7 @@ func (s *Service) CashflowSummary(ctx context.Context) (models.CashflowSummary, 
 	cfg := s.Config.Cashflow
 	summary.Liquidity = cashflowLiquidityModel(snapshots, cfg.LiquidityTickers, cfg.ReserveCents, summary.Outputs.AverageMonthlySpendingCents, d.Today)
 	applyCashflowLiquidityOutputs(&summary.Outputs, summary.Liquidity, cfg.ReserveCents)
-	bills, err := s.loadCashflowBills(ctx)
+	bills, err := s.loadCashflowBills(ctx, d.InScopeItems)
 	if err != nil {
 		return models.CashflowSummary{}, err
 	}
@@ -60,6 +58,7 @@ func (s *Service) CashflowSummary(ctx context.Context) (models.CashflowSummary, 
 	summary.Warnings, summary.InvestedUnreliable = cashflowConfigWarnings(cfg, missingTickers)
 	summary.Outputs.InvestedUnreliable = summary.InvestedUnreliable
 	summary.Warnings = append(summary.Warnings, cashflowRowWarnings(d, rows, cfg.SourceComplete())...)
+	summary.Warnings = append(summary.Warnings, cashflowHeldOutWarnings(d)...)
 	summary.Rules = d.cashflowRuleCounts(rows)
 	summary.Warnings = append(summary.Warnings, cashflowSkippedRuleWarnings(d.SkippedRules)...)
 	summary.RulesImport = cashflowRulesImportStatus(s.CashflowRuleFailure)
@@ -73,6 +72,31 @@ func (s *Service) CashflowSummary(ctx context.Context) (models.CashflowSummary, 
 	review := cashflowReviewCounts(rows, d.SeedCategories)
 	summary.Review = models.CashflowReview{Total: review.Total, ByReason: review.ByReason}
 	return summary, nil
+}
+
+// cashflowSnapshot reads the loader and the conservation query in one read transaction, so
+// a write between them cannot make the check fail. The pool has one connection: nothing
+// else may use s.DB until the transaction is closed, which happens before this returns.
+func (s *Service) cashflowSnapshot(ctx context.Context) (cashflowData, map[cashflowAccountMonth]cashflowSum, error) {
+	tx, err := s.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return cashflowData{}, nil, fmt.Errorf("begin cashflow snapshot: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	d, err := s.loadCashflowOn(ctx, tx)
+	if err != nil {
+		return cashflowData{}, nil, err
+	}
+	if s.cashflowSnapshotHook != nil {
+		s.cashflowSnapshotHook()
+	}
+	raw, err := s.cashflowRawSumsOn(ctx, tx)
+	if err != nil {
+		return cashflowData{}, nil, err
+	}
+	// Nothing was written, so the deferred rollback is the only close: it runs before this function returns,
+	// and it also releases the connection when a read fails.
+	return d, raw, nil
 }
 
 func cashflowSummaryGate(rows []cashflowClassified, raw map[cashflowAccountMonth]cashflowSum) error {

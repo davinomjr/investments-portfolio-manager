@@ -11,7 +11,7 @@ import (
 
 // The IN list is the only part that varies, so it is filled in with placeholders at query time.
 const (
-	cashflowAccountsSQL = `SELECT a.id, a.name, a.type, a.subtype, COALESCE(a.history_complete_at, ''), COALESCE(a.history_first_complete_at, ''),
+	cashflowAccountsSQL = `SELECT a.id, a.name, a.type, a.subtype, a.currency, COALESCE(a.history_complete_at, ''), COALESCE(a.history_first_complete_at, ''),
 		COALESCE(MIN(t.date), ''), COUNT(t.id)
 		FROM accounts a
 		LEFT JOIN transactions t ON t.account_id = a.id
@@ -19,7 +19,7 @@ const (
 		GROUP BY a.id
 		ORDER BY a.id`
 	cashflowTransactionsSQL = `SELECT t.id, t.account_id, a.type, t.date, t.description, t.type, t.status,
-		t.pluggy_category_id, t.installment_number, t.total_installments, t.source_class, t.own_transfer, t.amount, t.amount_account_currency, t.bill_id,
+		t.pluggy_category_id, t.installment_number, t.total_installments, t.source_class, t.own_transfer, t.amount, t.amount_account_currency, t.currency, t.bill_id,
 		o.transaction_id, o.category, o.month_offset, o.kind, o.reviewed, o.move_type
 		FROM transactions t
 		JOIN accounts a ON a.id = t.account_id
@@ -38,12 +38,20 @@ type cashflowAccount struct {
 
 // cashflowData is everything the classifier needs, read in one pass.
 type cashflowData struct {
-	Today          string // BRT YYYY-MM-DD
-	Accounts       []cashflowAccount
-	Inputs         []cashflowInput
-	Classes        map[string]cashflowClassEntry
-	Markers        []string
-	SeedCategories map[string]bool
+	Today    string // BRT YYYY-MM-DD
+	Accounts []cashflowAccount
+	// Stored currency of each in-scope account, keyed by id, as stored: empty means Pluggy sent none.
+	AccountCurrency map[string]string
+	// Configured items that are read: all of them except the held-out ones.
+	InScopeItems []string
+	// Configured items with an account in another currency. Their rows are in no figure.
+	HeldOutItems []string
+	// Accounts of the held-out items, for the warning count.
+	HeldOutAccounts int
+	Inputs          []cashflowInput
+	Classes         map[string]cashflowClassEntry
+	Markers         []string
+	SeedCategories  map[string]bool
 	// Seed categories of kind income, copied into every classifier input.
 	IncomeCategories   map[string]bool
 	SpendingCategories map[string]bool
@@ -65,7 +73,7 @@ func (s *Service) loadCashflow(ctx context.Context) (cashflowData, error) {
 	return s.loadCashflowOn(ctx, s.DB)
 }
 
-// cashflowRowsQuerier is *sql.DB or *sql.Conn. A rule save reads the whole state on its locked connection,
+// cashflowRowsQuerier is *sql.DB, *sql.Conn or *sql.Tx. A rule save reads the whole state on its locked connection,
 // because the pool holds one connection and a read through it would wait forever.
 type cashflowRowsQuerier interface {
 	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
@@ -93,19 +101,76 @@ func (s *Service) loadCashflowOn(ctx context.Context, q cashflowRowsQuerier) (ca
 	rules, skipped := db.SplitCashflowRules(statuses)
 	data := cashflowData{Today: today, Classes: classes, Markers: s.Config.Cashflow.LiquidityMarkers, SeedCategories: seed, IncomeCategories: income, SpendingCategories: spending, Rules: rules, SkippedRules: skipped, StoredRules: statuses}
 
-	items := s.Config.PluggyItemIDs
+	items, err := loadCashflowScope(ctx, q, s.Config.PluggyItemIDs, &data)
+	if err != nil {
+		return cashflowData{}, err
+	}
 	if len(items) == 0 {
 		return data, nil
 	}
 	placeholders, args := cashflowInScope(items)
 
-	if data.Accounts, err = loadCashflowAccountsOn(ctx, q, placeholders, args); err != nil {
+	if data.Accounts, data.AccountCurrency, err = loadCashflowAccountsOn(ctx, q, placeholders, args); err != nil {
 		return cashflowData{}, err
 	}
 	if data.Inputs, err = loadCashflowInputsOn(ctx, q, placeholders, args, data); err != nil {
 		return cashflowData{}, err
 	}
 	return data, nil
+}
+
+// cashflowScopeAccountsSQL reads the currency of every account of the configured items.
+const cashflowScopeAccountsSQL = `SELECT item_id, currency FROM accounts WHERE item_id IN (%s)`
+
+// cashflowReaisCurrenciesSQL is the stored currencies that read as reais: empty (Pluggy sent none) and BRL.
+// Conservation keeps its own literal on purpose: it is an independent check.
+const cashflowReaisCurrenciesSQL = "('', 'BRL')"
+
+// loadCashflowScope is the one decision of which configured items are read. An item with any account
+// whose stored currency is neither empty nor BRL is held out whole, so no figure can take its dollars
+// for reais. The result keeps the configured order. A repeated configured id is read once. Lifting an item
+// later also changes the conservation SQL (cashflow_totals.go) and the warning and in-use SQL.
+func loadCashflowScope(ctx context.Context, q cashflowRowsQuerier, configured []string, data *cashflowData) ([]string, error) {
+	if len(configured) == 0 {
+		return nil, nil
+	}
+	placeholders, args := cashflowInScope(configured)
+	rows, err := q.QueryContext(ctx, fmt.Sprintf(cashflowScopeAccountsSQL, placeholders), args...)
+	if err != nil {
+		return nil, fmt.Errorf("query cashflow scope: %w", err)
+	}
+	defer rows.Close()
+	foreign := map[string]bool{}
+	accounts := map[string]int{}
+	for rows.Next() {
+		var item, currency string
+		if err := rows.Scan(&item, &currency); err != nil {
+			return nil, fmt.Errorf("scan cashflow scope: %w", err)
+		}
+		accounts[item]++
+		if currency != "" && currency != defaultCurrency {
+			foreign[item] = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate cashflow scope: %w", err)
+	}
+	var inScope []string
+	seen := map[string]bool{}
+	for _, item := range configured {
+		if seen[item] {
+			continue
+		}
+		seen[item] = true
+		if foreign[item] {
+			data.HeldOutItems = append(data.HeldOutItems, item)
+			data.HeldOutAccounts += accounts[item]
+			continue
+		}
+		inScope = append(inScope, item)
+	}
+	data.InScopeItems = inScope
+	return inScope, nil
 }
 
 func cashflowInScope(items []string) (string, []any) {
@@ -161,24 +226,30 @@ func loadCashflowSeedCategoriesOn(ctx context.Context, q cashflowRowsQuerier) (m
 	return out, nil
 }
 
-func loadCashflowAccountsOn(ctx context.Context, q cashflowRowsQuerier, placeholders string, args []any) ([]cashflowAccount, error) {
+// loadCashflowAccountsOn returns the accounts and, keyed by id, their stored currency as stored (empty stays empty).
+func loadCashflowAccountsOn(ctx context.Context, q cashflowRowsQuerier, placeholders string, args []any) ([]cashflowAccount, map[string]string, error) {
 	rows, err := q.QueryContext(ctx, fmt.Sprintf(cashflowAccountsSQL, placeholders), args...)
 	if err != nil {
-		return nil, fmt.Errorf("query cashflow accounts: %w", err)
+		return nil, nil, fmt.Errorf("query cashflow accounts: %w", err)
 	}
 	defer rows.Close()
 	var out []cashflowAccount
+	currency := map[string]string{}
 	for rows.Next() {
-		var a cashflowAccount
-		if err := rows.Scan(&a.ID, &a.Name, &a.Type, &a.Subtype, &a.HistoryCompleteAt, &a.HistoryFirstCompleteAt, &a.FirstDate, &a.TxCount); err != nil {
-			return nil, fmt.Errorf("scan cashflow account: %w", err)
+		var (
+			a       cashflowAccount
+			curCode string
+		)
+		if err := rows.Scan(&a.ID, &a.Name, &a.Type, &a.Subtype, &curCode, &a.HistoryCompleteAt, &a.HistoryFirstCompleteAt, &a.FirstDate, &a.TxCount); err != nil {
+			return nil, nil, fmt.Errorf("scan cashflow account: %w", err)
 		}
+		currency[a.ID] = curCode
 		out = append(out, a)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate cashflow accounts: %w", err)
+		return nil, nil, fmt.Errorf("iterate cashflow accounts: %w", err)
 	}
-	return out, nil
+	return out, currency, nil
 }
 
 func loadCashflowInputsOn(ctx context.Context, q cashflowRowsQuerier, placeholders string, args []any, data cashflowData) ([]cashflowInput, error) {
@@ -200,7 +271,7 @@ func loadCashflowInputsOn(ctx context.Context, q cashflowRowsQuerier, placeholde
 			installment, total       sql.NullInt64
 		)
 		if err := rows.Scan(&r.ID, &r.AccountID, &accountType, &r.Date, &r.Description, &r.Type, &r.Status,
-			&r.PluggyCategoryID, &installment, &total, &r.SourceClass, &ownTransfer, &r.Amount, &amountAccount, &r.BillID,
+			&r.PluggyCategoryID, &installment, &total, &r.SourceClass, &ownTransfer, &r.Amount, &amountAccount, &r.Currency, &r.BillID,
 			&overrideID, &category, &monthOffset, &kind, &rvwd, &moveType); err != nil {
 			return nil, fmt.Errorf("scan cashflow transaction: %w", err)
 		}
