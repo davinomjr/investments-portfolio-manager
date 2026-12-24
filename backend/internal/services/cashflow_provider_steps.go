@@ -27,7 +27,7 @@ func cashflowProviderBase(in cashflowInput) cashflowResult {
 	return cashflowResult{EffectiveMonth: month, EffectiveDate: date, Cents: cents}
 }
 
-// cashflowProviderFixed decides a provider row by steps 1 to 5. ok is false for a step 6 or 7 row, which a rule may take.
+// cashflowProviderFixed decides a provider row by steps 1 to 5. ok is false for a step 6 or 7 row.
 // A provider account that is not a bank account has no sign convention the steps can rely on, so it is step 7.
 func cashflowProviderFixed(in cashflowInput, res cashflowResult) (cashflowResult, bool) {
 	ownTransfer := func() (cashflowResult, bool) {

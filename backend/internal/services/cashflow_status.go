@@ -25,8 +25,8 @@ type cashflowJobRow struct {
 }
 
 // cashflowStatus reports data freshness and item health for the summary. A
-// failed terminal job counts at once; a completed one goes stale after a day.
-// cashflowStatus takes the provider state the summary read, so the request reads it once.
+// failed terminal job counts at once; a completed one goes stale after a day. It takes the provider state the
+// summary read, so the request reads it once.
 func (s *Service) cashflowStatus(ctx context.Context, state providerState) (models.CashflowStatus, error) {
 	now := s.pluggyNow()
 	out := models.CashflowStatus{UnhealthyItems: []models.CashflowUnhealthyItem{}}
