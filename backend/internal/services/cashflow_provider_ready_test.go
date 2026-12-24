@@ -29,6 +29,7 @@ type readyOpts struct {
 	bankDay        string // "" means 2026-12-02
 	lateDollar     bool   // a dollar row on 2026-12-20, with no rate within 7 days
 	itemStatus     string // "" means UPDATED
+	txNotUpdated   bool   // the item is UPDATED but its last execution did not collect transactions
 	healthError    string
 	noFullDollar   bool // the dollar account has no full fetch after activation
 	noRSU          bool
@@ -71,7 +72,7 @@ func seedReady(t *testing.T, o readyOpts) *Service {
 	exec(`INSERT INTO cashflow_provider_activation(id, item_id, activated_at, ready_at) VALUES(1, ?, ?, ?)`,
 		readyItem, readyActivated, nullIfEmpty(o.readyAt))
 	transactionsUpdated := 0
-	if status == providerItemUpdated {
+	if status == providerItemUpdated && !o.txNotUpdated {
 		transactionsUpdated = 1
 	}
 	exec(`INSERT INTO pluggy_items(item_id, status, health_error, checked_at, transactions_updated) VALUES(?, ?, ?, ?, ?)`, readyItem, status, o.healthError, readyNow, transactionsUpdated)
@@ -250,6 +251,7 @@ func TestRecordProviderReadyCases(t *testing.T) {
 		{name: "no RSU row", opts: readyOpts{noRSU: true}},
 		{name: "no broker row", opts: readyOpts{noBroker: true}},
 		{name: "item still loading", opts: readyOpts{itemStatus: "UPDATING"}},
+		{name: "updated item whose transactions did not update", opts: readyOpts{txNotUpdated: true}},
 		{name: "item with a health error", opts: readyOpts{healthError: "unavailable"}},
 		{name: "one account never completed a first fetch", opts: readyOpts{cardNoFetch: true}},
 		{name: "one account with a full fetch but no first-complete stamp", opts: readyOpts{cardNoFirst: true}},
