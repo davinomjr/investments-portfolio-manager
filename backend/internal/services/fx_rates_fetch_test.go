@@ -19,6 +19,7 @@ type ptaxFake struct {
 	status   int               // 0 → 200
 	hang     bool              // true: wait until the client gives up
 	requests []string
+	extra    []string // raw items appended to every reply
 }
 
 func (f *ptaxFake) serve(w http.ResponseWriter, r *http.Request) {
@@ -53,6 +54,7 @@ func (f *ptaxFake) serve(w http.ResponseWriter, r *http.Request) {
 		next, _ := time.Parse("2006-01-02", day)
 		day = next.AddDate(0, 0, 1).Format("2006-01-02")
 	}
+	items = append(items, f.extra...)
 	w.Header().Set("Content-Type", "application/json")
 	fmt.Fprintf(w, `{"@odata.context":"x","value":[%s]}`, strings.Join(items, ","))
 }

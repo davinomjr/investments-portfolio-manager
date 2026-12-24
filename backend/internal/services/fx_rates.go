@@ -33,6 +33,9 @@ type fxLookup struct {
 // errFxInvalid is fixed text: the offending value is never included.
 var errFxInvalid = errors.New("exchange rate reply invalid")
 
+// errFxIncomplete refuses a backwards reply that stops before the covered range.
+var errFxIncomplete = errors.New("exchange rate reply incomplete")
+
 var fxDecimalPattern = regexp.MustCompile(`^[0-9]+(\.[0-9]+)?$`)
 
 // fxReader is what the lookups need: *sql.DB or *sql.Tx.
@@ -51,10 +54,12 @@ func validFxBuy(buy string) bool {
 }
 
 // storeFxRates saves the rates of one fetch and extends the currency's
-// coverage in one transaction. A stored rate is never replaced. An empty reply
-// changes nothing. The last covered day is the newest rate returned, so a day
-// published later is still fetched; the first covered day moves back to
-// requestedFrom but the last day never moves backwards.
+// coverage in one transaction. A stored rate is never replaced, and no day
+// inside the covered range is inserted later, so a final rate never moves. An
+// empty reply changes nothing. A backwards reply must reach the last covered
+// day, or nothing is stored. The last covered day is the newest rate returned,
+// so a day published later is still fetched; the first covered day moves back
+// to requestedFrom but the last day never moves backwards.
 func (s *Service) storeFxRates(ctx context.Context, currency, requestedFrom string, rates []fxRate) error {
 	if len(rates) == 0 {
 		return nil
@@ -76,7 +81,17 @@ func (s *Service) storeFxRates(ctx context.Context, currency, requestedFrom stri
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	cov, covered, err := readFxCoverage(ctx, tx, currency)
+	if err != nil {
+		return err
+	}
+	if covered && requestedFrom < cov.FirstDay && newest < cov.LastDay {
+		return errFxIncomplete
+	}
 	for _, r := range rates {
+		if covered && r.Date >= cov.FirstDay && r.Date <= cov.LastDay {
+			continue
+		}
 		if _, err := tx.ExecContext(ctx,
 			`INSERT OR IGNORE INTO fx_rates (currency, date, buy) VALUES (?, ?, ?)`,
 			currency, r.Date, r.Buy); err != nil {
@@ -84,11 +99,7 @@ func (s *Service) storeFxRates(ctx context.Context, currency, requestedFrom stri
 		}
 	}
 	next := fxCoverage{FirstDay: requestedFrom, LastDay: newest}
-	cov, ok, err := readFxCoverage(ctx, tx, currency)
-	if err != nil {
-		return err
-	}
-	if ok {
+	if covered {
 		if cov.FirstDay < next.FirstDay {
 			next.FirstDay = cov.FirstDay
 		}

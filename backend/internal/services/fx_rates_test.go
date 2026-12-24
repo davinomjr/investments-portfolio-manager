@@ -139,7 +139,7 @@ func TestFxCoverageAndStore(t *testing.T) {
 			name: "backwards extension moves the first day and leaves the last day",
 			fetches: []fxFetch{
 				{from: "2026-12-10", rates: []fxRate{{Date: "2026-12-10", Buy: "5.1"}, {Date: "2026-12-20", Buy: "5.2"}}},
-				{from: "2026-12-01", rates: []fxRate{{Date: "2026-12-01", Buy: "5.0"}, {Date: "2026-12-05", Buy: "5.05"}}},
+				{from: "2026-12-01", rates: []fxRate{{Date: "2026-12-01", Buy: "5.0"}, {Date: "2026-12-05", Buy: "5.05"}, {Date: "2026-12-20", Buy: "5.2"}}},
 			},
 			wantCovered: true,
 			wantFirst:   "2026-12-01",

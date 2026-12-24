@@ -124,7 +124,12 @@ func (s *Service) fetchPTAXBuyRates(ctx context.Context, client *http.Client, fr
 		if err != nil {
 			return nil, errFxFetch
 		}
-		rates = append(rates, fxRate{Date: when.Format(fxDayLayout), Buy: v.CotacaoCompra.String()})
+		day := when.Format(fxDayLayout)
+		// A rate outside the requested days refuses the whole reply, so none of it is stored.
+		if day < fromDay || day > toDay {
+			return nil, errFxFetch
+		}
+		rates = append(rates, fxRate{Date: day, Buy: v.CotacaoCompra.String()})
 	}
 	return rates, nil
 }
