@@ -52,7 +52,7 @@ export function CashflowThisMonth({ thisMonth, categoriesReport }: { thisMonth: 
             <p className={`break-words text-xs uppercase tracking-[0.2em] ${MUTED_TEXT_CLASS}`}>{card.title}</p>
             <p className="break-words text-xl font-semibold leading-tight sm:text-2xl">
               {card.flows !== null && invested !== null ? (
-                <InvestedFigureButton value={card.value} onOpen={() => setInvestedOpen(true)} />
+                <InvestedFigureButton title={card.title} value={card.value} onOpen={() => setInvestedOpen(true)} />
               ) : card.valueMoney ? (
                 <Money>{card.value}</Money>
               ) : (
