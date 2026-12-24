@@ -50,6 +50,43 @@ func TestCashflowProviderDoubleCountRow(t *testing.T) {
 	}
 }
 
+// Every kind and move type on both provider sides. The expected value comes from the classifier: a manual edit
+// that it resolves to neither an own transfer nor an other manual move counts its money twice, so it is listed.
+func TestCashflowProviderDoubleCountGrid(t *testing.T) {
+	sides := []struct {
+		name, typ, source string
+		amount            float64
+	}{
+		{name: "provider credit", typ: txTypeCredit, source: sourceRSU, amount: 100},
+		{name: "provider-out debit", typ: txTypeDebit, source: sourceProviderOut, amount: -100},
+	}
+	edits := []struct {
+		name     string
+		kind     string
+		moveType string
+	}{
+		{name: "spending", kind: kindSpending},
+		{name: "income", kind: kindIncome},
+		{name: "investment income", kind: kindInvestmentIncome},
+		{name: "card payment move", kind: kindMove, moveType: "card_payment"},
+		{name: "investment move", kind: kindMove, moveType: "investment"},
+		{name: "own transfer move", kind: kindMove, moveType: subOwnTransfer},
+		{name: "untyped move", kind: kindMove},
+	}
+	for _, side := range sides {
+		for _, edit := range edits {
+			t.Run(side.name+" "+edit.name, func(t *testing.T) {
+				in := provDoubleSide(side.typ, side.source, side.amount, provDoubleOverride(edit.kind, edit.moveType))
+				res := classifyCashflow(in)
+				want := res.Sub != subOwnTransfer && res.Sub != subOtherManual
+				if got := providerDoubleCountRow(in); got != want {
+					t.Fatalf("double count = %v, want %v (classified sub %q)", got, want, res.Sub)
+				}
+			})
+		}
+	}
+}
+
 func TestCashflowProviderDoubleCountWarningMatchesFilter(t *testing.T) {
 	rows := []cashflowClassified{
 		{Input: provDoubleSide(txTypeCredit, sourceRSU, 100, provDoubleOverride(kindIncome, ""))},
