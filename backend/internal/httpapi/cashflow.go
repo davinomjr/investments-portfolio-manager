@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 
+	"investments-portfolio-manager/backend/internal/models"
 	"investments-portfolio-manager/backend/internal/services"
 )
 
@@ -397,7 +398,7 @@ func (s *Server) handleCashflowRulePreview(w http.ResponseWriter, r *http.Reques
 	if !ok {
 		return
 	}
-	draft, err := services.ParseCashflowRuleBody(body)
+	req, err := services.ParseCashflowRulePreviewBody(body)
 	if err != nil {
 		writeRuleError(w, err)
 		return
@@ -407,10 +408,23 @@ func (s *Server) handleCashflowRulePreview(w http.ResponseWriter, r *http.Reques
 		writeErr(w, bad, http.StatusBadRequest)
 		return
 	}
-	preview, err := s.Service.PreviewCashflowRule(r.Context(), draft, services.CashflowRulePreviewFilter{Page: page, PageSize: size})
+	f := services.CashflowRulePreviewFilter{Page: page, PageSize: size}
+	var preview models.CashflowRulePreview
+	switch {
+	case req.Delete:
+		preview, err = s.Service.PreviewCashflowRuleDelete(r.Context(), req.RuleID, f)
+	case req.RuleID != "":
+		preview, err = s.Service.PreviewCashflowRuleEdit(r.Context(), req.RuleID, req.Draft, f)
+	default:
+		preview, err = s.Service.PreviewCashflowRule(r.Context(), req.Draft, f)
+	}
 	if err != nil {
 		if errors.Is(err, services.ErrCashflowTransactionNotFound) {
 			writeErr(w, cashflowOverrideDetailMiss, http.StatusNotFound)
+			return
+		}
+		if errors.Is(err, services.ErrCashflowRuleNotFound) {
+			writeErr(w, cashflowTxDetailRuleNotFound, http.StatusNotFound)
 			return
 		}
 		if detail, status, ok := services.CashflowRuleRejection(err); ok {
