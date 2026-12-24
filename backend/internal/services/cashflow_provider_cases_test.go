@@ -1,0 +1,87 @@
+package services
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"investments-portfolio-manager/backend/internal/config"
+	"investments-portfolio-manager/backend/internal/db"
+)
+
+// Fake data only. Turning the feature on or off goes through the same activation sync the service runs at startup.
+
+// switchSetTurn writes or deletes the activation row and sets the provider variables, as a start with the feature
+// on or off does.
+func switchSetTurn(t *testing.T, env *accountsJobEnv, on bool) {
+	t.Helper()
+	now := env.clock.UTC().Format(time.RFC3339)
+	if on {
+		env.svc.Config.Cashflow = switchProviderCfg()
+		if _, err := db.SyncProviderActivation(env.svc.DB, readyJobProvider, true, now); err != nil {
+			t.Fatalf("turn on: %v", err)
+		}
+		return
+	}
+	env.svc.Config.Cashflow = config.CashflowConfig{}
+	if _, err := db.SyncProviderActivation(env.svc.DB, readyJobProvider, false, now); err != nil {
+		t.Fatalf("turn off: %v", err)
+	}
+}
+
+// switchRSUTotal is the RSU income over every month of the summary, in centavos.
+func switchRSUTotal(t *testing.T, env *accountsJobEnv) int64 {
+	t.Helper()
+	sum, err := env.svc.CashflowSummary(context.Background())
+	if err != nil {
+		t.Fatalf("summary: %v", err)
+	}
+	var total int64
+	for _, m := range sum.Months {
+		total += m.RSUCents
+	}
+	return total
+}
+
+// switchPutDollarRows serves the dollar account's page: the broker debit and one RSU credit per id, in the order given.
+func switchPutDollarRows(env *accountsJobEnv, rsuIDs []string, rsuDates []string) {
+	raws := []string{readyJobDollarTx("tx-ready-broker-1", "2026-12-06T15:00:00.000Z", "Broker Transfer Fake", "DEBIT", -40)}
+	for i, id := range rsuIDs {
+		raws = append(raws, readyJobDollarTx(id, rsuDates[i], "Rsu Vesting Fake", "CREDIT", 10))
+	}
+	env.fake.configure(func(f *accountsJobFake) {
+		f.txPages[readyJobDollarAcc] = map[string]string{"": accountsJobTxPage("", raws...)}
+	})
+}
+
+// A new RSU arrives while the feature is off for 90 days. Turning it on shows the baseline until the sync fetches
+// the history again; that fetch then includes every RSU row.
+func TestSwitchOffNinetyDaysThenOnIncludesEveryRSU(t *testing.T) {
+	cbDown := false
+	env := readyJobEnv(t, true, &cbDown)
+	switchSetTurn(t, env, false)
+	env.runJob()
+
+	env.clock = env.clock.Add(90 * 24 * time.Hour)
+	switchPutDollarRows(env, []string{"tx-ready-rsu-1", "tx-ready-rsu-2"}, []string{"2026-12-05T15:00:00.000Z", "2027-03-10T15:00:00.000Z"})
+	env.runJob()
+
+	switchSetTurn(t, env, true)
+	if got, want := switchSummary(t, env), switchBaseline(t, env); got != want {
+		t.Fatalf("summary after turning on, before the sync, differs from the baseline")
+	}
+	if switchReadyStamp(t, env) != "" {
+		t.Fatalf("gate open before any sync after turning on")
+	}
+
+	if out := env.runJob(); out.status != "completed" {
+		t.Fatalf("sync after turning on: status %q detail %q", out.status, out.detail)
+	}
+	if switchReadyStamp(t, env) == "" {
+		t.Fatalf("gate not open after the full fetch")
+	}
+	const rsuEachCents = 5100 // 10 dollars at the fake rate 5.10
+	if got, want := switchRSUTotal(t, env), int64(2*rsuEachCents); got != want {
+		t.Errorf("RSU income after the full fetch = %d centavos, want %d (every RSU row)", got, want)
+	}
+}
