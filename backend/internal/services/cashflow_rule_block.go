@@ -75,13 +75,13 @@ func cashflowIncomeSourceRow(in cashflowInput) bool {
 	return in.Row.Type == txTypeDebit && in.Row.SourceClass == sourceProviderOut
 }
 
-// cashflowSuggestWord is a whitespace-separated word of a description.
-var cashflowSuggestWord = regexp.MustCompile(`\S+`)
+// cashflowSuggestInstallment is a trailing installment count such as "3/10".
+var cashflowSuggestInstallment = regexp.MustCompile(`\d+/\d+$`)
 
 // cashflowSuggestMatch is the text offered for a row when the owner has typed none. The description is split
-// where words vary, and of the contiguous pieces left (at least 3 characters) it takes the one that matches the
+// where tokens vary, and of the contiguous pieces left (at least 3 characters) it takes the one that matches the
 // fewest rows of the same account type and direction; ties go to the longer piece, then the earlier one.
-// With no such piece it is the whole description.
+// With no such piece it is the description without its installment count, or the whole description.
 func cashflowSuggestMatch(row cashflowInput, rows []cashflowInput) string {
 	desc := strings.TrimSpace(row.Row.Description)
 	foldedDesc := cashflowFold(desc)
@@ -103,13 +103,22 @@ func cashflowSuggestMatch(row cashflowInput, rows []cashflowInput) string {
 		}
 	}
 	if best == "" {
-		return desc
+		return cashflowSuggestFallback(desc)
 	}
 	return best
 }
 
-// cashflowSuggestPieces returns the runs of stable words, each a contiguous substring of desc with at least
-// 3 characters. A run ends at the first word that varies (contains a digit or a mask).
+// cashflowSuggestFallback drops a trailing installment count when at least 3 characters remain, else keeps desc.
+func cashflowSuggestFallback(desc string) string {
+	trimmed := strings.TrimRightFunc(cashflowSuggestInstallment.ReplaceAllString(desc, ""), unicode.IsSpace)
+	if cashflowFoldedRunes(trimmed) >= cashflowRuleMinRunes {
+		return trimmed
+	}
+	return desc
+}
+
+// cashflowSuggestPieces returns the runs of stable tokens, each a contiguous substring of desc with at least
+// 3 characters. A run ends at the first token that varies, and it keeps the separators between its tokens.
 func cashflowSuggestPieces(desc string) []string {
 	var pieces []string
 	runStart, runEnd := -1, -1
@@ -119,22 +128,56 @@ func cashflowSuggestPieces(desc string) []string {
 		}
 		runStart, runEnd = -1, -1
 	}
-	for _, loc := range cashflowSuggestWord.FindAllStringIndex(desc, -1) {
-		word := desc[loc[0]:loc[1]]
-		if cashflowSuggestVaries(word) {
+	for _, tok := range cashflowSuggestTokens(desc) {
+		if tok.varies {
 			flush()
 			continue
 		}
 		if runStart < 0 {
-			runStart = loc[0]
+			runStart = tok.start
 		}
-		runEnd = loc[1]
+		runEnd = tok.end
 	}
 	flush()
 	return pieces
 }
 
-// cashflowSuggestVaries reports a word that changes from row to row: a digit, or a masked run.
-func cashflowSuggestVaries(word string) bool {
-	return strings.ContainsRune(word, '*') || strings.IndexFunc(word, unicode.IsDigit) >= 0
+// cashflowSuggestToken is a span of desc between separators, and whether it changes from row to row.
+type cashflowSuggestToken struct {
+	start, end int
+	varies     bool
+}
+
+// cashflowSuggestTokens splits desc at whitespace and at every lone '*', which card descriptions use as a
+// separator. A '*' beside another '*' is part of a masked run, so it stays inside its token.
+func cashflowSuggestTokens(desc string) []cashflowSuggestToken {
+	var tokens []cashflowSuggestToken
+	start := -1
+	for i, r := range desc {
+		if cashflowSuggestSeparator(desc, i, r) {
+			if start >= 0 {
+				tokens = append(tokens, cashflowSuggestToken{start, i, cashflowSuggestVaries(desc[start:i])})
+				start = -1
+			}
+		} else if start < 0 {
+			start = i
+		}
+	}
+	if start >= 0 {
+		tokens = append(tokens, cashflowSuggestToken{start, len(desc), cashflowSuggestVaries(desc[start:])})
+	}
+	return tokens
+}
+
+// cashflowSuggestSeparator reports whether the rune r at byte i of desc separates tokens.
+func cashflowSuggestSeparator(desc string, i int, r rune) bool {
+	if unicode.IsSpace(r) {
+		return true
+	}
+	return r == '*' && !(i > 0 && desc[i-1] == '*') && !(i+1 < len(desc) && desc[i+1] == '*')
+}
+
+// cashflowSuggestVaries reports a token that changes from row to row: it has a digit or a masked run of two '*'.
+func cashflowSuggestVaries(token string) bool {
+	return strings.Contains(token, "**") || strings.IndexFunc(token, unicode.IsDigit) >= 0
 }
