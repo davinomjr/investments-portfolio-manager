@@ -119,8 +119,13 @@ func Apply(ctx context.Context, database *sql.DB, scenario Scenario, now time.Ti
 		return addPartialAccount(ctx, database, now)
 	case ScenarioDueNow:
 		return addDueNow(ctx, database, now)
-	case ScenarioReview, ScenarioRules:
+	case ScenarioReview:
 		return addReview(ctx, database, now)
+	case ScenarioRules:
+		if err := addReview(ctx, database, now); err != nil {
+			return err
+		}
+		return addRulesRows(ctx, database, now)
 	}
 	return errors.New(errUnknownScenario)
 }
