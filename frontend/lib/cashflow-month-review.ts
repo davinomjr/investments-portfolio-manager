@@ -38,7 +38,8 @@ export const INCOME_LABEL = {
 
 // valueMoney says whether value is a R$ amount; the detail lines never are.
 export type ReviewCard = { title: string; value: string; valueMoney: boolean; detail: string | null };
-export type ReviewRow = { label: string; value: string; money: boolean; muted: boolean; strong: boolean };
+// open marks a figure that opens its transactions panel.
+export type ReviewRow = { label: string; value: string; money: boolean; muted: boolean; strong: boolean; open?: boolean };
 export type MonthReviewOutputs = Pick<Outputs, "average_monthly_spending_cents" | "months_used" | "months">;
 export type MonthReviewLiquidity = Pick<Liquidity, "coverage_months" | "reserve_setting_cents">;
 
@@ -124,12 +125,13 @@ function row(label: string, cents: number, options: { muted?: boolean; strong?: 
   return { label, value: formatBrl(cents), money: true, muted: options.muted ?? false, strong: options.strong ?? false };
 }
 
-export function incomeRows(review: MonthReview): ReviewRow[] {
+// openTotal is true when the Total has its transactions panel; otherwise it is plain text.
+export function incomeRows(review: MonthReview, openTotal = false): ReviewRow[] {
   return [
     row(INCOME_LABEL.SALARY, review.income.salary_cents),
     row(INCOME_LABEL.RSU, review.income.rsu_cents),
     row(INCOME_LABEL.OTHER_INCOME, review.income.other_income_cents),
-    row(INCOME_LABEL.TOTAL, review.income.total_cents, { strong: true }),
+    { ...row(INCOME_LABEL.TOTAL, review.income.total_cents, { strong: true }), ...(openTotal ? { open: true } : {}) },
     row(NOT_COUNTED_LABEL, review.investment_income_cents, { muted: true }),
   ];
 }

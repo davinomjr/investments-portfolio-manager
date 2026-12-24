@@ -12,6 +12,7 @@ import {
   incomeRow,
   incomeSourceGroups,
   incomeTotalsOf,
+  reviewIncomeTotals,
   isOtherCategory,
   otherCategoriesShown,
 } from "./cashflow-income";
@@ -214,9 +215,44 @@ describe("incomePanelGroups", () => {
   });
 });
 
+describe("reviewIncomeTotals", () => {
+  const LINES = { salary_cents: 500000, rsu_cents: 100000, other_income_cents: 20000, total_cents: 620000 };
+
+  it("takes the total and the three lines of a full month, the rest is other categories", () => {
+    expect(reviewIncomeTotals({ ...LINES, total_cents: 620500 })).toStrictEqual({
+      figureCents: 620500,
+      salaryCents: 500000,
+      rsuCents: 100000,
+      otherIncomeCents: 20000,
+      otherCategoriesCents: 500,
+    });
+  });
+
+  it("gives a negative other-categories total when the lines exceed the total", () => {
+    expect(reviewIncomeTotals({ ...LINES, total_cents: 100 })?.otherCategoriesCents).toBe(100 - 500000 - 100000 - 20000);
+  });
+
+  it("is null when any line is missing, so the Total stays plain text", () => {
+    for (const key of ["salary_cents", "rsu_cents", "other_income_cents", "total_cents"] as const) {
+      expect(reviewIncomeTotals({ ...LINES, [key]: undefined } as unknown as typeof LINES), key).toBeNull();
+    }
+  });
+});
+
 describe("incomePanelTitle", () => {
   it("says so far for the current month and plain for a full month", () => {
     expect(incomePanelTitle({ month: MONTH, throughDay: 21 })).toBe(INCOME_LABEL.TITLE_SO_FAR);
+    expect(incomePanelTitle({ month: "2026-11" })).toBe(INCOME_LABEL.TITLE);
+  });
+});
+
+describe("past month scope", () => {
+  it("has no day cut, so the filter holds the whole month and the title is plain", () => {
+    expect(incomeListFilter({ month: "2026-11" }, INCOME_CATEGORY.RSU)).toStrictEqual({
+      month: "2026-11",
+      bucket: BUCKET.INCOME,
+      category: INCOME_CATEGORY.RSU,
+    });
     expect(incomePanelTitle({ month: "2026-11" })).toBe(INCOME_LABEL.TITLE);
   });
 });

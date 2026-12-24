@@ -227,6 +227,12 @@ describe("incomeRows", () => {
       { label: "Investment income (not counted)", value: "R$ 42", money: true, muted: true, strong: false },
     ]);
   });
+
+  it("marks only the Total as open when the panel is available", () => {
+    const rows = incomeRows(review(), true);
+    expect(rows.filter((item) => item.open).map((item) => item.label)).toEqual(["Total"]);
+    expect(incomeRows(review(), false).some((item) => item.open)).toBe(false);
+  });
 });
 
 describe("splitRows", () => {
