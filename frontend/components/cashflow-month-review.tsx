@@ -1,10 +1,12 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
+import { CashflowIncomePanel } from "@/components/cashflow-income-panel";
 import { CashflowInvestedPanel } from "@/components/cashflow-invested-panel";
 import { FigureButton } from "@/components/cashflow-panel-parts";
 import { Money } from "@/components/money";
 import { formatMonthLong } from "@/lib/cashflow-format";
+import { reviewIncomeTotals } from "@/lib/cashflow-income";
 import { MUTED_TEXT_CLASS } from "@/lib/cashflow-style";
 import {
   REVIEW_CARD_TITLE,
@@ -85,9 +87,12 @@ function MonthReviewBody({
   liquidity: MonthReviewLiquidity;
 }) {
   const [investedOpen, setInvestedOpen] = useState(false);
+  const [incomeOpen, setIncomeOpen] = useState(false);
   const cards = reviewCards(review, outputs, liquidity);
   // Null when the month's outputs lack the fields: the figure stays plain text and has no panel.
   const invested = reviewInvestedTotals(outputs, month);
+  // Null when an income line is missing: the Total stays plain text and has no panel.
+  const income = reviewIncomeTotals(review.income);
 
   return (
     <>
@@ -111,7 +116,7 @@ function MonthReviewBody({
 
       <div className="grid gap-3 md:grid-cols-2">
         <ReviewPanel title={INCOME_TITLE}>
-          <ReviewRowList rows={incomeRows(review)} />
+          <ReviewRowList rows={incomeRows(review, income !== null)} onOpen={() => setIncomeOpen(true)} />
         </ReviewPanel>
         <ReviewPanel title={SPLIT_TITLE}>
           <ReviewRowList rows={splitRows(review)} />
@@ -121,6 +126,10 @@ function MonthReviewBody({
 
       {investedOpen && invested !== null ? (
         <CashflowInvestedPanel key={month} scope={{ month }} totals={invested} onClose={() => setInvestedOpen(false)} />
+      ) : null}
+
+      {incomeOpen && income !== null ? (
+        <CashflowIncomePanel key={month} scope={{ month }} totals={income} onClose={() => setIncomeOpen(false)} />
       ) : null}
     </>
   );
@@ -135,7 +144,8 @@ function ReviewPanel({ title, children }: { title: string; children: ReactNode }
   );
 }
 
-function ReviewRowList({ rows }: { rows: ReviewRow[] }) {
+// A row with open shows its figure as a button when onOpen is given.
+function ReviewRowList({ rows, onOpen }: { rows: ReviewRow[]; onOpen?: () => void }) {
   return (
     <ul className="flex min-w-0 flex-col">
       {rows.map((row) => (
@@ -147,7 +157,13 @@ function ReviewRowList({ rows }: { rows: ReviewRow[] }) {
         >
           <span className={`min-w-0 break-words ${row.strong ? "font-semibold" : ""}`}>{row.label}</span>
           <span className={`whitespace-nowrap tabular-nums ${row.strong ? "font-semibold" : ""}`}>
-            {row.money ? <Money>{row.value}</Money> : row.value}
+            {row.open && onOpen ? (
+              <FigureButton title={row.label} value={row.value} onOpen={onOpen} />
+            ) : row.money ? (
+              <Money>{row.value}</Money>
+            ) : (
+              row.value
+            )}
           </span>
         </li>
       ))}

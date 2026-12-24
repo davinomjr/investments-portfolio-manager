@@ -1,7 +1,7 @@
 import type { TransactionFilter } from "./cashflow-client";
 import { DRILLDOWN_LABEL, drilldownRow, type DrilldownRow } from "./cashflow-drilldown";
 import { formatBrl } from "./cashflow-format";
-import { BUCKET, type CashflowTransaction, type ThisMonth } from "./cashflow-types";
+import { BUCKET, type CashflowTransaction, type MonthReview, type ThisMonth } from "./cashflow-types";
 
 export const INCOME_LABEL = {
   TITLE: "Income",
@@ -54,9 +54,16 @@ export type IncomeTotals = {
 };
 
 export function incomeTotalsOf(thisMonth: ThisMonth): IncomeTotals | null {
-  const { salary_cents: salary, rsu_cents: rsu, other_income_cents: other } = thisMonth;
-  if (typeof salary !== "number" || typeof rsu !== "number" || typeof other !== "number") return null;
-  const figure = thisMonth.income.current_cents;
+  return incomeTotalsFrom(thisMonth.income.current_cents, thisMonth.salary_cents, thisMonth.rsu_cents, thisMonth.other_income_cents);
+}
+
+// A full month's income lines from month_review. Null when any line is missing, so the Total stays plain text.
+export function reviewIncomeTotals(income: MonthReview["income"]): IncomeTotals | null {
+  return incomeTotalsFrom(income.total_cents, income.salary_cents, income.rsu_cents, income.other_income_cents);
+}
+
+function incomeTotalsFrom(figure: unknown, salary: unknown, rsu: unknown, other: unknown): IncomeTotals | null {
+  if (typeof figure !== "number" || typeof salary !== "number" || typeof rsu !== "number" || typeof other !== "number") return null;
   return {
     figureCents: figure,
     salaryCents: salary,
