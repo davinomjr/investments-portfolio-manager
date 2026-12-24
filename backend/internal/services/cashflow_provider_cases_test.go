@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"net/http"
 	"testing"
 	"time"
 
@@ -83,5 +84,47 @@ func TestSwitchOffNinetyDaysThenOnIncludesEveryRSU(t *testing.T) {
 	const rsuEachCents = 5100 // 10 dollars at the fake rate 5.10
 	if got, want := switchRSUTotal(t, env), int64(2*rsuEachCents); got != want {
 		t.Errorf("RSU income after the full fetch = %d centavos, want %d (every RSU row)", got, want)
+	}
+}
+
+// Ninety days of provider outage while the feature is on lose no RSU row: the stored figures hold through the failed
+// runs, and the first run after the outage brings in the arrival that came during it.
+func TestSwitchOnNinetyDayOutageLosesNoRSU(t *testing.T) {
+	cbDown := false
+	env := readyJobEnv(t, true, &cbDown)
+	env.runJob()
+	if switchReadyStamp(t, env) == "" {
+		t.Fatalf("gate not open before the outage")
+	}
+	const rsuEachCents = 5100 // 10 dollars at the fake rate 5.10
+	before := switchRSUTotal(t, env)
+
+	outage := func() {
+		env.fake.configure(func(f *accountsJobFake) {
+			f.txStatus[readyJobDollarAcc] = map[string]int{"": http.StatusInternalServerError}
+		})
+	}
+	outage()
+	for _, days := range []int{30, 90} {
+		env.clock = accJobClockStart.Add(time.Duration(days) * 24 * time.Hour)
+		if out := env.runJob(); out.status != "failed" {
+			t.Fatalf("run %d days into the outage: status %q, want failed", days, out.status)
+		}
+		if got := switchRSUTotal(t, env); got != before {
+			t.Fatalf("RSU income %d days into the outage = %d centavos, want %d", days, got, before)
+		}
+	}
+	stamp := switchReadyStamp(t, env)
+
+	env.fake.configure(func(f *accountsJobFake) { delete(f.txStatus, readyJobDollarAcc) })
+	switchPutDollarRows(env, []string{"tx-ready-rsu-1", "tx-ready-rsu-2"}, []string{"2026-12-05T15:00:00.000Z", "2027-03-10T15:00:00.000Z"})
+	if out := env.runJob(); out.status != "completed" {
+		t.Fatalf("first run after the outage: status %q detail %q", out.status, out.detail)
+	}
+	if got := switchReadyStamp(t, env); got != stamp {
+		t.Errorf("ready_at changed across the outage: %q → %q", stamp, got)
+	}
+	if got, want := switchRSUTotal(t, env), int64(2*rsuEachCents); got != want {
+		t.Errorf("RSU income after the outage = %d centavos, want %d (no row lost, the new arrival included)", got, want)
 	}
 }
