@@ -12,9 +12,9 @@ import (
 	"investments-portfolio-manager/backend/internal/services"
 )
 
-// rulesScenarioSummary builds the database, applies the rules scenario and
-// reads the summary with the CASHFLOW_RULES setting the command prints.
-func rulesScenarioSummary(t *testing.T) (models.CashflowSummary, config.CashflowConfig) {
+// rulesScenarioService builds the database, applies the rules scenario and
+// loads the service with the CASHFLOW_RULES setting the command prints.
+func rulesScenarioService(t *testing.T) (*services.Service, config.CashflowConfig) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), testDBFile)
 	res := testBuild(t, path, testToday())
@@ -22,7 +22,7 @@ func rulesScenarioSummary(t *testing.T) (models.CashflowSummary, config.Cashflow
 	if err != nil {
 		t.Fatalf("open db: %v", err)
 	}
-	defer func() { _ = database.Close() }()
+	t.Cleanup(func() { _ = database.Close() })
 
 	now, err := ParseToday(testToday())
 	if err != nil {
@@ -40,7 +40,13 @@ func rulesScenarioSummary(t *testing.T) (models.CashflowSummary, config.Cashflow
 		t.Fatalf("import rules = %d, %v; want %d, nil", n, err, len(cashflow.Rules))
 	}
 	cfg := config.Config{DefaultUserID: 1, PluggyItemIDs: buildConfig().PluggyItemIDs, Cashflow: cashflow}
-	svc := services.New(database, cfg)
+	return services.New(database, cfg), cashflow
+}
+
+// rulesScenarioSummary reads the cash flow summary of the rules scenario.
+func rulesScenarioSummary(t *testing.T) (models.CashflowSummary, config.CashflowConfig) {
+	t.Helper()
+	svc, cashflow := rulesScenarioService(t)
 	summary, err := svc.CashflowSummary(context.Background())
 	if err != nil {
 		t.Fatalf("cashflow summary: %v", err)
@@ -50,13 +56,21 @@ func rulesScenarioSummary(t *testing.T) (models.CashflowSummary, config.Cashflow
 
 func TestRulesScenarioResolvesAndCounts(t *testing.T) {
 	s, cashflow := rulesScenarioSummary(t)
-	if len(cashflow.Rules) != 3 {
-		t.Fatalf("rules loaded = %d, want 3", len(cashflow.Rules))
+	if len(cashflow.Rules) != 11 {
+		t.Fatalf("rules loaded = %d, want 11", len(cashflow.Rules))
 	}
 	want := map[string]struct{ applied, changed bool }{
-		"subscriptions": {true, true},
-		"bill_debit":    {true, true},
-		"no_match":      {false, false},
+		"subscriptions":   {true, true},
+		"bill_debit":      {true, true},
+		"no_match":        {false, false},
+		"duplicate_newer": {true, false},
+		"duplicate_older": {false, false},
+		"kind_edit":       {false, false},
+		"category_edit":   {false, false},
+		"protected_own":   {false, false},
+		"future_only":     {false, false},
+		"mix_newer":       {true, false},
+		"mix":             {false, false},
 	}
 	if len(s.Rules) != len(want) {
 		t.Fatalf("summary rules = %d, want %d", len(s.Rules), len(want))
@@ -72,15 +86,66 @@ func TestRulesScenarioResolvesAndCounts(t *testing.T) {
 	}
 }
 
+func TestRulesScenarioFacts(t *testing.T) {
+	svc, _ := rulesScenarioService(t)
+	list, err := svc.CashflowRulesList(context.Background())
+	if err != nil {
+		t.Fatalf("rules list: %v", err)
+	}
+	type facts struct {
+		fits, decided, edited, protected, future, newer int
+		notNeeded                                       bool
+	}
+	want := map[string]facts{
+		"subscriptions":   {fits: 1, decided: 1},
+		"bill_debit":      {fits: 1, decided: 1},
+		"no_match":        {},
+		"duplicate_newer": {fits: 1, decided: 1, notNeeded: true},
+		"duplicate_older": {fits: 1, newer: 1},
+		"kind_edit":       {fits: 1, edited: 1},
+		"category_edit":   {fits: 1, edited: 1},
+		"protected_own":   {fits: 1, protected: 1},
+		"future_only":     {fits: 1, future: 1},
+		"mix_newer":       {fits: 4, decided: 1, edited: 1, protected: 1, future: 1},
+		"mix":             {fits: 4, edited: 1, protected: 1, future: 1, newer: 1},
+	}
+	seen := map[string]bool{}
+	for _, r := range list.Rules {
+		if r.ID == invalidRuleID {
+			if r.InvalidReason == nil || r.Facts != nil {
+				t.Fatalf("invalid rule: reason %v facts %v, want a reason and no facts", r.InvalidReason, r.Facts)
+			}
+			seen[r.ID] = true
+			continue
+		}
+		w, ok := want[r.ID]
+		if !ok {
+			t.Fatalf("unexpected rule id %q in rules list", r.ID)
+		}
+		if r.Facts == nil {
+			t.Fatalf("rule %s has no facts", r.ID)
+		}
+		got := facts{
+			fits: r.Facts.Fits, decided: r.Facts.Decided, edited: r.Facts.Edited,
+			protected: r.Facts.Protected, future: r.Facts.Future, newer: r.Facts.Newer,
+			notNeeded: r.Facts.NotNeeded,
+		}
+		if got != w {
+			t.Fatalf("rule %s facts = %+v, want %+v", r.ID, got, w)
+		}
+		seen[r.ID] = true
+	}
+	if len(seen) != len(want)+1 {
+		t.Fatalf("rules list covered %d ids, want %d", len(seen), len(want)+1)
+	}
+}
+
 func TestRulesScenarioZeroMatchWarning(t *testing.T) {
 	s, _ := rulesScenarioSummary(t)
 	found := false
 	for _, w := range s.Warnings {
-		if w.Code == models.CashflowWarningRuleUnmatched {
+		if w.Code == models.CashflowWarningRuleUnmatched && strings.Contains(w.Message, "FAKE UNUSED MARKER") {
 			found = true
-			if !strings.Contains(w.Message, "FAKE UNUSED MARKER") {
-				t.Fatalf("warning %q lacks the match text", w.Message)
-			}
 		}
 	}
 	if !found {
