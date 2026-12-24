@@ -24,31 +24,150 @@ type SkippedCashflowRule struct {
 	Match, Problem string
 }
 
-// LoadCashflowRules reads the stored rules, highest position first, and checks each with the shared validator.
-// A refused rule is returned in skipped and does not stop the rules after it.
-func LoadCashflowRules(ctx context.Context, q cashflowContextQuerier) ([]ResolvedCashflowRule, []SkippedCashflowRule, error) {
+// CashflowRuleStatus is one stored rule with the validator's verdict. Problem is "" when the rule applies.
+// Editable is the form's verdict on the stored shape, whether or not the rule applies.
+type CashflowRuleStatus struct {
+	Stored   CashflowRule
+	Resolved ResolvedCashflowRule
+	Problem  string
+	Editable bool
+}
+
+// LoadCashflowRuleStatuses reads every stored rule, highest position first, with the shared validator's verdict.
+// A refused rule is reported, not dropped, and does not stop the rules after it.
+func LoadCashflowRuleStatuses(ctx context.Context, q cashflowContextQuerier) ([]CashflowRuleStatus, error) {
 	stored, err := ListCashflowRules(ctx, q)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	if len(stored) == 0 {
-		return nil, nil, nil
+		return nil, nil
 	}
 	kinds, err := cashflowCategoryKinds(ctx, q)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	var rules []ResolvedCashflowRule
-	var skipped []SkippedCashflowRule
+	out := make([]CashflowRuleStatus, 0, len(stored))
 	for _, r := range stored {
 		resolved, problem := ValidateStoredCashflowRule(r, kinds)
-		if problem != "" {
-			skipped = append(skipped, SkippedCashflowRule{Match: r.Match, Problem: problem})
+		out = append(out, CashflowRuleStatus{
+			Stored:   r,
+			Resolved: resolved,
+			Problem:  problem,
+			Editable: CashflowRuleEditable(storedRuleFields(r), kinds),
+		})
+	}
+	return out, nil
+}
+
+// SplitCashflowRules separates the rules that apply, highest position first, from the refused ones.
+func SplitCashflowRules(statuses []CashflowRuleStatus) ([]ResolvedCashflowRule, []SkippedCashflowRule) {
+	var rules []ResolvedCashflowRule
+	var skipped []SkippedCashflowRule
+	for _, st := range statuses {
+		if st.Problem != "" {
+			skipped = append(skipped, SkippedCashflowRule{Match: st.Stored.Match, Problem: st.Problem})
 			continue
 		}
-		rules = append(rules, resolved)
+		rules = append(rules, st.Resolved)
 	}
+	return rules, skipped
+}
+
+// LoadCashflowRules returns the rules that apply and the stored rules the validator refused.
+func LoadCashflowRules(ctx context.Context, q cashflowContextQuerier) ([]ResolvedCashflowRule, []SkippedCashflowRule, error) {
+	statuses, err := LoadCashflowRuleStatuses(ctx, q)
+	if err != nil {
+		return nil, nil, err
+	}
+	rules, skipped := SplitCashflowRules(statuses)
 	return rules, skipped, nil
+}
+
+// CashflowRuleEditable is the one check that says whether the transaction form can show and save a rule of this
+// shape. The form offers spending and income categories, card payment, own transfer, investment and investment
+// income; any other shape is view and delete only. Unknown categories are not editable.
+func CashflowRuleEditable(f config.RuleFields, kinds map[string]string) bool {
+	bank := f.AccountType == config.RuleAccountBank
+	credit := f.AccountType == config.RuleAccountCredit
+	if !bank && !credit {
+		return false
+	}
+	moneyIn := f.Direction == config.RuleDirectionCredit
+	if f.MoveType == config.MoveInvestment {
+		return bank && f.Class == classInvestmentMoveName
+	}
+	if f.MoveType != "" {
+		return false
+	}
+	if f.Category == "" {
+		switch f.Class {
+		case cashflowClassCardPayment:
+			return bank || moneyIn
+		case classSamePersonTransferName:
+			return bank
+		case classInvestmentIncomeName:
+			return bank
+		}
+		return false
+	}
+	kind, ok := kinds[f.Category]
+	if !ok || (f.Class != "" && f.Class != kind) {
+		return false
+	}
+	switch kind {
+	case cashflowKindSpending:
+		return true
+	case cashflowKindIncome:
+		return bank && moneyIn
+	}
+	return false
+}
+
+const (
+	classInvestmentMoveName       = config.ClassInvestmentMove
+	classSamePersonTransferName   = config.ClassSamePersonTransfer
+	classInvestmentIncomeName     = "investment_income"
+	cashflowOverrideCategoriesSQL = `SELECT DISTINCT o.category FROM transaction_overrides o
+		JOIN transactions t ON t.id = o.transaction_id
+		WHERE o.category <> ''`
+	cashflowRulesImportedSQL = `SELECT value FROM cashflow_meta WHERE key = ?`
+)
+
+// CashflowOverrideCategories returns the category names that an override of an existing transaction names.
+// An override whose transaction is gone names nothing the owner can clear, so it is left out.
+func CashflowOverrideCategories(ctx context.Context, q cashflowContextQuerier) (map[string]bool, error) {
+	rows, err := q.QueryContext(ctx, cashflowOverrideCategoriesSQL)
+	if err != nil {
+		return nil, fmt.Errorf("list override categories: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[string]bool{}
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, fmt.Errorf("list override categories: %w", err)
+		}
+		out[name] = true
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list override categories: %w", err)
+	}
+	return out, nil
+}
+
+// CashflowRulesImported reports whether the startup import has set its marker.
+func CashflowRulesImported(ctx context.Context, q cashflowContextQuerier) (bool, error) {
+	rows, err := q.QueryContext(ctx, cashflowRulesImportedSQL, rulesImportedKey)
+	if err != nil {
+		return false, fmt.Errorf("read cashflow rules marker: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	found := rows.Next()
+	if err := rows.Err(); err != nil {
+		return false, fmt.Errorf("read cashflow rules marker: %w", err)
+	}
+	return found, nil
 }
 
 // ResolveCashflowRules checks the rules against the migrated seed and returns them with their class resolved.

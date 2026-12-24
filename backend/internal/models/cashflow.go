@@ -207,6 +207,37 @@ type CashflowRulesImport struct {
 	Rule   int  `json:"rule"`
 }
 
+// CashflowRulesList is GET /cashflow/rules. Rules are newest first; Imported is the startup import's marker.
+type CashflowRulesList struct {
+	Rules           []CashflowRuleView      `json:"rules"`
+	OwnerCategories []CashflowOwnerCategory `json:"owner_categories"`
+	Imported        bool                    `json:"imported"`
+	RulesImport     CashflowRulesImport     `json:"rules_import"`
+}
+
+// CashflowRuleView is one stored rule. Count and LastMatchDate are over every month and come from the classifier;
+// LastMatchDate is null when no row matches. InvalidReason is null unless the validator refused the rule.
+type CashflowRuleView struct {
+	ID            string  `json:"id"`
+	Match         string  `json:"match"`
+	AccountType   string  `json:"account_type"`
+	Direction     string  `json:"direction"`
+	Class         string  `json:"class"`
+	Category      string  `json:"category"`
+	MoveType      string  `json:"move_type"`
+	Count         int     `json:"count"`
+	LastMatchDate *string `json:"last_match_date"`
+	Revision      int     `json:"revision"`
+	Editable      bool    `json:"editable"`
+	InvalidReason *string `json:"invalid_reason"`
+}
+
+// CashflowOwnerCategory is an owner category. InUse is true when an override of an existing transaction or any stored rule names it.
+type CashflowOwnerCategory struct {
+	Name  string `json:"name"`
+	InUse bool   `json:"in_use"`
+}
+
 // CashflowObservability counts data the classifier could not place cleanly. All counts are
 // zero when nothing is wrong; Accounts is never null.
 type CashflowObservability struct {

@@ -17,16 +17,22 @@ const (
 // CashflowTransactionFilter narrows the drill-down. An empty string means no filter on that field.
 type CashflowTransactionFilter struct {
 	Month, Category, Bucket string
+	// RuleID keeps the rows that rule decides, in every month. It must name a stored rule.
+	RuleID string
 	// ThroughDay keeps rows whose effective day is on or before it. Zero means no cutoff.
 	ThroughDay     int
 	Page, PageSize int
 }
 
-// CashflowTransactions returns one page of classified rows, newest date first.
+// CashflowTransactions returns one page of classified rows, newest date first. An unknown RuleID is
+// ErrCashflowRuleNotFound.
 func (s *Service) CashflowTransactions(ctx context.Context, f CashflowTransactionFilter) (models.CashflowTransactionsPage, error) {
 	data, err := s.loadCashflow(ctx)
 	if err != nil {
 		return models.CashflowTransactionsPage{}, err
+	}
+	if f.RuleID != "" && !cashflowRuleStored(data, f.RuleID) {
+		return models.CashflowTransactionsPage{}, ErrCashflowRuleNotFound
 	}
 	items, total := cashflowTransactionRows(data, data.classifyAll(), f)
 	page, size := cashflowTxPaging(f)
@@ -49,6 +55,9 @@ func cashflowTransactionRows(d cashflowData, rows []cashflowClassified, f Cashfl
 			continue
 		}
 		if f.Category != "" && r.Result.Category != f.Category {
+			continue
+		}
+		if f.RuleID != "" && r.Result.RuleID != f.RuleID {
 			continue
 		}
 		if f.Bucket != "" && string(r.Result.Bucket) != f.Bucket {

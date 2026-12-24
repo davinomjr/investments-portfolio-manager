@@ -50,6 +50,8 @@ type cashflowData struct {
 	Rules              []db.ResolvedCashflowRule
 	// Stored rules the validator refused on this load. The summary warns about them.
 	SkippedRules []db.SkippedCashflowRule
+	// Every stored rule, highest position first, with its verdict. The rules page reads it.
+	StoredRules []db.CashflowRuleStatus
 }
 
 type cashflowClassified struct {
@@ -73,11 +75,12 @@ func (s *Service) loadCashflow(ctx context.Context) (cashflowData, error) {
 	if err != nil {
 		return cashflowData{}, err
 	}
-	rules, skipped, err := db.LoadCashflowRules(ctx, s.DB)
+	statuses, err := db.LoadCashflowRuleStatuses(ctx, s.DB)
 	if err != nil {
 		return cashflowData{}, fmt.Errorf("load cashflow rules: %w", err)
 	}
-	data := cashflowData{Today: today, Classes: classes, Markers: s.Config.Cashflow.LiquidityMarkers, SeedCategories: seed, IncomeCategories: income, SpendingCategories: spending, Rules: rules, SkippedRules: skipped}
+	rules, skipped := db.SplitCashflowRules(statuses)
+	data := cashflowData{Today: today, Classes: classes, Markers: s.Config.Cashflow.LiquidityMarkers, SeedCategories: seed, IncomeCategories: income, SpendingCategories: spending, Rules: rules, SkippedRules: skipped, StoredRules: statuses}
 
 	items := s.Config.PluggyItemIDs
 	if len(items) == 0 {
