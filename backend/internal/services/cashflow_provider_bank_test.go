@@ -134,7 +134,10 @@ func TestCashflowProviderGeneratedSetsCountOnce(t *testing.T) {
 		day := base.AddDate(0, 0, rng.Intn(730)).Format("2006-01-02")
 		p := storeRate(day)
 		id := fmt.Sprintf("fake-w3-%03d", i)
-		switch rng.Intn(4) {
+		switch rng.Intn(5) {
+		case 4: // converted money sent to Brazil: a reais credit in the dollar account, an own transfer
+			c := int64(1 + rng.Intn(20000))
+			cashflowConvertRow(t, svc, id, day, float64(c)/100, defaultCurrency)
 		case 0: // arrival of RSU at the provider
 			c := int64(1 + rng.Intn(20000))
 			wantIncome += roundHalfAwayInts(c*p, 10)
@@ -158,7 +161,7 @@ func TestCashflowProviderGeneratedSetsCountOnce(t *testing.T) {
 	}
 	var gotIncome, gotPutIn int64
 	for _, c := range d.classifyAll() {
-		if c.Result.Bucket == bucketIncome && c.Result.Category == "RSU" {
+		if c.Result.Bucket == bucketIncome {
 			gotIncome += c.Result.Cents
 		}
 		if c.Result.Bucket == bucketMove && c.Result.Sub == subInvestmentIn {
