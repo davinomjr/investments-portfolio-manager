@@ -97,6 +97,11 @@ func (s *Service) loadCashflowOn(ctx context.Context, q cashflowRowsQuerier) (ca
 	if err != nil {
 		return cashflowData{}, err
 	}
+	return s.loadCashflowWith(ctx, q, state)
+}
+
+// loadCashflowWith is loadCashflowOn with the provider state the caller read once for its request or write.
+func (s *Service) loadCashflowWith(ctx context.Context, q cashflowRowsQuerier, state providerState) (cashflowData, error) {
 	today := s.pluggyNow().In(snapshotLocation).Format(cashflowDayLayout)
 	classes, err := loadCashflowClassesOn(ctx, q)
 	if err != nil {

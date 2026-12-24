@@ -17,7 +17,7 @@ const (
 		WHERE o.category <> '' AND o.category NOT IN (SELECT name FROM cashflow_category_kinds)
 		AND NOT EXISTS (SELECT 1 FROM transactions t JOIN accounts a ON a.id = t.account_id
 			WHERE t.id = o.transaction_id
-			AND (a.item_id = ? OR EXISTS (SELECT 1 FROM accounts f WHERE f.item_id = a.item_id AND f.currency NOT IN ` + cashflowReaisCurrenciesSQL + `)))`
+			AND (a.item_id = ? OR (a.item_id <> ? AND EXISTS (SELECT 1 FROM accounts f WHERE f.item_id = a.item_id AND f.currency NOT IN ` + cashflowReaisCurrenciesSQL + `))))`
 )
 
 // cashflowProviderNotListedWarnings reports a configured provider account whose item is not connected. Code only, no ids.
@@ -172,7 +172,7 @@ func (s *Service) cashflowObservability(ctx context.Context, d cashflowData, row
 	if err := s.DB.QueryRowContext(ctx, cashflowOrphanOverridesSQL).Scan(&out.OrphanOverrides); err != nil {
 		return models.CashflowObservability{}, err
 	}
-	if err := s.DB.QueryRowContext(ctx, cashflowOverrideNotInSeedSQL, d.ProviderHeld).Scan(&out.OverrideCategoriesNotInSeed); err != nil {
+	if err := s.DB.QueryRowContext(ctx, cashflowOverrideNotInSeedSQL, d.ProviderHeld, d.ActiveItem).Scan(&out.OverrideCategoriesNotInSeed); err != nil {
 		return models.CashflowObservability{}, err
 	}
 	return out, nil

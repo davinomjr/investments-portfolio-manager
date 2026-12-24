@@ -433,8 +433,12 @@ func (s *Service) applyCashflowRuleUpdateLocked(ctx context.Context, conn *sql.C
 	if d.Match != stored.Match && piimask.Description(d.Match) != d.Match {
 		return models.CashflowRuleCreated{}, errRuleInvalid
 	}
+	state, err := s.providerStateOn(ctx, conn)
+	if err != nil {
+		return models.CashflowRuleCreated{}, err
+	}
 	// The stored rule is judged before anything is written, so a rule the form cannot show never gets a category.
-	before, err := s.loadCashflowOn(ctx, conn)
+	before, err := s.loadCashflowWith(ctx, conn, state)
 	if err != nil {
 		return models.CashflowRuleCreated{}, err
 	}
@@ -444,7 +448,7 @@ func (s *Service) applyCashflowRuleUpdateLocked(ctx context.Context, conn *sql.C
 	if err := s.cashflowRuleApplyNewCategory(locked, &d); err != nil {
 		return models.CashflowRuleCreated{}, err
 	}
-	data, err := s.loadCashflowOn(ctx, conn)
+	data, err := s.loadCashflowWith(ctx, conn, state)
 	if err != nil {
 		return models.CashflowRuleCreated{}, err
 	}
@@ -466,7 +470,7 @@ func (s *Service) applyCashflowRuleUpdateLocked(ctx context.Context, conn *sql.C
 	if !ok {
 		return models.CashflowRuleCreated{}, errRuleChanged
 	}
-	return s.cashflowRuleResponse(ctx, conn, next)
+	return s.cashflowRuleResponse(ctx, conn, next, state)
 }
 
 // checkCashflowRuleDraft is the check every rule save runs before it reads the state: the transaction-only
@@ -537,11 +541,15 @@ func (s *Service) cashflowRuleApplyNewCategory(locked db.CashflowLockedConn, d *
 func (s *Service) applyCashflowRuleLocked(ctx context.Context, conn *sql.Conn, d CashflowRuleDraft) (models.CashflowRuleCreated, error) {
 	locked := db.CashflowLockedConn{Ctx: ctx, Conn: conn}
 	stamp := s.pluggyNow().UTC().Format(time.RFC3339)
+	state, err := s.providerStateOn(ctx, conn)
+	if err != nil {
+		return models.CashflowRuleCreated{}, err
+	}
 	if err := s.cashflowRuleApplyNewCategory(locked, &d); err != nil {
 		return models.CashflowRuleCreated{}, err
 	}
 
-	data, err := s.loadCashflowOn(ctx, conn)
+	data, err := s.loadCashflowWith(ctx, conn, state)
 	if err != nil {
 		return models.CashflowRuleCreated{}, err
 	}
@@ -595,7 +603,7 @@ func (s *Service) applyCashflowRuleLocked(ctx context.Context, conn *sql.Conn, d
 			return models.CashflowRuleCreated{}, err
 		}
 	}
-	return s.cashflowRuleResponse(ctx, conn, rule)
+	return s.cashflowRuleResponse(ctx, conn, rule, state)
 }
 
 // cashflowRuleKinds is the category-to-kind map the validator takes, from the locked read.
@@ -660,8 +668,8 @@ func (s *Service) clearCashflowRuleRow(ctx context.Context, conn *sql.Conn, d Ca
 
 // cashflowRuleResponse reads the state after the writes, on the same locked connection, so the counts
 // describe the saved rule and cannot fail after the commit.
-func (s *Service) cashflowRuleResponse(ctx context.Context, conn *sql.Conn, rule db.CashflowRule) (models.CashflowRuleCreated, error) {
-	after, err := s.loadCashflowOn(ctx, conn)
+func (s *Service) cashflowRuleResponse(ctx context.Context, conn *sql.Conn, rule db.CashflowRule, state providerState) (models.CashflowRuleCreated, error) {
+	after, err := s.loadCashflowWith(ctx, conn, state)
 	if err != nil {
 		return models.CashflowRuleCreated{}, err
 	}

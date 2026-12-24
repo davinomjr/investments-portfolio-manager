@@ -197,3 +197,20 @@ func TestSwitchReadyOverrideWriteReturnsReaisAmount(t *testing.T) {
 		t.Errorf("ready row has no reais amount in the write response")
 	}
 }
+
+// An override that names a category no longer in the seed is counted on a ready row of the provider account.
+func TestSwitchReadyCountsStaleCategoryOnProviderRow(t *testing.T) {
+	cbDown := false
+	env := readyJobEnv(t, true, &cbDown)
+	env.runJob()
+	if _, err := env.svc.DB.Exec(`INSERT INTO transaction_overrides(transaction_id, category, updated_at) VALUES('tx-ready-rsu-1', 'Fake Gone Category', '2026-12-24T00:00:00Z')`); err != nil {
+		t.Fatalf("seed override: %v", err)
+	}
+	sum, err := env.svc.CashflowSummary(context.Background())
+	if err != nil {
+		t.Fatalf("summary: %v", err)
+	}
+	if got := sum.Observability.OverrideCategoriesNotInSeed; got != 1 {
+		t.Errorf("override categories not in seed = %d, want 1 on a ready provider row", got)
+	}
+}
