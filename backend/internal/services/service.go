@@ -35,7 +35,7 @@ type Service struct {
 	// (window dates and run stamps); nil means time.Now. Tests inject it.
 	now func() time.Time
 
-	// cashflowRuleFault, when set, runs before each write of a rule save and may fail it. Tests use it
+	// cashflowRuleFault, when set, runs before each write of a rule or category save and may fail it. Tests use it
 	// to force a failure at every step; the steps are "category", "rule", "clear" and "month".
 	cashflowRuleFault func(step string) error
 

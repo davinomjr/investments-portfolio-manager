@@ -55,6 +55,11 @@ func (s *Server) handleCashflowOverride(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, cashflowOverrideDetailMiss, http.StatusNotFound)
 		return
 	}
+	// A new category's refusals (taken, invalid name) carry their rule-save texts and statuses.
+	if detail, status, ok := services.CashflowRuleRejection(err); ok {
+		writeErr(w, detail, status)
+		return
+	}
 	if detail, ok := services.CashflowOverrideRejection(err); ok {
 		writeErr(w, detail, http.StatusBadRequest)
 		return
@@ -65,8 +70,11 @@ func (s *Server) handleCashflowOverride(w http.ResponseWriter, r *http.Request) 
 
 // cashflowRuleMaxBodyBytes caps a rule save body; a rule is a few short fields.
 const (
-	cashflowRuleMaxBodyBytes = 4 << 10
-	cashflowRuleDetailSave   = "could not save rule"
+	cashflowRuleMaxBodyBytes   = 4 << 10
+	cashflowRuleDetailSave     = "could not save rule"
+	cashflowCategoryDetailName = "invalid category name"
+	cashflowCategoryDetailMiss = "category not found"
+	cashflowCategoryDetailSave = "could not delete category"
 )
 
 // handleCashflowRuleCreate stores a rule and answers 201 with the rule and its counts. A malformed body,
@@ -127,6 +135,37 @@ func (s *Server) handleCashflowRuleDelete(w http.ResponseWriter, r *http.Request
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// handleCashflowCategoryDelete removes an owner category named in the body. It answers 204, 404 for a name
+// that is not an owner category (seed categories included), 409 while an override of an existing transaction
+// or a stored rule names it, and 400 for a malformed body. The name is never logged or echoed.
+func (s *Server) handleCashflowCategoryDelete(w http.ResponseWriter, r *http.Request) {
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, cashflowRuleMaxBodyBytes))
+	if err != nil {
+		writeErr(w, cashflowCategoryDetailName, http.StatusBadRequest)
+		return
+	}
+	name, err := services.ParseCashflowCategoryDelete(body)
+	if err != nil {
+		writeErr(w, cashflowCategoryDetailName, http.StatusBadRequest)
+		return
+	}
+	err = s.Service.DeleteCashflowOwnerCategory(r.Context(), name)
+	if err == nil {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	if errors.Is(err, services.ErrCashflowCategoryNotFound) {
+		writeErr(w, cashflowCategoryDetailMiss, http.StatusNotFound)
+		return
+	}
+	if detail, status, ok := services.CashflowRuleRejection(err); ok {
+		writeErr(w, detail, status)
+		return
+	}
+	log.Printf("cashflow: category delete failed")
+	writeErr(w, cashflowCategoryDetailSave, http.StatusInternalServerError)
 }
 
 // readCashflowRuleBody reads a rule request body up to the size cap. On failure it has answered already.

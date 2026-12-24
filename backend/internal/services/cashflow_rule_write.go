@@ -30,18 +30,21 @@ const (
 	errRuleInvalid      cashflowRuleError = "invalid rule"
 	errRuleCategoryName cashflowRuleError = "invalid category name"
 	errRuleCategoryTake cashflowRuleError = "category already exists"
+	errRuleCategoryUsed cashflowRuleError = "category is in use"
 	errRuleNotDecided   cashflowRuleError = "rule does not apply to this transaction"
 	errRuleChanged      cashflowRuleError = "rule changed"
 )
 
-// Fault steps of a rule save, in write order. Tests force a failure at each one.
+// Fault steps of a rule or category save, in write order. Tests force a failure at each one.
 const (
-	cashflowRuleStepCategory = "category"
-	cashflowRuleStepRule     = "rule"
-	cashflowRuleStepClear    = "clear"
-	cashflowRuleStepMonth    = "month"
-	cashflowRuleStepUpdate   = "update"
-	cashflowRuleStepDelete   = "delete"
+	cashflowRuleStepCategory       = "category"
+	cashflowRuleStepRule           = "rule"
+	cashflowRuleStepClear          = "clear"
+	cashflowRuleStepMonth          = "month"
+	cashflowRuleStepUpdate         = "update"
+	cashflowRuleStepDelete         = "delete"
+	cashflowRuleStepOverride       = "override"
+	cashflowRuleStepCategoryDelete = "category-delete"
 )
 
 // cashflowRuleMonthMin and cashflowRuleMonthMax bound month_offset, as the override does.
@@ -78,7 +81,7 @@ func CashflowRuleRejection(err error) (detail string, status int, ok bool) {
 	if !errors.As(err, &rejection) {
 		return "", 0, false
 	}
-	if rejection == errRuleCategoryTake || rejection == errRuleChanged {
+	if rejection == errRuleCategoryTake || rejection == errRuleCategoryUsed || rejection == errRuleChanged {
 		return rejection.Error(), http.StatusConflict, true
 	}
 	return rejection.Error(), http.StatusBadRequest, true
@@ -289,37 +292,10 @@ func (s *Service) createCashflowRule(ctx context.Context, d CashflowRuleDraft, b
 	return s.writeCashflowRuleTx(ctx, d)
 }
 
-// runCashflowRuleTx runs apply under the write lock on one connection, and commits when it returns no error.
-// Everything apply judges is read after the lock, and its response is read before the commit, so nothing is
-// reloaded after a committed change.
-func runCashflowRuleTx[T any](s *Service, ctx context.Context, apply func(*sql.Conn) (T, error)) (T, error) {
-	var zero T
-	conn, err := s.DB.Conn(ctx)
-	if err != nil {
-		return zero, errors.New("open rule connection")
-	}
-	defer func() { _ = conn.Close() }()
-	if _, err := conn.ExecContext(ctx, cashflowBeginImmediateSQL); err != nil {
-		return zero, errors.New("begin rule write")
-	}
-	out, err := apply(conn)
-	if err != nil {
-		rollbackCashflowOverride(conn)
-		return zero, err
-	}
-	if _, err := conn.ExecContext(ctx, cashflowCommitSQL); err != nil {
-		rollbackCashflowOverride(conn)
-		return zero, errors.New("commit rule write")
-	}
-	return out, nil
-}
-
 // writeCashflowRuleTx takes the write lock first and stores a new rule.
 func (s *Service) writeCashflowRuleTx(ctx context.Context, d CashflowRuleDraft) (models.CashflowRuleCreated, error) {
-	// A client cancel mid-transaction would leave the lock held, so everything under it ignores cancellation.
-	ctx = context.WithoutCancel(ctx)
-	return runCashflowRuleTx(s, ctx, func(conn *sql.Conn) (models.CashflowRuleCreated, error) {
-		return s.applyCashflowRuleLocked(ctx, conn, d)
+	return runCashflowLockedWrite(s, ctx, func(lockCtx context.Context, conn *sql.Conn) (models.CashflowRuleCreated, error) {
+		return s.applyCashflowRuleLocked(lockCtx, conn, d)
 	})
 }
 
@@ -327,20 +303,25 @@ func (s *Service) writeCashflowRuleTx(ctx context.Context, d CashflowRuleDraft) 
 // revision goes up by one, and nothing is written unless the revision matches and the new shape is one the
 // form offers. A missing rule answers ErrCashflowRuleNotFound.
 func (s *Service) UpdateCashflowRule(ctx context.Context, id string, e CashflowRuleEdit) (models.CashflowRuleCreated, error) {
-	// A client cancel mid-transaction would leave the lock held, so everything under it ignores cancellation.
-	ctx = context.WithoutCancel(ctx)
-	return runCashflowRuleTx(s, ctx, func(conn *sql.Conn) (models.CashflowRuleCreated, error) {
-		return s.applyCashflowRuleUpdateLocked(ctx, conn, id, e)
+	return s.updateCashflowRule(ctx, id, e, nil)
+}
+
+// updateCashflowRule runs beforeLock, when set, between the request and the write lock; tests use it to
+// delete a category there.
+func (s *Service) updateCashflowRule(ctx context.Context, id string, e CashflowRuleEdit, beforeLock func()) (models.CashflowRuleCreated, error) {
+	if beforeLock != nil {
+		beforeLock()
+	}
+	return runCashflowLockedWrite(s, ctx, func(lockCtx context.Context, conn *sql.Conn) (models.CashflowRuleCreated, error) {
+		return s.applyCashflowRuleUpdateLocked(lockCtx, conn, id, e)
 	})
 }
 
 // DeleteCashflowRule removes a stored rule at the revision the client read, whatever its state. Rows it
 // decided go back to their classification without it; manual edits are left as they are.
 func (s *Service) DeleteCashflowRule(ctx context.Context, id string, revision int) error {
-	// A client cancel mid-transaction would leave the lock held, so everything under it ignores cancellation.
-	ctx = context.WithoutCancel(ctx)
-	_, err := runCashflowRuleTx(s, ctx, func(conn *sql.Conn) (struct{}, error) {
-		locked := db.CashflowLockedConn{Ctx: ctx, Conn: conn}
+	_, err := runCashflowLockedWrite(s, ctx, func(lockCtx context.Context, conn *sql.Conn) (struct{}, error) {
+		locked := db.CashflowLockedConn{Ctx: lockCtx, Conn: conn}
 		stored, err := cashflowStoredRuleAt(locked, id, revision)
 		if err != nil {
 			return struct{}{}, err

@@ -12,6 +12,7 @@ type cashflowPatch[T any] struct {
 
 type cashflowOverridePatch struct {
 	Category    cashflowPatch[string]
+	NewCategory cashflowPatch[string]
 	MonthOffset cashflowPatch[int]
 	Kind        cashflowPatch[string]
 	Reviewed    cashflowPatch[bool]

@@ -20,13 +20,10 @@ type cashflowRuleStats struct {
 // CashflowRulesList returns the stored rules, newest first, with the classifier's counts, the owner
 // categories and the import status.
 func (s *Service) CashflowRulesList(ctx context.Context) (models.CashflowRulesList, error) {
-	// Owner categories are read before the rules. A rule saved in between then shows up in the rules read
-	// and never leaves a category it names looking unused. Each read runs on its own, with no transaction.
+	// Owner categories are read before the rules, and the in-use set after them. A rule saved in between then
+	// shows up in the rules read and in the in-use set, so a category it names never looks unused.
+	// Each read runs on its own, with no transaction.
 	names, err := db.ListCashflowOwnerCategories(s.DB)
-	if err != nil {
-		return models.CashflowRulesList{}, err
-	}
-	overridden, err := db.CashflowOverrideCategories(ctx, s.DB)
 	if err != nil {
 		return models.CashflowRulesList{}, err
 	}
@@ -34,13 +31,15 @@ func (s *Service) CashflowRulesList(ctx context.Context) (models.CashflowRulesLi
 	if err != nil {
 		return models.CashflowRulesList{}, err
 	}
+	inUse, err := db.CashflowCategoriesInUse(ctx, s.DB)
+	if err != nil {
+		return models.CashflowRulesList{}, err
+	}
 	stats := cashflowRuleStatsByID(data.classifyAll())
 
 	rules := make([]models.CashflowRuleView, 0, len(data.StoredRules))
-	usedByRule := make(map[string]bool, len(data.StoredRules))
 	for _, st := range data.StoredRules {
 		r := st.Stored
-		usedByRule[r.Category] = true
 		view := models.CashflowRuleView{
 			ID:          r.ID,
 			Match:       r.Match,
@@ -66,9 +65,18 @@ func (s *Service) CashflowRulesList(ctx context.Context) (models.CashflowRulesLi
 
 	categories := make([]models.CashflowOwnerCategory, 0, len(names))
 	for _, name := range names {
+		// A later seed release can add a name the owner already has. The seed provides that name, so it
+		// is not listed as an owner category: the delete would only refuse it.
+		seeded, err := db.CashflowSeedCategoryStored(ctx, s.DB, name)
+		if err != nil {
+			return models.CashflowRulesList{}, err
+		}
+		if seeded {
+			continue
+		}
 		categories = append(categories, models.CashflowOwnerCategory{
 			Name:  name,
-			InUse: overridden[name] || usedByRule[name],
+			InUse: inUse[name],
 		})
 	}
 

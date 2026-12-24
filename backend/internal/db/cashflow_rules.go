@@ -133,33 +133,38 @@ func CashflowRuleEditable(f config.RuleFields, kinds map[string]string) bool {
 }
 
 const (
-	classInvestmentMoveName       = config.ClassInvestmentMove
-	classSamePersonTransferName   = config.ClassSamePersonTransfer
-	classInvestmentIncomeName     = "investment_income"
-	cashflowOverrideCategoriesSQL = `SELECT DISTINCT o.category FROM transaction_overrides o
+	classInvestmentMoveName     = config.ClassInvestmentMove
+	classSamePersonTransferName = config.ClassSamePersonTransfer
+	classInvestmentIncomeName   = "investment_income"
+	// An override of a vanished transaction names nothing the owner can clear, so it is left out.
+	// A stored rule counts even when the validator skips it, because it still names the category.
+	cashflowCategoriesInUseSQL = `SELECT DISTINCT o.category FROM transaction_overrides o
 		JOIN transactions t ON t.id = o.transaction_id
-		WHERE o.category <> ''`
+		WHERE o.category <> ''
+		UNION
+		SELECT category FROM cashflow_rules WHERE category <> ''`
 	cashflowRulesImportedSQL = `SELECT value FROM cashflow_meta WHERE key = ?`
 )
 
-// CashflowOverrideCategories returns the category names that an override of an existing transaction names.
-// An override whose transaction is gone names nothing the owner can clear, so it is left out.
-func CashflowOverrideCategories(ctx context.Context, q cashflowContextQuerier) (map[string]bool, error) {
-	rows, err := q.QueryContext(ctx, cashflowOverrideCategoriesSQL)
+// CashflowCategoriesInUse returns the category names that an override of an existing transaction or any
+// stored rule names, matched exactly. The owner-category list and the delete both use it. A name the seed
+// also provides is never listed as an owner category, so this set is not consulted for it.
+func CashflowCategoriesInUse(ctx context.Context, q cashflowContextQuerier) (map[string]bool, error) {
+	rows, err := q.QueryContext(ctx, cashflowCategoriesInUseSQL)
 	if err != nil {
-		return nil, fmt.Errorf("list override categories: %w", err)
+		return nil, fmt.Errorf("list categories in use: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
 	out := map[string]bool{}
 	for rows.Next() {
 		var name string
 		if err := rows.Scan(&name); err != nil {
-			return nil, fmt.Errorf("list override categories: %w", err)
+			return nil, fmt.Errorf("list categories in use: %w", err)
 		}
 		out[name] = true
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("list override categories: %w", err)
+		return nil, fmt.Errorf("list categories in use: %w", err)
 	}
 	return out, nil
 }
