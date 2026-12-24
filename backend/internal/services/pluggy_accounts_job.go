@@ -34,6 +34,7 @@ const (
 	pluggyAccountsJobNotConfigured  = "Pluggy is not configured"
 	pluggyAccountsJobAuthFailed     = "Pluggy auth failed"
 	pluggyAccountsJobOwnUnavailable = "own documents unavailable"
+	pluggyAccountsJobRatesFailed    = "exchange rates not updated"
 )
 
 // pluggyAccountsJobTotals accumulates the counts reported in the job detail.
@@ -218,6 +219,17 @@ func (s *Service) runPluggyAccountsJob(ctx context.Context, jobID int64) error {
 		}
 	}
 
+	// Rates run after the accounts sync, even when an item failed. Their failure
+	// is reported in the detail only; the job's status is decided by the units above.
+	// A cancelled run starts no rate request: it has no time left for one.
+	ratesFailed := false
+	if ctx.Err() == nil {
+		if err := s.refreshDollarRates(ctx); err != nil {
+			log.Printf("pluggy accounts: exchange rates not updated")
+			ratesFailed = true
+		}
+	}
+
 	parts := []string{fmt.Sprintf("Synced %d accounts, %d transactions (%d pending removed), %d bills",
 		totals.accounts, totals.transactions, totals.pendingRemoved, totals.bills)}
 	if totals.skippedAccounts+totals.skippedTransactions+totals.skippedBills > 0 {
@@ -226,6 +238,9 @@ func (s *Service) runPluggyAccountsJob(ctx context.Context, jobID int64) error {
 	}
 	if ownUnavailable {
 		parts = append(parts, pluggyAccountsJobOwnUnavailable)
+	}
+	if ratesFailed {
+		parts = append(parts, pluggyAccountsJobRatesFailed)
 	}
 	if len(failed) > 0 {
 		parts = append(parts, "failed: "+strings.Join(failed, "; "))

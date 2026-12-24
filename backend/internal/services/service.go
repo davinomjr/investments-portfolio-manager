@@ -43,6 +43,9 @@ type Service struct {
 	// snapshot. Tests use it to write through another handle. Nil in production.
 	cashflowSnapshotHook func()
 
+	// fxBaseURL, when set, replaces the Central Bank host of the rate fetch. Tests use it; empty in production.
+	fxBaseURL string
+
 	fxMu        sync.Mutex
 	fxRate      float64
 	fxFetchedAt time.Time
