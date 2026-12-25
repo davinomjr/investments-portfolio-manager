@@ -71,28 +71,41 @@ describe("categoryRows", () => {
     expect(rows[0].last).not.toHaveProperty("money");
   });
 
-  it("colours flagged amounts by flag and leaves unflagged amounts with the default text colour", () => {
+  it.each([
+    ["good flag, positive amount", 1_000, DELTA_FLAG.GOOD, { glyph: "▼", label: "below average", tone: GOOD_TEXT_CLASS }],
+    ["bad flag, positive amount", 1_000, DELTA_FLAG.BAD, { glyph: "▲", label: "above average", tone: BAD_TEXT_CLASS }],
+    ["good flag, zero amount", 0, DELTA_FLAG.GOOD, { glyph: "▼", label: "below average", tone: GOOD_TEXT_CLASS }],
+    ["bad flag, negative amount", -1_000, DELTA_FLAG.BAD, { glyph: "▲", label: "above average", tone: BAD_TEXT_CLASS }],
+    ["no flag, positive amount", 1_000, DELTA_FLAG.NONE, null],
+    ["no flag, negative amount", -1_000, DELTA_FLAG.NONE, null],
+  ])("gives the arrow by flag alone for %s", (_name, cents, flag, want) => {
+    const rows = categoryRows(report({ categories: [category("Rent", [cell("2026-01", cents, delta({ flag, pct: 5 }))])] }));
+    expect(rows[0].cells[0].arrow).toEqual(want);
+  });
+
+  it("colours only the arrow, never the amount text", () => {
     const rows = categoryRows(
       report({
         categories: [
           category("Rent", [
-            cell("2026-01", 1_000, delta({ flag: DELTA_FLAG.GOOD, pct: 5 })),
-            cell("2026-02", 1_000, delta({ flag: DELTA_FLAG.BAD, pct: -5 })),
+            cell("2026-01", 1_000, delta({ flag: DELTA_FLAG.GOOD, pct: -5 })),
+            cell("2026-02", -1_000, delta({ flag: DELTA_FLAG.BAD, pct: 5 })),
             cell("2026-03", 1_000, delta({ flag: DELTA_FLAG.NONE, pct: 40 })),
           ]),
         ],
       }),
     );
-    expect(rows[0].cells.map((c) => c.tone)).toEqual([GOOD_TEXT_CLASS, BAD_TEXT_CLASS, DEFAULT_TONE]);
+    expect(rows[0].cells.map((c) => c.arrow?.tone ?? DEFAULT_TONE)).toEqual([GOOD_TEXT_CLASS, BAD_TEXT_CLASS, DEFAULT_TONE]);
+    expect(rows[0].cells.map((c) => c.text)).toEqual(["R$ 10", "-R$ 10", "R$ 10"]);
   });
 
-  it("keeps a new month muted whatever its flag", () => {
+  it("gives a new month no arrow and the default text colour whatever its flag", () => {
     const rows = categoryRows(
       report({
         categories: [category("Travel", [cell("2026-01", 50_000, delta({ flag: DELTA_FLAG.BAD, is_new: true, pct: null }))])],
       }),
     );
-    expect(rows[0].cells[0]).toEqual({ month: "2026-01", text: "R$ 500", money: true, tone: MUTED_TEXT_CLASS });
+    expect(rows[0].cells[0]).toEqual({ month: "2026-01", text: "R$ 500", money: true, arrow: null });
   });
 
   it("gives the last-month difference text and tone from its delta", () => {
