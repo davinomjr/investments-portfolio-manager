@@ -55,6 +55,7 @@ export function CashflowDrilldown({
       </dl>
 
       <div className="mt-5">
+        <p className={`mb-2 break-words text-xs ${MUTED_TEXT_CLASS}`}>{DRILLDOWN_LABEL.NEGATIVE_NOTE}</p>
         <CashflowTransactionTable list={list} emptyText={DRILLDOWN_LABEL.EMPTY} onSelectRow={setEditing} />
       </div>
     </CashflowSidePanel>
