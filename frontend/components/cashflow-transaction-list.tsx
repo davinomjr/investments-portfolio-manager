@@ -7,13 +7,14 @@ import { fetchCashflowTransactions, type TransactionFilter } from "@/lib/cashflo
 import {
   DRILLDOWN_LABEL,
   DRILLDOWN_PAGE_SIZE,
+  PANEL_LIST_LABEL,
   drilldownRow,
   moreText,
   type DrilldownRow,
 } from "@/lib/cashflow-drilldown";
 import { pageMatchesSub } from "@/lib/cashflow-invested";
 import { collectAllPages } from "@/lib/cashflow-income";
-import { REVIEW_LABEL, isStillCurrent, mergeReviewItems, reloadPages } from "@/lib/cashflow-review";
+import { isStillCurrent, mergeReviewItems, reloadPages } from "@/lib/cashflow-review";
 import { HOVER_BUTTON_CLASS, HOVER_CELL_CLASS, HOVER_CHIP_CLASS, HOVER_ROW_CLASS, MUTED_TEXT_CLASS, TEXT_BUTTON_CLASS } from "@/lib/cashflow-style";
 import type { CashflowTransaction, CashflowTransactionsPage } from "@/lib/cashflow-types";
 
@@ -233,34 +234,42 @@ export function CashflowTransactionTable({
       ) : null}
 
       {rows.length > 0 ? (
+        // table-fixed with a set amount column: the description column takes the rest and wraps long words.
         <div className="min-w-0 w-full overflow-x-auto rounded-2xl border border-white/10">
-          <table className="w-full text-left text-sm">
+          <table className="w-full table-fixed text-left text-sm">
+            <colgroup>
+              <col />
+              <col className="w-32" />
+            </colgroup>
             <thead className={`text-xs uppercase tracking-[0.2em] ${MUTED_TEXT_CLASS}`}>
               <tr>
-                <th scope="col" className="px-2 py-2 font-medium">{REVIEW_LABEL.DATE_HEADER}</th>
-                <th scope="col" className="px-2 py-2 font-medium">{REVIEW_LABEL.ACCOUNT_HEADER}</th>
-                <th scope="col" className="px-2 py-2 font-medium">{REVIEW_LABEL.DESCRIPTION_HEADER}</th>
-                <th scope="col" className="px-2 py-2 text-right font-medium">{REVIEW_LABEL.AMOUNT_HEADER}</th>
+                <th scope="col" className="px-2 py-2 font-medium">{PANEL_LIST_LABEL.DESCRIPTION_HEADER}</th>
+                <th scope="col" className="px-2 py-2 text-right font-medium">{PANEL_LIST_LABEL.AMOUNT_HEADER}</th>
               </tr>
             </thead>
             <tbody>
               {rows.map((row) => (
                 <tr key={row.id} className={HOVER_ROW_CLASS}>
-                  <td className={`whitespace-nowrap tabular-nums ${CELL_CLASS}`}>{row.date}</td>
-                  <td className={`break-words ${CELL_CLASS}`}>{row.account}</td>
-                  <td className={`break-words ${CELL_CLASS}`}>
+                  <td className={`min-w-0 [overflow-wrap:anywhere] ${CELL_CLASS}`}>
                     {row.onSelect ? (
-                      <button type="button" onClick={row.onSelect} className={TEXT_BUTTON_CLASS}>
+                      <button type="button" onClick={row.onSelect} className={`block max-w-full [overflow-wrap:anywhere] ${TEXT_BUTTON_CLASS}`}>
                         {row.description}
                       </button>
                     ) : (
-                      row.description
+                      <span className="block max-w-full">{row.description}</span>
                     )}
-                    {row.tags.map((tag) => (
-                      <span key={tag} className={`ml-2 inline-block ${TAG_CLASS}`}>
-                        {tag}
-                      </span>
-                    ))}
+                    <p className={`mt-0.5 text-xs tabular-nums ${MUTED_TEXT_CLASS}`}>
+                      {row.date} · {row.account}
+                    </p>
+                    {row.tags.length > 0 ? (
+                      <div className="mt-1 flex min-w-0 flex-wrap gap-1">
+                        {row.tags.map((tag) => (
+                          <span key={tag} className={`max-w-full [overflow-wrap:anywhere] ${TAG_CLASS}`}>
+                            {tag}
+                          </span>
+                        ))}
+                      </div>
+                    ) : null}
                   </td>
                   <td className={`whitespace-nowrap text-right tabular-nums ${CELL_CLASS}`}>
                     <Money>{row.amountText}</Money>

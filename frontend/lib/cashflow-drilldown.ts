@@ -15,6 +15,15 @@ export const DRILLDOWN_LABEL = {
   EMPTY: "No spending in this category for this month.",
   LOADING: "Loading transactions…",
   LOAD_FAILED: "Could not load transactions.",
+  // The spending list shows money spent as positive, so a negative row is money back.
+  NEGATIVE_NOTE: "Negative means money back.",
+} as const;
+
+// Column headers of the panel lists (spending, income, invested, double-count). The sign differs by panel:
+// spending shows money spent as positive, income shows the cash effect.
+export const PANEL_LIST_LABEL = {
+  DESCRIPTION_HEADER: "Description",
+  AMOUNT_HEADER: "Amount",
 } as const;
 
 const MORE_PREFIX = "+ ";
