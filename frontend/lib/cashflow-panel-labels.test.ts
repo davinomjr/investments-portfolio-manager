@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { DRILLDOWN_LABEL, PANEL_LIST_LABEL } from "./cashflow-drilldown";
 import { REVIEW_LABEL } from "./cashflow-review";
 
-// The panel lists show money spent as positive, so their amount header is not a cash effect.
+// The spending panel shows money spent as positive, so its amount is not a cash effect; income keeps the cash effect's sign.
 // To Review and search keep the cash-effect label, because money out is negative there.
 describe("panel list labels", () => {
   it("names the panel list columns Description and Amount", () => {

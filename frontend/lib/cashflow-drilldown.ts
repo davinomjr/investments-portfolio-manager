@@ -19,7 +19,8 @@ export const DRILLDOWN_LABEL = {
   NEGATIVE_NOTE: "Negative means money back.",
 } as const;
 
-// Column headers of the panel lists (spending, income, invested, double-count). Their amounts are not cash effects.
+// Column headers of the panel lists (spending, income, invested, double-count). The sign differs by panel:
+// spending shows money spent as positive, income shows the cash effect.
 export const PANEL_LIST_LABEL = {
   DESCRIPTION_HEADER: "Description",
   AMOUNT_HEADER: "Amount",
