@@ -20,6 +20,7 @@ const INCREASES_TITLE = "Biggest Increases";
 const CATEGORY_HEADER = "Category";
 const AVERAGE_HEADER = "Average";
 const LAST_MONTH_HEADER = "Last Month";
+const ARROW_LEGEND = "▲ more than 25% above the average · ▼ more than 10% below";
 const MUTED_NOTE_CLASS = `break-words text-sm ${MUTED_TEXT_CLASS}`;
 const NUMBER_CELL_CLASS = `whitespace-nowrap ${CELL_BORDER_CLASS} px-3 py-2 text-right ${HOVER_CELL_CLASS}`;
 const LABEL_CELL_CLASS = `${STICKY_EDGE_CLASS} ${CARD_SOLID_BG_CLASS} ${CELL_BORDER_CLASS} px-3 py-2 text-left font-normal whitespace-nowrap`;
@@ -96,6 +97,8 @@ export function CashflowCategories({ categories }: { categories: CategoriesRepor
         </div>
       ) : null}
 
+      <p className={MUTED_NOTE_CLASS}>{ARROW_LEGEND}</p>
+
       <CashflowScroll>
         <table aria-labelledby={sectionTitleId(SECTION_NUMBER)} className="w-full min-w-[36rem] border-separate border-spacing-0 text-sm tabular-nums">
           <thead>
@@ -129,7 +132,7 @@ export function CashflowCategories({ categories }: { categories: CategoriesRepor
                   </button>
                 </th>
                 {row.cells.map((cell) => (
-                  <td key={cell.month} className={`${NUMBER_CELL_CLASS} ${cell.tone}`}>
+                  <td key={cell.month} className={NUMBER_CELL_CLASS}>
                     <button
                       type="button"
                       onClick={() => openCell(categoryIndex, cell.month)}
@@ -141,6 +144,15 @@ export function CashflowCategories({ categories }: { categories: CategoriesRepor
                       className={`${TEXT_BUTTON_CLASS} tabular-nums`}
                     >
                       {cell.money ? <Money>{cell.text}</Money> : cell.text}
+                      {/* The slot is reserved in every cell so the digits line up; the arrow sits outside Money, so Hide Values does not mask it. */}
+                      <span className={`relative ml-1 inline-block w-3 text-center ${cell.arrow?.tone ?? ""}`}>
+                        {cell.arrow !== null ? (
+                          <>
+                            <span aria-hidden="true">{cell.arrow.glyph}</span>
+                            <span className="sr-only">{cell.arrow.label}</span>
+                          </>
+                        ) : null}
+                      </span>
                     </button>
                   </td>
                 ))}
