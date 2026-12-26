@@ -145,7 +145,7 @@ export function CashflowCategories({ categories }: { categories: CategoriesRepor
                     >
                       {cell.money ? <Money>{cell.text}</Money> : cell.text}
                       {/* The slot is reserved in every cell so the digits line up; the arrow sits outside Money, so Hide Values does not mask it. */}
-                      <span className={`ml-1 inline-block w-3 text-center ${cell.arrow?.tone ?? ""}`}>
+                      <span className={`relative ml-1 inline-block w-3 text-center ${cell.arrow?.tone ?? ""}`}>
                         {cell.arrow !== null ? (
                           <>
                             <span aria-hidden="true">{cell.arrow.glyph}</span>
