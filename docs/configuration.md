@@ -1,0 +1,23 @@
+# Backend configuration
+
+Environment variables, read in `internal/config/config.go`:
+
+- `ADDR` (default `127.0.0.1:8000`)
+- `DATABASE_URL` (default `../database/portfolio.db`)
+- `WORKER_DIR`, `WORKER_PYTHON`, `WORKER_MODULE`
+- `DATA_CACHE_DIR`
+- `CASHFLOW_*` (all optional; comma separated lists, absent means off): `CASHFLOW_SALARY_ISPBS`, `CASHFLOW_PROVIDER_COMPANY_IDS` (14 digits each), `CASHFLOW_PROVIDER_ISPBS`, `CASHFLOW_MARKETPLACE_ISPBS`, `CASHFLOW_CONNECTED_ISPBS` (8 digits each), `CASHFLOW_LIQUIDITY_TICKERS`, `CASHFLOW_LIQUIDITY_MARKERS`, `CASHFLOW_RESERVE_BRL` (a number above zero, no default), the provider account trio `CASHFLOW_PROVIDER_ITEM_ID`, `CASHFLOW_PROVIDER_RSU_MARKERS` and `CASHFLOW_PROVIDER_BROKER_MARKERS` (all three or none: one or two stop startup naming only the missing variable; never in the source fingerprint; configured and listed holds the item out whole and shows warning `provider_item_not_ready` until it is ready, configured but not listed is off and shows warning `provider_item_not_listed`), and `CASHFLOW_RULES` (a JSON array of `{id, match, account_type, direction?, class?, category?}`; parsed and validated at startup, then imported once into `cashflow_rules` after migration; the page reads the stored rules on every request, newest first, and the first matching rule decides a row that no committed step, manual edit (a kind override, or a category that exists), income source, provider-W debit or own-account row has decided; keys are exact and null is rejected). The variable is read only by that import, so later edits to it change nothing. A malformed value does not stop startup: the import stores nothing and sets no marker, so the next start tries again, and `/cashflow` shows a red banner (`rules_import`) saying the rules are not applied; it names a rule number only for a validation failure, never for a database or parse error. The startup log gives the number of skipped stored rules, never their text. The log names the variable and the 1-based rule index, never the rule text. In `backend/.env` single-quote the whole value, because the Makefile sources the file through the shell: `CASHFLOW_RULES='[{"id":"..."}]'`. In Railway enter the raw JSON with no quotes. A malformed value in any other `CASHFLOW_*` variable stops startup with a message naming only the variable. Inside a single-quoted `backend/.env` value, write an apostrophe in a match as `\u0027` (the JSON escape), because the shell would end the quote at a literal one. Real values live in `.env` and Railway, never in the repo; check a change with a local start before setting Railway, because until the first successful import a malformed Railway value leaves production without the variable rules; after that, stored rules keep applying and the variable is read only by the import
+
+### Cash flow rules rollout and rollback
+
+- The migration is additive. The first start imports `CASHFLOW_RULES` into `cashflow_rules`; after that the variable is not read.
+- Keep `CASHFLOW_RULES` unchanged in Railway while a rollback is still possible. An older binary reads it as its only rule source, so deleting it early makes a rollback run with no rules.
+- Delete the variable only when the owner's before and after rule counts match, a second restart gives the same counts, and the owner no longer wants to roll back past this release.
+- Local and production databases are separate; each imports its own variable once.
+- `TestRollbackKeepsCashflowData` (in `backend/cmd/api`) runs an old API binary on a fake database written by this tree, then rolls forward, and fails if rules, owner categories or overrides change. It is skipped unless `CASHFLOW_ROLLBACK_OLD_BIN` names a built old binary:
+  ```bash
+  mkdir -p "$DIR/old" && git archive <sha> backend | tar -x -C "$DIR/old"
+  (cd "$DIR/old/backend" && go build -o "$DIR/api-old" ./cmd/api)
+  (cd backend && CASHFLOW_ROLLBACK_OLD_BIN="$DIR/api-old" go test -count=1 -v -run TestRollbackKeepsCashflowData ./cmd/api)
+  ```
+  Use a `$DIR` outside the repo, for example under `$TMPDIR`.
