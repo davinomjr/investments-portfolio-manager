@@ -44,7 +44,10 @@ make setup-frontend   # npm install (inside frontend/)
 # Backend unit tests
 make test
 
-# No frontend or worker tests exist yet
+# Frontend unit tests (Vitest)
+cd frontend && npm test
+
+# There are no worker tests yet
 ```
 
 ### Building

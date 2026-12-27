@@ -1,6 +1,16 @@
 # AGENTS.md
 
-Brazilian stock portfolio manager (Pluggy Open Finance + IBKR): Go API (SQLite), Next.js dashboard, small Python worker for the IBKR import. Details and conventions: `CLAUDE.md`.
+Brazilian stock portfolio manager (Pluggy Open Finance + IBKR): Go API (SQLite), Next.js dashboard, small Python worker for the IBKR import. This is the only instruction file; keep long reference text in `docs/`.
+
+## Read before you touch
+| Doc | When |
+|---|---|
+| `docs/api.md` | adding, changing or calling an endpoint |
+| `docs/database.md` | tables, columns, migrations |
+| `docs/sync.md` | anything from Pluggy, exchange rates, the scheduler, or what may be stored about a person |
+| `docs/configuration.md` | environment variables, `CASHFLOW_*`, rolling back the cash flow rules |
+| `docs/deployment.md` | Dockerfiles, Railway, the domain, the base path |
+| `docs/local-development.md` | running the app, the phone check with fake data |
 
 ## Why main is special
 - Railway deploys `main` automatically and there is no other deploy step, so a merge to `main` is a production deploy.
@@ -40,8 +50,29 @@ Brazilian stock portfolio manager (Pluggy Open Finance + IBKR): Go API (SQLite),
 - SQLite only, pure Go driver, no CGO: the build stays a single binary. Don't add CGO or Postgres without asking.
 - The worker's stdout JSON is a contract with `backend/internal/models/models.go` and the parsing in `service.go`. Change them together.
 - The UI is dark on purpose. Don't add light-mode styles without asking.
+- Never commit secrets, `.env` files or the database: this repo is public.
 - Don't open or print `.env` files. Running the Makefile targets that load them is fine.
 - Don't call production (`davinomjr.com/investments` and the Railway services). The one exception is read-only database queries through the owner's `prod-query.sh`, only when the owner asks for them in the session and approves each run. Query counts, ids and dates, never descriptions, amounts or other document or account data. Never write, trigger a sync or touch variables.
 
+## Backend conventions
+- Layers import only downward: config, db, models, services, httpapi. Routes are registered in `httpapi/router.go`; handlers live in the `httpapi` package, call a `Service` method and write JSON. App SQL lives only in `services` and `db`.
+- Errors are always `{"detail": "message"}` with the right status code.
+- A POST that starts long work returns 202 with a job id at once; clients poll `GET /portfolio/import-jobs/latest?source=<source>`. Without `source` it can return another sync's job.
+- Schema changes are `CREATE TABLE IF NOT EXISTS` or `ALTER TABLE` statements in the migration function in `internal/db/db.go`. There is no migration tool.
+- Tests are table-driven and fake HTTP servers with `httptest`; `pluggy_test.go` shows the pattern.
+
+## Frontend conventions
+- Pages fetch on the server in `page.tsx`; interactive parts are client components in `components/`.
+- New API calls get a typed wrapper in `lib/api.ts` or `lib/cashflow-client.ts`, not a `fetch` in a component.
+- Every client-side `fetch` path starts with `process.env.NEXT_PUBLIC_BASE_PATH ?? ""`. Without it the call works locally and hits another site in production (405).
+- Take colours from `lib/cashflow-style.ts`, `lib/asset-style.ts` or the tokens in `tailwind.config.ts` before adding a new one.
+- Never hard-code a localhost URL: use the environment variables or the `/api` proxy in `middleware.ts`.
+
+## Worker conventions
+- Its only job is fetching IBKR positions over HTTPS, with the standard library only. Keep the `import-ibkr` command stable: the backend runs it as a subprocess.
+
 ## Checks
 - `make test` runs the backend unit tests. In `frontend/`, `npm test` runs the unit tests of the pure helpers in `lib/`, `npx tsc --noEmit` type-checks the test files too, and `npm run build` type-checks the app; CI runs `npm test` and `npx tsc --noEmit` in the `frontend` job. There are no worker tests yet.
+
+## Working with the owner
+- Once the owner commits to a hard debugging path, stay on it. Don't suggest switching to an easier alternative unless asked.
