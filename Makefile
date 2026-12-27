@@ -31,7 +31,7 @@ help:
 	@echo "  make setup-backend-python"
 	@echo "  make setup-frontend"
 	@echo "  make test"
-	@echo "  make cashflow-fake-db   (fake cash flow data for a local phone check; see CLAUDE.md)"
+	@echo "  make cashflow-fake-db   (fake cash flow data for a local phone check; see docs/local-development.md)"
 
 test:
 	@cd "$(BACKEND_DIR)" && GOCACHE="$(GO_CACHE_DIR)" GOMODCACHE="$(GO_MOD_CACHE_DIR)" go test ./internal/...
