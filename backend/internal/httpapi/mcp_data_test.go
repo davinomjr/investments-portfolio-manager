@@ -405,6 +405,15 @@ func TestMCPChecksPassOnConnectionHandler(t *testing.T) {
 		{name: "get_spending_by_category", argSets: []map[string]any{nil, {}}, markers: []string{
 			mcpMarker("cashflow_categories", "name"),
 		}},
+		{name: "get_commitments",
+			argSets:   []map[string]any{nil, {}, {"next": "0-a-b"}},
+			errorSets: []map[string]any{{"next": mcpMarker("accounts", "id") + " x"}},
+			args:      map[string]string{"next": ""},
+			markers: []string{
+				// The masked card name, so the owner can tell cards apart. This data has no
+				// committed row, so category names are checked where one is added.
+				mcpMarker("accounts", "name"),
+			}},
 	}
 	if problems := runMCPChecks(newMCPTarget(t, connectorHandler, specs...)); len(problems) > 0 {
 		t.Fatalf("problems: %v", problems)
