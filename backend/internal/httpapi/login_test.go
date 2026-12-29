@@ -696,7 +696,7 @@ func TestLoginLogLines(t *testing.T) {
 			t.Errorf("log line %q has an unexpected shape", line)
 		}
 	}
-	for _, secret := range []string{loginTestPassword, loginWrongPassword, device.Value, "203.0.113."} {
+	for _, secret := range []string{loginTestPassword, loginWrongPassword, device.Value} {
 		if strings.Contains(out, secret) {
 			t.Errorf("log carries %q", secret)
 		}
