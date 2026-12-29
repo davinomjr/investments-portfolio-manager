@@ -74,6 +74,7 @@ Brazilian stock portfolio manager (Pluggy Open Finance + IBKR): Go API (SQLite),
 ## Checks
 - `make test` runs the backend unit tests. In `frontend/`, `npm test` runs the unit tests of the pure helpers in `lib/`, `npx tsc --noEmit` type-checks the test files too, and `npm run build` type-checks the app; CI runs `npm test` and `npx tsc --noEmit` in the `frontend` job. There are no worker tests yet.
 - CI job `site` runs `scripts/check-site-proxy.sh`: it builds the site with base path `/investments` and runs the `TestSite` tests in `backend/cmd/api` against the real backend on a fake database. It fails if they are skipped.
+- CI job `image` builds the Dockerfile's `go-builder` stage and runs `CGO_ENABLED=0 go build ./...` inside that image.
 
 ## Working with the owner
 - Once the owner commits to a hard debugging path, stay on it. Don't suggest switching to an easier alternative unless asked.
