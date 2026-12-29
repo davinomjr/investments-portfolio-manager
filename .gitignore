@@ -11,19 +11,50 @@ build/
 *.pyo
 *.pyd
 .DS_Store
-portfolio.csv
 worker/data/
 backend/uploads/
 backend/data-cache/
-backend-python/.env
-backend/.env
-worker/.env
-scripts/.env
-frontend/.env.local
-database/*.db
-database/*.db-wal
-database/*.db-shm
-database/*.sqlite
-database/*.sqlite3
 tasks/
-database/cashflow-fake.env
+
+# Env files at any depth; example env files stay tracked
+.env
+.env.*
+*.env
+!.env.example
+
+# Databases, their journals, backups and dumps at any depth
+# (database/init.sql stays tracked: only dump-style .sql names are ignored)
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite-journal
+*.sqlite3-wal
+*.sqlite3-shm
+*.sqlite3-journal
+*.db.bak
+*.db.gz
+*.sqlite.bak
+*.sql.bak
+*.sql.gz
+*dump*.sql
+*.dump
+
+# Bank exports and statements
+*.ofx
+*.qif
+*.csv
+*.xls
+*.xlsx
+*statement*.pdf
+
+*.log
+
+# Private docs
+docs/designs/
+docs/backlog/
+docs/plans/
