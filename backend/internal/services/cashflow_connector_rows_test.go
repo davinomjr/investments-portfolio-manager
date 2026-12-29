@@ -303,6 +303,38 @@ func TestConnectorTransactionsNoDateAndSameDay(t *testing.T) {
 	}
 }
 
+// Only left-out rows match here, so the moved note can come from nowhere else.
+func TestConnectorTransactionsNamesEveryLeftOutRow(t *testing.T) {
+	svc := connectorRowsService(t)
+	next := 1
+	for _, r := range []cashflowOracleRow{
+		{ID: "usd-old", Account: "a", Date: "2026-10-02", Type: txTypeDebit, Cents: -300},
+		{ID: "usd-moved", Account: "a", Date: "2026-11-25", Type: txTypeDebit, Cents: -400,
+			Override: &cashflowOracleOverride{MonthOffset: &next}},
+	} {
+		cashflowOracleInsert(t, svc, r)
+	}
+	if _, err := svc.DB.ExecContext(context.Background(), `UPDATE transactions SET currency = 'USD' WHERE id LIKE 'usd-%'`); err != nil {
+		t.Fatalf("set currency: %v", err)
+	}
+	got, err := svc.Transactions(context.Background(), models.TransactionFilter{Bucket: "not_counted_yet", MinCents: 1})
+	if err != nil {
+		t.Fatalf("Transactions: %v", err)
+	}
+	left := func(date, desc string) models.Transaction {
+		row := connectorRowsWant(date, desc, connectorRowsBankA, "", "not_counted_yet", "POSTED", 0)
+		row.AmountCents = nil
+		return row
+	}
+	want := models.Transactions{DateUsed: "effective_date", Rows: []models.Transaction{},
+		Page: 1, PageSize: 100, MovedMonth: true,
+		Totals:  models.TransactionTotals{ByBucket: connectorRowsMoney{}, LeftOutNoAmount: 3},
+		LeftOut: []models.Transaction{left("2026-11-25", "usd-moved"), left("2026-11-20", "usd"), left("2026-10-02", "usd-old")}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got  %s\nwant %s", connectorRowsJSON(t, got), connectorRowsJSON(t, want))
+	}
+}
+
 // The words are matched on what is shown, so hidden text and placeholders are never found.
 func TestConnectorTransactionsTextWords(t *testing.T) {
 	row := func(id, desc string, cents int64) cashflowClassified {

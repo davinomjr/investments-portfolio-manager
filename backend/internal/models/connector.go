@@ -55,7 +55,7 @@ type TransactionTotals struct {
 }
 
 // Transactions is one page of matched rows, newest first; Total counts all pages.
-// LeftOut names every row an amount condition dropped for having no reais amount. MovedMonth
+// LeftOut names every row a minimum amount dropped for having no reais amount. MovedMonth
 // says a matched or left-out row counts in another month than its date.
 type Transactions struct {
 	DateUsed   string            `json:"date_used"`
