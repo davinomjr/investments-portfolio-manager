@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -30,18 +31,18 @@ const (
 	mcpTextRefused   = "the request was refused"
 )
 
-// mcpSupportedVersions is the list the connector answers with, newest first.
-var mcpSupportedVersions = []string{"2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"}
+// mcpSupportedVersions is the SDK's own list, newest first, so an upgrade moves it too.
+var mcpSupportedVersions = mcp.SupportedProtocolVersions()
 
 // mcpDateShape is the only form of a requested version that is echoed back.
 var mcpDateShape = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
 
 // mcpCodeText replaces the SDK's wording for each JSON-RPC error code it sends.
 var mcpCodeText = map[int64]string{
-	-32700:                             "the request is not valid JSON",
-	-32600:                             "the request is not valid",
-	-32601:                             "unknown method",
-	-32602:                             "the parameters are not valid",
+	jsonrpc.CodeParseError:             "the request is not valid JSON",
+	jsonrpc.CodeInvalidRequest:         "the request is not valid",
+	jsonrpc.CodeMethodNotFound:         "unknown method",
+	jsonrpc.CodeInvalidParams:          "the parameters are not valid",
 	mcp.CodeHeaderMismatch:             "the headers do not match the request",
 	mcp.CodeUnsupportedProtocolVersion: "unsupported protocol version",
 }
