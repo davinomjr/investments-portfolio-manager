@@ -7,14 +7,24 @@ import (
 	"investments-portfolio-manager/backend/internal/redact"
 )
 
-// reviewAverage averages the up-to-six full months before the latest full month. That
-// month is left out so an unusual month cannot raise its own average. Needs two full months.
+// reviewAverage names the latest full month and averages the up-to-six full months before
+// it, leaving it out so an unusual month cannot raise its own average. With no earlier
+// full month the average is null and nothing is listed; with no full month it is nil.
 func (d cashflowData) reviewAverage(summaries map[string]cashflowMonthSummary) *models.ReviewAverage {
 	full := d.fullMonths()
-	if len(full) < 2 {
+	if len(full) == 0 {
 		return nil
 	}
 	reviewed := full[len(full)-1]
+	out := &models.ReviewAverage{
+		ReviewedMonth:   reviewed,
+		IsPreviousMonth: reviewed == cashflowAddMonths(cashflowMonthOf(d.Today), -1),
+		MonthsAveraged:  []string{},
+		CategoriesCents: map[string]int64{},
+	}
+	if len(full) == 1 {
+		return out
+	}
 	prior := full[:len(full)-1]
 	months := prior[len(prior)-min(len(prior), cashflowAverageMonths):]
 	avg := spendingAveragesOver(months, summaries)
@@ -28,13 +38,10 @@ func (d cashflowData) reviewAverage(summaries map[string]cashflowMonthSummary) *
 			cats[c] = 0
 		}
 	}
-	return &models.ReviewAverage{
-		ReviewedMonth:   reviewed,
-		IsPreviousMonth: reviewed == cashflowAddMonths(cashflowMonthOf(d.Today), -1),
-		MonthsAveraged:  months,
-		TotalCents:      avg.SpendingCents,
-		CategoriesCents: cats,
-	}
+	out.MonthsAveraged = months
+	out.TotalCents = avg.SpendingCents
+	out.CategoriesCents = cats
+	return out
 }
 
 // cashflowAccountLabels masks account names the same way as other connector output.

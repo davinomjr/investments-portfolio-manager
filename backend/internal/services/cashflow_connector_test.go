@@ -2,11 +2,13 @@ package services
 
 import (
 	"context"
+	"encoding/json"
+	"maps"
 	"slices"
-
-	"investments-portfolio-manager/backend/internal/models"
 	"strings"
 	"testing"
+
+	"investments-portfolio-manager/backend/internal/models"
 )
 
 // Hand-worked values. Today is 2026-12-21, so the reviewed month is 2026-11 unless the
@@ -38,10 +40,12 @@ func TestConnectorReviewAverageWindow(t *testing.T) {
 		firstDate  string
 		spending   map[string]int64
 		wantNil    bool
+		wantOnly   bool
 		wantMonths []string
 		wantTotal  int64
 	}{
-		{name: "zero earlier months is null", firstDate: "2026-11-01", wantNil: true},
+		{name: "no full month is nil", firstDate: "2026-12-01", wantNil: true},
+		{name: "one full month names it with null average", firstDate: "2026-11-01", wantOnly: true},
 		{name: "two earlier months", firstDate: "2026-09-01", wantMonths: []string{"2026-09", "2026-10"}, wantTotal: 450},
 		{name: "six earlier months", firstDate: "2026-05-01", wantMonths: []string{"2026-05", "2026-06", "2026-07", "2026-08", "2026-09", "2026-10"}, wantTotal: 417},
 		{name: "seven earlier months caps at six", firstDate: "2026-04-01", wantMonths: []string{"2026-05", "2026-06", "2026-07", "2026-08", "2026-09", "2026-10"}, wantTotal: 417},
@@ -81,6 +85,12 @@ func TestConnectorReviewAverageWindow(t *testing.T) {
 			}
 			if got.ReviewedMonth != "2026-11" || !got.IsPreviousMonth {
 				t.Fatalf("reviewed = %q previous = %v, want 2026-11 and true", got.ReviewedMonth, got.IsPreviousMonth)
+			}
+			if tt.wantOnly {
+				if got.TotalCents != nil || len(got.MonthsAveraged) != 0 || len(got.CategoriesCents) != 0 {
+					t.Fatalf("one full month: total %v months %v categories %v, want null, none, none", got.TotalCents, got.MonthsAveraged, got.CategoriesCents)
+				}
+				return
 			}
 			if !slices.Equal(got.MonthsAveraged, tt.wantMonths) {
 				t.Fatalf("MonthsAveraged = %v, want %v", got.MonthsAveraged, tt.wantMonths)
@@ -227,5 +237,57 @@ func TestConnectorCashflowTakesOneSnapshot(t *testing.T) {
 	}
 	if snapshots != 1 {
 		t.Fatalf("Cashflow took %d snapshots, want 1", snapshots)
+	}
+}
+
+// TestConnectorCashflowSeededValues uses the page fixture: Sep 150, Oct 230 and Nov 150 of
+// spending in reais (groceries and transport only), so the expected values are in centavos.
+func TestConnectorCashflowSeededValues(t *testing.T) {
+	svc := cfSumFixture(t)
+	if _, err := svc.DB.ExecContext(context.Background(), `UPDATE accounts SET name = ? WHERE id = ?`, "Banco Exemplo", cashflowLoadBankID); err != nil {
+		t.Fatalf("name account: %v", err)
+	}
+	got, err := svc.Cashflow(context.Background())
+	if err != nil {
+		t.Fatalf("Cashflow: %v", err)
+	}
+	// Review: reviewed 2026-11, averaged Sep and Oct. Total (15000+23000)/2 = 19000.
+	// Groceries (10000+20000)/2 = 15000, Transport (5000+3000)/2 = 4000.
+	r := got.ReviewAverage
+	if r == nil {
+		t.Fatal("ReviewAverage is nil, want a value")
+	}
+	if r.ReviewedMonth != "2026-11" || !r.IsPreviousMonth {
+		t.Errorf("reviewed = %q previous = %v, want 2026-11 and true", r.ReviewedMonth, r.IsPreviousMonth)
+	}
+	if !slices.Equal(r.MonthsAveraged, []string{"2026-09", "2026-10"}) {
+		t.Errorf("MonthsAveraged = %v, want [2026-09 2026-10]", r.MonthsAveraged)
+	}
+	if r.TotalCents == nil || *r.TotalCents != 19000 {
+		t.Errorf("TotalCents = %v, want 19000", r.TotalCents)
+	}
+	wantCats := map[string]int64{cfSumGroceries: 15000, cfSumTransport: 4000}
+	if !maps.Equal(r.CategoriesCents, wantCats) {
+		t.Errorf("CategoriesCents = %v, want %v", r.CategoriesCents, wantCats)
+	}
+	// Page average over Sep, Oct, Nov: (15000+23000+15000)/3 = 17666.67 -> 17667.
+	if got.Summary.Outputs.AverageMonthlySpendingCents == nil || *got.Summary.Outputs.AverageMonthlySpendingCents != 17667 {
+		t.Errorf("page average = %v, want 17667", got.Summary.Outputs.AverageMonthlySpendingCents)
+	}
+	if got.Summary.Outputs.MonthsUsed != 3 {
+		t.Errorf("page MonthsUsed = %d, want 3", got.Summary.Outputs.MonthsUsed)
+	}
+	wantLabels := []models.AccountLabel{{ID: cashflowLoadBankID, Label: "Banco Exemplo"}}
+	if !slices.Equal(got.AccountLabels, wantLabels) {
+		t.Errorf("AccountLabels = %v, want %v", got.AccountLabels, wantLabels)
+	}
+	page, err := svc.CashflowSummary(context.Background())
+	if err != nil {
+		t.Fatalf("CashflowSummary: %v", err)
+	}
+	wantJSON, _ := json.Marshal(page)
+	gotJSON, _ := json.Marshal(got.Summary)
+	if string(wantJSON) != string(gotJSON) {
+		t.Error("Cashflow.Summary differs from CashflowSummary for the same data")
 	}
 }

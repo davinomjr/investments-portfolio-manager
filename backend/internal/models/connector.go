@@ -11,7 +11,7 @@ type ReviewAverage struct {
 }
 
 // Cashflow is what the cash flow connector tools return. ReviewAverage is nil
-// when there is no earlier full month to compare with.
+// when there is no full month. Its TotalCents is null with only one full month.
 type Cashflow struct {
 	Summary       CashflowSummary `json:"summary"`
 	ReviewAverage *ReviewAverage  `json:"review_average"`
