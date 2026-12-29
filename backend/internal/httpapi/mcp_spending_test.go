@@ -1,17 +1,52 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"maps"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strconv"
 	"testing"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"investments-portfolio-manager/backend/internal/auth"
 	"investments-portfolio-manager/backend/internal/config"
 )
+
+// mcpSpendingAndPage calls the spending tool and the page's summary route on one handler.
+func mcpSpendingAndPage(t *testing.T, h http.Handler, cfg config.Config) (tool, page map[string]any) {
+	t.Helper()
+	ts := httptest.NewServer(h)
+	t.Cleanup(ts.Close)
+	client := mcp.NewClient(&mcp.Implementation{Name: "check", Version: "1"}, nil)
+	cs, err := client.Connect(context.Background(), &mcp.StreamableClientTransport{
+		Endpoint: ts.URL + "/mcp", HTTPClient: &http.Client{Transport: mcpKeyTransport{mcpTestKey}},
+	}, nil)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	t.Cleanup(func() { cs.Close() })
+	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "get_spending_by_category"})
+	if err != nil {
+		t.Fatalf("call: %v", err)
+	}
+	if res.IsError {
+		t.Fatalf("tool failed: %+v", res.Content[0])
+	}
+	token, err := auth.GenerateToken(cfg.AuthJWTSecret, cfg.DefaultUserID, cfg.AuthJWTExpiry)
+	if err != nil {
+		t.Fatalf("token: %v", err)
+	}
+	rec := serve(h, http.MethodGet, "/cashflow/summary", "", &http.Cookie{Name: "auth_token", Value: token}, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("summary status %d", rec.Code)
+	}
+	return mcpDecode(t, res.Content[0].(*mcp.TextContent).Text), mcpDecode(t, rec.Body.String())
+}
 
 // mcpSpendingFromPage is every field the tool must return except its notes, built from
 // the page's summary and transaction list.
@@ -137,7 +172,7 @@ func TestMCPSpendingByCategoryEqualsSummaryPage(t *testing.T) {
 	for _, scenario := range mcpFakeScenarios(t) {
 		t.Run(string(scenario), func(t *testing.T) {
 			h, cfg := mcpScenarioHandler(t, scenario)
-			tool, page := mcpToolAndPage(t, h, cfg, "get_spending_by_category")
+			tool, page := mcpSpendingAndPage(t, h, cfg)
 			// Without data the comparison would pass while looking at nothing.
 			if !slices.ContainsFunc(mcpList(tool["categories"]), func(c any) bool {
 				row := mcpObject(c)

@@ -1,11 +1,19 @@
 package services
 
 import (
+	"bytes"
+	"context"
+	"log"
+	"net/http/httptest"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"investments-portfolio-manager/backend/internal/connector"
 	"investments-portfolio-manager/backend/internal/testfixture"
 )
 
@@ -14,6 +22,26 @@ const (
 	connectorSpendingTravelCat = "fake-cat-travel"
 	connectorSpendingNegative  = "A negative category means money came back; it is not spending."
 )
+
+func connectorSpendingText(t *testing.T, svc *Service) string {
+	t.Helper()
+	ts := httptest.NewServer(connector.New(time.Now, log.New(&bytes.Buffer{}, "", 0), svc))
+	t.Cleanup(ts.Close)
+	client := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil)
+	cs, err := client.Connect(context.Background(), &mcp.StreamableClientTransport{Endpoint: ts.URL}, nil)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	t.Cleanup(func() { cs.Close() })
+	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: connectorSpendingTool})
+	if err != nil {
+		t.Fatalf("call: %v", err)
+	}
+	if res.IsError {
+		t.Fatalf("result is an error: %+v", res.Content[0])
+	}
+	return res.Content[0].(*mcp.TextContent).Text
+}
 
 func connectorSpendingRow(t *testing.T, svc *Service, id, date, category string, amount float64) {
 	t.Helper()
@@ -74,7 +102,7 @@ const connectorSpendingWant = `{
 }`
 
 func TestConnectorSpendingByCategoryFigures(t *testing.T) {
-	text := connectorToolText(t, connectorSpendingFixture(t), connectorSpendingTool)
+	text := connectorSpendingText(t, connectorSpendingFixture(t))
 	got := connectorOverviewDecode(t, text)
 	want := connectorOverviewDecode(t, connectorSpendingWant)
 	if len(got) != len(want) {
@@ -100,7 +128,7 @@ func TestConnectorSpendingByCategoryNegativeNote(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			svc := connectorSpendingFixture(t)
 			connectorSpendingRow(t, svc, "fake-refund", tt.date, connectorSpendingTravelCat, 500)
-			got := connectorOverviewDecode(t, connectorToolText(t, svc, connectorSpendingTool))
+			got := connectorOverviewDecode(t, connectorSpendingText(t, svc))
 			travel := got["categories"].([]any)[2].(map[string]any)
 			if n := travel[tt.field]; !reflect.DeepEqual(n, connectorOverviewDecode(t, `{"n": `+tt.want.(string)+`}`)["n"]) {
 				t.Errorf("Travel %s = %v, want %v", tt.field, n, tt.want)
@@ -114,7 +142,7 @@ func TestConnectorSpendingByCategoryNegativeNote(t *testing.T) {
 
 func TestConnectorSpendingByCategoryUnknownsAreNull(t *testing.T) {
 	t.Run("no data", func(t *testing.T) {
-		got := connectorOverviewDecode(t, connectorToolText(t, cfSumService(t), connectorSpendingTool))
+		got := connectorOverviewDecode(t, connectorSpendingText(t, cfSumService(t)))
 		connectorOverviewSame(t, got, `{
 			"page_average_spending": {"months_used": 0, "months": []},
 			"review_average_spending": null,
@@ -137,7 +165,7 @@ func TestConnectorSpendingByCategoryUnknownsAreNull(t *testing.T) {
 			cashflowLoadAccount(t, svc, cashflowLoadBankID, cashflowLoadItem, accountTypeBank, "", cfSumFirstDone, cfSumFirstDone)
 			cfSumMapCategory(t, svc, cfSumGroceriesCat, classSpending, cfSumGroceries)
 			connectorSpendingRow(t, svc, "fake-first", tt.date, cfSumGroceriesCat, -10)
-			got := connectorOverviewDecode(t, connectorToolText(t, svc, connectorSpendingTool))
+			got := connectorOverviewDecode(t, connectorSpendingText(t, svc))
 			connectorOverviewSame(t, got, `{"categories": `+tt.want+`}`)
 		})
 	}
