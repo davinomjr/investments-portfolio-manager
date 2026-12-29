@@ -661,3 +661,84 @@ func mcpOverviewNotes(t *testing.T, h http.Handler) []string {
 	}
 	return out.Notes
 }
+
+func TestMCPTransactionsHiddenValuesAreNeitherShownNorFound(t *testing.T) {
+	h, _, d := mcpTxSeed(t)
+	var account string
+	if err := d.QueryRow(`SELECT id FROM accounts WHERE type = 'BANK' ORDER BY id LIMIT 1`).Scan(&account); err != nil {
+		t.Fatalf("account: %v", err)
+	}
+	// Their own month, so no other row can answer a search.
+	for i, description := range []string{
+		"mail joao.silva@example.com",
+		"key 123e4567-e89b-12d3-a456-426614174000",
+		"doc 11122233344",
+		"denise",
+	} {
+		if err := testfixture.InsertTransaction(t, d, testfixture.Row{
+			ID: "mkrtransactionsid-secret-" + strconv.Itoa(i), AccountID: account, Date: "2019-02-0" + strconv.Itoa(i+1),
+			Description: testfixture.Description(description), Amount: -1, Type: "DEBIT", Status: "POSTED",
+		}); err != nil {
+			t.Fatalf("insert: %v", err)
+		}
+	}
+	call := mcpTxClient(t, h)
+	shown := func(text string) []string {
+		t.Helper()
+		args := map[string]any{"month": "2019-02"}
+		if text != "" {
+			args["text"] = text
+		}
+		_, page := call(args)
+		out := []string{}
+		for _, s := range page.Sections {
+			for _, r := range s.Rows {
+				out = append(out, r.Description)
+			}
+		}
+		if page.Totals.Rows != len(out) {
+			t.Errorf("%q: totals count %d rows, %d listed", text, page.Totals.Rows, len(out))
+		}
+		return out
+	}
+	denise := testfixture.Description("denise")
+	want := []string{denise, testfixture.Description("doc [hidden]"), testfixture.Description("key [hidden]"),
+		testfixture.Description("mail [hidden]")}
+	if got := shown(""); !slices.Equal(got, want) {
+		t.Errorf("descriptions = %q, want %q", got, want)
+	}
+	for _, text := range []string{"joao.silva@example.com", "joao", "example.com", "123e4567-e89b-12d3-a456-426614174000",
+		"426614174000", "11122233344", "111222", "hidden", "[hidden]", "["} {
+		if got := shown(text); len(got) != 0 {
+			t.Errorf("%q found %q", text, got)
+		}
+	}
+	if got := shown("den"); !slices.Equal(got, []string{denise}) {
+		t.Errorf(`"den" found %q, want only the real name`, got)
+	}
+}
+
+// A healthy sync adds no note, and the sync fields are the page's own.
+func TestMCPTransactionsHealthySyncCarriesNoSyncNote(t *testing.T) {
+	h, cfg := mcpScenarioHandler(t, cashflowfake.ScenarioHealthy)
+	text, got := mcpTxClient(t, h)(nil)
+	status := mcpObject(mcpSummaryPage(t, h, cfg)["status"])
+	want := []string{
+		"The current month is partial: it stops today, so compare it only with the same part of earlier months.",
+		"Moves between own accounts are neither income nor spending.",
+	}
+	if !slices.Equal(got.Notes, want) {
+		t.Errorf("notes = %q, want %q", got.Notes, want)
+	}
+	if status["stale"] != false || status["failed"] != false || status["syncing"] != false {
+		t.Fatalf("the page's status is not healthy: %v", status)
+	}
+	wantSync := map[string]any{
+		"syncing": status["syncing"], "stale": status["stale"], "failed": status["failed"],
+		"data_stops_at":                 status["data_stops_at"],
+		"connections_needing_attention": json.Number(strconv.Itoa(len(mcpList(status["unhealthy_items"])))),
+	}
+	for _, problem := range mcpDiff("sync", mcpDecode(t, text)["sync"], wantSync) {
+		t.Error(problem)
+	}
+}

@@ -77,3 +77,29 @@ func TestConnectorTransactionListCarriesTheSummaryWarnings(t *testing.T) {
 		t.Errorf("warnings = %+v, want the summary's %+v", got.Warnings, summary.Warnings)
 	}
 }
+
+// The list is what the tool reads, so cleaning is proved on it, in both what is shown and searched.
+func TestConnectorTransactionListCleansWhatItShowsAndSearches(t *testing.T) {
+	svc := connectorRowsService(t)
+	all := connectorRowsByName()
+	got, err := svc.TransactionList(context.Background(), models.TransactionFilter{})
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	var want []models.Transaction
+	for _, name := range []string{"inst-jan", "inst-dec", "shifted", "usd", "move", "refund", "buy", "recv", "sent", "old"} {
+		want = append(want, all[name])
+	}
+	if !reflect.DeepEqual(got.Rows, want) {
+		t.Errorf("rows = %+v\nwant %+v", got.Rows, want)
+	}
+	for _, text := range []string{"11122233344", "den", "hidden", "[hidden]", "["} {
+		found, err := svc.TransactionList(context.Background(), models.TransactionFilter{Text: text})
+		if err != nil {
+			t.Fatalf("list %q: %v", text, err)
+		}
+		if len(found.Rows) != 0 || found.Totals.Rows != 0 {
+			t.Errorf("%q found %+v", text, found.Rows)
+		}
+	}
+}
