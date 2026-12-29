@@ -11,19 +11,54 @@ build/
 *.pyo
 *.pyd
 .DS_Store
-portfolio.csv
 worker/data/
 backend/uploads/
 backend/data-cache/
-backend-python/.env
-backend/.env
-worker/.env
-scripts/.env
-frontend/.env.local
-database/*.db
-database/*.db-wal
-database/*.db-shm
-database/*.sqlite
-database/*.sqlite3
 tasks/
-database/cashflow-fake.env
+
+# Compiled Go binary once committed by mistake; anchored so other api paths stay tracked
+/backend/api
+!/backend/api/
+
+# Env files at any depth, any case; example env files stay tracked
+.[eE][nN][vV]*
+*.[eE][nN][vV]
+*.[eE][nN][vV].*
+!*.[eE][nN][vV]*.[eE][xX][aA][mM][pP][lL][eE]
+
+# Databases, journals, backups and dumps at any depth, any case
+# (database/init.sql stays tracked: only backup/dump/compressed .sql names are ignored)
+*.[dD][bB]
+*.[dD][bB]3
+*.[dD][bB].*
+*.[dD][bB]-*
+*.[sS][qQ][lL][iI][tT][eE]
+*.[sS][qQ][lL][iI][tT][eE]3
+*.[sS][qQ][lL][iI][tT][eE].*
+*.[sS][qQ][lL][iI][tT][eE]-*
+*.[sS][qQ][lL][iI][tT][eE]3.*
+*.[sS][qQ][lL][iI][tT][eE]3-*
+*.[sS][qQ][lL].*
+*[bB][aA][cC][kK][uU][pP]*.[sS][qQ][lL]
+*[dD][uU][mM][pP]*.[sS][qQ][lL]
+[pP][oO][rR][tT][fF][oO][lL][iI][oO].[sS][qQ][lL]
+*.[dD][uU][mM][pP]
+
+# Bank exports, statements and spreadsheets, any case
+*.[oO][fF][xX]
+*.[qQ][fF][xX]
+*.[qQ][iI][fF]
+*.[cC][sS][vV]
+*.[tT][sS][vV]
+*.[xX][lL][sS]
+*.[xX][lL][sS][xX]
+*.[xX][lL][sS][mM]
+*.[oO][dD][sS]
+*.[pP][dD][fF]
+
+*.log
+
+# Private docs
+docs/designs/
+docs/backlog/
+docs/plans/
