@@ -414,6 +414,7 @@ func TestMCPChecksPassOnConnectionHandler(t *testing.T) {
 				// committed row, so category names are checked where one is added.
 				mcpMarker("accounts", "name"),
 			}},
+		mcpTransactionsSpec(t),
 	}
 	if problems := runMCPChecks(newMCPTarget(t, connectorHandler, specs...)); len(problems) > 0 {
 		t.Fatalf("problems: %v", problems)

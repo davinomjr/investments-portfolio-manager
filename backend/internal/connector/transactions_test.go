@@ -70,6 +70,7 @@ func txList(rows, leftOut []models.Transaction) models.TransactionList {
 		},
 		Status: models.CashflowStatus{Stale: true, DataStopsAt: &stops,
 			UnhealthyItems: []models.CashflowUnhealthyItem{{Name: "mkr-item"}}},
+		Warnings:   []models.CashflowWarning{{Code: models.CashflowWarningForeignAccountHeldOut, Message: "mkr-warning-text"}},
 		Categories: []string{"Food", "Salary"},
 		Months:     []string{"2026-11", "2026-12"},
 		Accounts:   []string{"Bank", "Card"},
@@ -89,7 +90,8 @@ const (
 	txNotes = `"The current month is partial: it stops today, so compare it only with the same part of earlier months.",` +
 		`"Moves between own accounts are neither income nor spending.",%s` +
 		`"The data is stale. It stops at 18 Dec 2026 (Brazil time).",` +
-		`"1 connection(s) need attention; their data may be incomplete."`
+		`"1 connection(s) need attention; their data may be incomplete.",` +
+		`"A connection with an account in another currency is left out of every figure, including its accounts in reais."`
 	txMoved = `"Some rows were moved to another month by the owner: each shows its own date, and a month or date filter uses the month and day it counts in.",`
 )
 

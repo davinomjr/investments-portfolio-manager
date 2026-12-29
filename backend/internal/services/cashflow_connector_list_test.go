@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -59,5 +60,20 @@ func TestConnectorTransactionListRefusesLongText(t *testing.T) {
 		if !errors.Is(err, models.ErrTextTooLong) {
 			t.Errorf("%q: err = %v", text, err)
 		}
+	}
+}
+
+func TestConnectorTransactionListCarriesTheSummaryWarnings(t *testing.T) {
+	svc := connectorRowsService(t)
+	summary, err := svc.CashflowSummary(context.Background())
+	if err != nil {
+		t.Fatalf("summary: %v", err)
+	}
+	got, err := svc.TransactionList(context.Background(), models.TransactionFilter{Category: "nothing"})
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	if len(summary.Warnings) == 0 || !reflect.DeepEqual(got.Warnings, summary.Warnings) {
+		t.Errorf("warnings = %+v, want the summary's %+v", got.Warnings, summary.Warnings)
 	}
 }

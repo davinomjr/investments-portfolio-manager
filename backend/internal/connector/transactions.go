@@ -168,7 +168,7 @@ func buildTransactions(f models.TransactionFilter, list models.TransactionList) 
 		Totals:     totals,
 		ValidNames: valid,
 		// Amounts are signed cash effects here, so a negative one needs no note about money coming back.
-		Notes: resultNotes(models.CashflowSummary{Status: list.Status}, false, extra...),
+		Notes: resultNotes(models.CashflowSummary{Status: list.Status, Warnings: list.Warnings}, false, extra...),
 	}, rows
 }
 

@@ -84,11 +84,12 @@ type TransactionFilter struct {
 	All bool
 }
 
-// TransactionList is every matched row with the sync status and the names a filter
-// can use: the categories and months that have rows, and the accounts that have a label.
+// TransactionList is every matched row with the sync status, the setup warnings and
+// the names a filter can use: the categories and months that have rows, and the accounts that have a label.
 type TransactionList struct {
 	Transactions
 	Status     CashflowStatus
+	Warnings   []CashflowWarning
 	Categories []string
 	Months     []string
 	Accounts   []string

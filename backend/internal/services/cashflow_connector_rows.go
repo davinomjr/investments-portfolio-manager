@@ -16,7 +16,10 @@ const (
 
 // Transactions returns one page of matched rows and the totals of every match.
 func (s *Service) Transactions(ctx context.Context, f models.TransactionFilter) (models.Transactions, error) {
-	d, err := s.connectorLoad(ctx, f.Text)
+	if err := connectorCheckText(f.Text); err != nil {
+		return models.Transactions{}, err
+	}
+	d, err := s.loadCashflow(ctx)
 	if err != nil {
 		return models.Transactions{}, err
 	}
@@ -24,12 +27,16 @@ func (s *Service) Transactions(ctx context.Context, f models.TransactionFilter) 
 }
 
 // TransactionList returns every match, so the caller can cut its own pages from one read.
+// Status and warnings are the summary's, built from the same snapshot as the rows.
 func (s *Service) TransactionList(ctx context.Context, f models.TransactionFilter) (models.TransactionList, error) {
-	d, err := s.connectorLoad(ctx, f.Text)
+	if err := connectorCheckText(f.Text); err != nil {
+		return models.TransactionList{}, err
+	}
+	d, raw, err := s.cashflowSnapshot(ctx)
 	if err != nil {
 		return models.TransactionList{}, err
 	}
-	status, err := s.cashflowStatus(ctx, providerState{Held: d.ProviderHeld, Active: d.ActiveItem})
+	summary, err := s.summaryFrom(ctx, d, raw)
 	if err != nil {
 		return models.TransactionList{}, err
 	}
@@ -50,18 +57,19 @@ func (s *Service) TransactionList(ctx context.Context, f models.TransactionFilte
 	}
 	return models.TransactionList{
 		Transactions: connectorTransactions(d, rows, f, redact.Description),
-		Status:       status,
+		Status:       summary.Status,
+		Warnings:     summary.Warnings,
 		Categories:   names(categories),
 		Months:       names(months),
 		Accounts:     names(accounts),
 	}, nil
 }
 
-func (s *Service) connectorLoad(ctx context.Context, text string) (cashflowData, error) {
+func connectorCheckText(text string) error {
 	if len(text) > CashflowSearchMaxQueryBytes || !ValidCashflowSearchTerms(text) {
-		return cashflowData{}, models.ErrTextTooLong
+		return models.ErrTextTooLong
 	}
-	return s.loadCashflow(ctx)
+	return nil
 }
 
 // connectorTransactions takes rows already classified on the stored text, so clean only
