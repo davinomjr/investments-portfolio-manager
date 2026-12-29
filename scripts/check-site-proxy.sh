@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Builds the site with base path /investments and runs the site tests against the real backend.
+# Needs npm ci in frontend/ first. Fails if the tests were skipped or none ran.
+set -euo pipefail
+
+root="$(cd "$(dirname "$0")/.." && pwd)"
+(cd "$root/frontend" && NEXT_PUBLIC_BASE_PATH=/investments npm run build)
+
+log="$(mktemp)"
+trap 'rm -f "$log"' EXIT
+(cd "$root/backend" && SITE_SERVER_JS="$root/frontend/.next/standalone/server.js" \
+  go test -count=1 -v -run '^TestSite' ./cmd/api/) | tee "$log"
+
+if grep -q -- '--- SKIP' "$log"; then
+  echo "site tests were skipped" >&2
+  exit 1
+fi
+if [ "$(grep -c -- '--- PASS: TestSite' "$log")" -eq 0 ]; then
+  echo "no site test ran" >&2
+  exit 1
+fi
