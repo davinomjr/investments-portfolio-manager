@@ -29,6 +29,11 @@ const (
 	logFormat                        = "mcp call tool=%s outcome=%s duration_ms=%d result_bytes=%d"
 )
 
+// badArgument is a refusal a tool makes itself. Its text is fixed: it never repeats what was sent.
+type badArgument string
+
+func (b badArgument) Error() string { return string(b) }
+
 // argsKey carries a call's parsed arguments in its context.
 type argsKey struct{}
 
@@ -124,6 +129,11 @@ func (c *calls) call(ctx context.Context, next mcp.MethodHandler, method string,
 			return failure(textTimeout), nil
 		}
 		return failure(textInternalError), nil
+	}
+	var bad badArgument
+	if errors.As(err, &bad) {
+		outcome = outcomeBadArguments
+		return failure(string(bad)), nil
 	}
 	out, ok := res.(*mcp.CallToolResult)
 	if err != nil || !ok || out.IsError {

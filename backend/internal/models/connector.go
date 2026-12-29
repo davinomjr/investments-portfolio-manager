@@ -80,4 +80,16 @@ type TransactionFilter struct {
 	MinCents                  int64
 	Text                      string
 	Page, PageSize            int
+	// All returns every matched row instead of one page.
+	All bool
+}
+
+// TransactionList is every matched row with the sync status and the names a filter
+// can use: the categories and months that have rows, and the accounts that have a label.
+type TransactionList struct {
+	Transactions
+	Status     CashflowStatus
+	Categories []string
+	Months     []string
+	Accounts   []string
 }

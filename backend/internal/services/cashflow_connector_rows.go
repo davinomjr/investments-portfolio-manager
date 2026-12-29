@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"maps"
 	"slices"
 
 	"investments-portfolio-manager/backend/internal/models"
@@ -15,14 +16,52 @@ const (
 
 // Transactions returns one page of matched rows and the totals of every match.
 func (s *Service) Transactions(ctx context.Context, f models.TransactionFilter) (models.Transactions, error) {
-	if len(f.Text) > CashflowSearchMaxQueryBytes || !ValidCashflowSearchTerms(f.Text) {
-		return models.Transactions{}, models.ErrTextTooLong
-	}
-	d, err := s.loadCashflow(ctx)
+	d, err := s.connectorLoad(ctx, f.Text)
 	if err != nil {
 		return models.Transactions{}, err
 	}
 	return connectorTransactions(d, d.classifyAll(), f, redact.Description), nil
+}
+
+// TransactionList returns every match, so the caller can cut its own pages from one read.
+func (s *Service) TransactionList(ctx context.Context, f models.TransactionFilter) (models.TransactionList, error) {
+	d, err := s.connectorLoad(ctx, f.Text)
+	if err != nil {
+		return models.TransactionList{}, err
+	}
+	status, err := s.cashflowStatus(ctx, providerState{Held: d.ProviderHeld, Active: d.ActiveItem})
+	if err != nil {
+		return models.TransactionList{}, err
+	}
+	f.All = true
+	rows := d.classifyAll()
+	categories, months, accounts := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	for _, r := range rows {
+		categories[r.Result.Category] = true
+		months[r.Result.EffectiveMonth] = true
+	}
+	for _, l := range cashflowAccountLabels(d) {
+		accounts[l.Label] = true
+	}
+	// An empty name cannot be sent as a filter.
+	names := func(set map[string]bool) []string {
+		delete(set, "")
+		return slices.Sorted(maps.Keys(set))
+	}
+	return models.TransactionList{
+		Transactions: connectorTransactions(d, rows, f, redact.Description),
+		Status:       status,
+		Categories:   names(categories),
+		Months:       names(months),
+		Accounts:     names(accounts),
+	}, nil
+}
+
+func (s *Service) connectorLoad(ctx context.Context, text string) (cashflowData, error) {
+	if len(text) > CashflowSearchMaxQueryBytes || !ValidCashflowSearchTerms(text) {
+		return cashflowData{}, models.ErrTextTooLong
+	}
+	return s.loadCashflow(ctx)
 }
 
 // connectorTransactions takes rows already classified on the stored text, so clean only
@@ -81,6 +120,9 @@ func connectorTransactions(d cashflowData, rows []cashflowClassified, f models.T
 	slices.SortFunc(leftOut, connectorNewestFirst)
 	out.Page, out.PageSize = cashflowPageBounds(f.Page, f.PageSize)
 	start, end := cashflowPageSpan(len(matched), out.Page, out.PageSize)
+	if f.All {
+		out.Page, out.PageSize, start, end = 1, len(matched), 0, len(matched)
+	}
 	for _, r := range matched[start:end] {
 		out.Rows = append(out.Rows, connectorRow(r, labels, clean))
 	}
