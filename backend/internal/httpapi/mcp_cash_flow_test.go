@@ -160,8 +160,13 @@ func mcpDecode(t *testing.T, text string) map[string]any {
 	return out
 }
 
-// mcpOverviewAndPage calls the tool and the page's summary route on one handler.
 func mcpOverviewAndPage(t *testing.T, h http.Handler, cfg config.Config) (tool, page map[string]any) {
+	t.Helper()
+	return mcpToolAndPage(t, h, cfg, "get_cash_flow_overview")
+}
+
+// mcpToolAndPage calls a tool and the page's summary route on one handler.
+func mcpToolAndPage(t *testing.T, h http.Handler, cfg config.Config, name string) (tool, page map[string]any) {
 	t.Helper()
 	ts := httptest.NewServer(h)
 	t.Cleanup(ts.Close)
@@ -173,7 +178,7 @@ func mcpOverviewAndPage(t *testing.T, h http.Handler, cfg config.Config) (tool, 
 		t.Fatalf("connect: %v", err)
 	}
 	t.Cleanup(func() { cs.Close() })
-	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "get_cash_flow_overview"})
+	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: name})
 	if err != nil {
 		t.Fatalf("call: %v", err)
 	}
