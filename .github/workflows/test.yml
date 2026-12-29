@@ -20,6 +20,13 @@ jobs:
       - name: Run tests
         run: make test
 
+      - name: Run connector limit tests
+        run: |
+          set -o pipefail
+          go test -race -count=1 -v ./internal/httpapi/ -run TestMCP | tee mcp-tests.log
+          grep -q '^--- PASS: TestMCP' mcp-tests.log
+        working-directory: backend
+
   frontend:
     runs-on: ubuntu-latest
 
