@@ -1,4 +1,4 @@
-// Package connector serves the MCP endpoint that Claude uses to read the
+// Package connector serves the MCP endpoint that AI agents use to read the
 // owner's data. Every tool is read-only and the server holds no service, so a
 // tool cannot reach a write.
 package connector
