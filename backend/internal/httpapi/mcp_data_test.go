@@ -395,8 +395,14 @@ func connectorHandler(env mcpEnv) http.Handler {
 }
 
 func TestMCPChecksPassOnConnectionHandler(t *testing.T) {
-	spec := mcpToolSpec{name: "check_connection", argSets: []map[string]any{nil, {}}}
-	if problems := runMCPChecks(newMCPTarget(t, connectorHandler, spec)); len(problems) > 0 {
+	specs := []mcpToolSpec{
+		{name: "check_connection", argSets: []map[string]any{nil, {}}},
+		{name: "get_cash_flow_overview", argSets: []map[string]any{nil, {}}, markers: []string{
+			// Category names, which the owner types, are returned as they are.
+			mcpMarker("cashflow_categories", "name"),
+		}},
+	}
+	if problems := runMCPChecks(newMCPTarget(t, connectorHandler, specs...)); len(problems) > 0 {
 		t.Fatalf("problems: %v", problems)
 	}
 }
