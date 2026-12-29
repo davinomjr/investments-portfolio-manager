@@ -29,6 +29,15 @@ const (
 	logFormat                        = "mcp call tool=%s outcome=%s duration_ms=%d result_bytes=%d"
 )
 
+// argsKey carries a call's parsed arguments in its context.
+type argsKey struct{}
+
+// argValues returns the parsed arguments of the call, by name.
+func argValues(ctx context.Context) map[string]any {
+	values, _ := ctx.Value(argsKey{}).(map[string]any)
+	return values
+}
+
 // calls wraps every method the server receives. Every error from a tool call
 // that reaches it is replaced with fixed text. Errors the SDK raises before it
 // (bad params, unknown methods, mismatched headers) are not covered here.
@@ -81,12 +90,13 @@ func (c *calls) call(ctx context.Context, next mcp.MethodHandler, method string,
 		return failure(textUnknownTool), nil
 	}
 	name = params.Name
-	if _, msg := parseArgs(params.Name, decl, params.Arguments); msg != "" {
+	values, msg := parseArgs(params.Name, decl, params.Arguments)
+	if msg != "" {
 		outcome = outcomeBadArguments
 		return failure(msg), nil
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, callTimeout)
+	ctx, cancel := context.WithTimeout(context.WithValue(ctx, argsKey{}, values), callTimeout)
 	defer cancel()
 	type answer struct {
 		res mcp.Result
