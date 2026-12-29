@@ -33,6 +33,7 @@ func New(svc *services.Service, cfg config.Config) http.Handler {
 	mux.HandleFunc("GET /health", server.handleHealth)
 	mux.HandleFunc("POST /auth/login", server.handleLogin)
 	mux.HandleFunc("POST /auth/logout", server.handleLogout)
+	mux.Handle("/mcp", newMCPHandler(cfg.MCPKeySHA256, log.Default()))
 
 	// Authenticated routes
 	authed := http.NewServeMux()

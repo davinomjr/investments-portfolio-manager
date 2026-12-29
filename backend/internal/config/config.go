@@ -34,6 +34,7 @@ type Config struct {
 	QuotesHTTPTimeout  time.Duration
 	QuotesConcurrency  int
 	TesouroDiretoTTL   time.Duration
+	MCPKeySHA256       string
 	Cashflow           CashflowConfig
 }
 

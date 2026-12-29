@@ -21,3 +21,14 @@ Environment variables, read in `internal/config/config.go`:
   (cd backend && CASHFLOW_ROLLBACK_OLD_BIN="$DIR/api-old" go test -count=1 -v -run TestRollbackKeepsCashflowData ./cmd/api)
   ```
   Use a `$DIR` outside the repo, for example under `$TMPDIR`.
+
+### MCP connector key (`MCP_KEY_SHA256`)
+
+The connector at `/mcp` is off until this variable holds the SHA-256 of a key, as 64 hex characters. Unset or malformed, every method gets 404; a malformed value logs one line naming the variable, never its value, and startup goes on.
+
+- Create the key: `openssl rand -hex 32`. Keep the key in your password manager; the server never stores it.
+- Hash it without putting the key in the shell history: `read -rs KEY`, then `printf '%s' "$KEY" | shasum -a 256 | cut -d' ' -f1`, then `unset KEY`. Use `printf`, not `echo`: the trailing newline from `echo` gives a hash that never matches.
+- Put the hash in `MCP_KEY_SHA256` in Railway. Changing or removing it needs a redeploy, and the change takes effect when the redeploy finishes.
+- Replace the key every 6 months, or at once after a suspected leak.
+- In claude.ai, the connector may need to be removed and added again after a key change. If its form does not add `Bearer ` for you, type `Bearer ` before the key.
+- The tool, `check_connection`, takes no arguments and returns the status and today's date in Brazil time.

@@ -8,7 +8,11 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 
 log="$(mktemp)"
 trap 'rm -f "$log"' EXIT
+# The key and its hash are made the way the docs say. printf keeps the trailing newline out of the hash.
+KEY="$(openssl rand -hex 32)"
+HASH="$(printf '%s' "$KEY" | shasum -a 256 | cut -d' ' -f1)"
 (cd "$root/backend" && SITE_SERVER_JS="$root/frontend/.next/standalone/server.js" \
+  SITE_MCP_KEY="$KEY" SITE_MCP_KEY_SHA256="$HASH" \
   go test -count=1 -v -run '^TestSite' ./cmd/api/) | tee "$log"
 
 if grep -q -- '--- SKIP' "$log"; then
