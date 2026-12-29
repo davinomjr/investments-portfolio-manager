@@ -23,3 +23,51 @@ type AccountLabel struct {
 	ID    string `json:"id"`
 	Label string `json:"label"`
 }
+
+// Transaction is one matched row. Date is the effective date and AmountCents the
+// cash effect on the owner, null when the row has no amount in reais.
+type Transaction struct {
+	Date        string `json:"date"`
+	Description string `json:"description"`
+	Account     string `json:"account"`
+	Category    string `json:"category"`
+	Bucket      string `json:"bucket"`
+	Status      string `json:"status"`
+	AmountCents *int64 `json:"amount_cents"`
+}
+
+// MoneyTotals counts rows and sums money out and in, both positive and never netted.
+type MoneyTotals struct {
+	Rows     int   `json:"rows"`
+	OutCents int64 `json:"out_cents"`
+	InCents  int64 `json:"in_cents"`
+}
+
+// TransactionTotals covers every match, not only the page. Committed rows are only
+// in Committed. LeftOutNoAmount counts rows that pass every filter but have no reais amount.
+type TransactionTotals struct {
+	MoneyTotals
+	ByBucket        map[string]MoneyTotals `json:"by_bucket"`
+	Committed       MoneyTotals            `json:"committed"`
+	LeftOutNoAmount int                    `json:"left_out_no_amount"`
+}
+
+// Transactions is one page of matched rows, newest first. Total counts the listed
+// matches over all pages. DateUsed is effective_month or effective_date.
+type Transactions struct {
+	DateUsed string            `json:"date_used"`
+	Rows     []Transaction     `json:"rows"`
+	Total    int               `json:"total"`
+	Page     int               `json:"page"`
+	PageSize int               `json:"page_size"`
+	Totals   TransactionTotals `json:"totals"`
+}
+
+// TransactionFilter narrows the rows; a zero field does not filter. From and To are
+// inclusive effective days, Account is a masked label and MinCents ignores the sign.
+type TransactionFilter struct {
+	Month, From, To           string
+	Category, Bucket, Account string
+	MinCents                  int64
+	Page, PageSize            int
+}
