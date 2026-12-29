@@ -3,6 +3,7 @@ package httpapi
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -14,6 +15,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"investments-portfolio-manager/backend/internal/connector"
 )
 
@@ -75,6 +78,11 @@ func TestMCPRateWindow(t *testing.T) {
 	rec = mcpPost(h, "{}", nil)
 	if rec.Code != http.StatusTooManyRequests || rec.Header().Get("Retry-After") != "1" {
 		t.Fatalf("just before the window ends: status %d Retry-After %q, want 429 and 1", rec.Code, rec.Header().Get("Retry-After"))
+	}
+	for range mcpMaxRequests {
+		if rec := mcpPost(h, "{}", nil); rec.Code != http.StatusTooManyRequests {
+			t.Fatalf("refused burst: status %d, want 429", rec.Code)
+		}
 	}
 	clk.t = mcpStart.Add(mcpWindow)
 	if rec := mcpPost(h, "{}", nil); rec.Code != http.StatusAccepted {
@@ -147,32 +155,46 @@ func TestMCPBatchRefused(t *testing.T) {
 }
 
 func TestMCPNoEchoOfClientText(t *testing.T) {
-	bodies := map[string]string{
-		"unknown method":      `{"jsonrpc":"2.0","id":1,"method":"` + mcpTestMarker + `","params":{}}`,
-		"params wrong type":   `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":"` + mcpTestMarker + `"}`,
-		"meta wrong shape":    `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"check_connection","_meta":"` + mcpTestMarker + `"}}`,
-		"unknown tool":        `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"` + mcpTestMarker + `"}}`,
-		"broken json":         `{` + mcpTestMarker,
-		"unknown body value":  `{"jsonrpc":"2.0","id":6,"method":"initialize","params":{"protocolVersion":"` + mcpTestMarker + `9","capabilities":{},"clientInfo":{"name":"c","version":"1"}}}`,
-		"unknown version hdr": `{"jsonrpc":"2.0","id":7,"method":"tools/list"}`,
+	cases := []struct {
+		name    string
+		body    string
+		headers map[string]string
+		status  int
+		code    int64
+	}{
+		{"unknown method", `{"jsonrpc":"2.0","id":1,"method":"` + mcpTestMarker + `","params":{}}`,
+			map[string]string{"Mcp-Method": mcpTestMarker, "MCP-Protocol-Version": mcpTestVersion}, http.StatusNotFound, jsonrpc.CodeMethodNotFound},
+		{"params wrong type", `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":"` + mcpTestMarker + `"}`,
+			map[string]string{"Mcp-Method": "tools/call", "Mcp-Name": "check_connection", "MCP-Protocol-Version": mcpTestVersion}, http.StatusBadRequest, jsonrpc.CodeInvalidParams},
+		{"meta wrong shape", `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"check_connection","_meta":"` + mcpTestMarker + `"}}`,
+			map[string]string{"Mcp-Method": "tools/call", "Mcp-Name": "check_connection", "MCP-Protocol-Version": mcpTestVersion}, http.StatusBadRequest, jsonrpc.CodeInvalidParams},
+		{"unknown tool", `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"` + mcpTestMarker + `"}}`,
+			map[string]string{"Mcp-Method": "tools/call", "Mcp-Name": mcpTestMarker, "MCP-Protocol-Version": mcpTestVersion}, http.StatusBadRequest, jsonrpc.CodeInvalidParams},
+		{"mcp-method mismatch", mcpTestToolCall,
+			map[string]string{"Mcp-Method": mcpTestMarker, "Mcp-Name": "check_connection", "MCP-Protocol-Version": mcpTestVersion}, http.StatusBadRequest, mcp.CodeHeaderMismatch},
+		{"mcp-name mismatch", mcpTestToolCall,
+			map[string]string{"Mcp-Method": "tools/call", "Mcp-Name": mcpTestMarker, "MCP-Protocol-Version": mcpTestVersion}, http.StatusBadRequest, mcp.CodeHeaderMismatch},
+		{"broken json", `{` + mcpTestMarker, map[string]string{"MCP-Protocol-Version": mcpTestVersion}, http.StatusBadRequest, 0},
+		{"unknown version header", `{"jsonrpc":"2.0","id":7,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"` + mcpTestMarker + `","io.modelcontextprotocol/clientInfo":{"name":"c","version":"1"},"io.modelcontextprotocol/clientCapabilities":{}}}}`,
+			map[string]string{"Mcp-Method": "tools/list", "MCP-Protocol-Version": mcpTestMarker}, http.StatusBadRequest, mcp.CodeUnsupportedProtocolVersion},
 	}
-	headers := map[string]map[string]string{
-		"unknown method":      {"Mcp-Method": mcpTestMarker, "MCP-Protocol-Version": mcpTestVersion},
-		"params wrong type":   {"Mcp-Method": "tools/call", "Mcp-Name": "check_connection", "MCP-Protocol-Version": mcpTestVersion},
-		"meta wrong shape":    {"Mcp-Method": "tools/call", "Mcp-Name": "check_connection", "MCP-Protocol-Version": mcpTestVersion},
-		"unknown tool":        {"Mcp-Method": "tools/call", "Mcp-Name": mcpTestMarker, "MCP-Protocol-Version": mcpTestVersion},
-		"broken json":         {"MCP-Protocol-Version": mcpTestVersion},
-		"unknown body value":  {},
-		"unknown version hdr": {"Mcp-Method": "tools/list", "MCP-Protocol-Version": mcpTestMarker},
-	}
-	for name, body := range bodies {
-		t.Run(name, func(t *testing.T) {
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
 			var logs bytes.Buffer
 			clk := &mcpClock{t: mcpStart}
 			h := limitMCP(connector.New(clk.now, log.New(&logs, "", 0)), clk.now)
-			rec := mcpPost(h, body, headers[name])
-			if strings.Contains(rec.Body.String(), mcpTestMarker) || strings.Contains(logs.String(), mcpTestMarker) {
-				t.Fatalf("status %d leaks marker: body %q log %q", rec.Code, rec.Body.String(), logs.String())
+			rec := mcpPost(h, tc.body, tc.headers)
+			if rec.Code != tc.status {
+				t.Fatalf("status %d, want %d; body %q", rec.Code, tc.status, rec.Body.String())
+			}
+			if tc.code != 0 {
+				if got, _ := mcpJSON(t, rec)["error"].(map[string]any)["code"].(float64); int64(got) != tc.code {
+					t.Fatalf("code %v, want %d; body %q", got, tc.code, rec.Body.String())
+				}
+			}
+			headers := fmt.Sprint(rec.Header())
+			if strings.Contains(rec.Body.String(), mcpTestMarker) || strings.Contains(logs.String(), mcpTestMarker) || strings.Contains(headers, mcpTestMarker) {
+				t.Fatalf("leaks marker: body %q log %q headers %s", rec.Body.String(), logs.String(), headers)
 			}
 		})
 	}
@@ -241,6 +263,9 @@ func TestMCPHandshakes(t *testing.T) {
 	oldHeaders := map[string]string{"MCP-Protocol-Version": "2025-11-25"}
 	if rec := mcpPost(h, `{"jsonrpc":"2.0","method":"notifications/initialized"}`, oldHeaders); rec.Code != http.StatusAccepted || rec.Body.Len() != 0 {
 		t.Fatalf("notifications/initialized: status %d body %q, want 202 and empty", rec.Code, rec.Body.String())
+	}
+	if rec := mcpPost(h, `{"jsonrpc":"2.0","id":8,"method":"tools/list","params":{}}`, oldHeaders); !strings.Contains(rec.Body.String(), "check_connection") {
+		t.Fatalf("tools/list (2025-11-25): status %d body %q", rec.Code, rec.Body.String())
 	}
 	if rec := mcpPost(h, `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"check_connection"}}`, oldHeaders); !strings.Contains(rec.Body.String(), "connected") {
 		t.Fatalf("tools/call (2025-11-25): status %d body %q", rec.Code, rec.Body.String())
