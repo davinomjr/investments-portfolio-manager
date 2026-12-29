@@ -22,7 +22,7 @@ Environment variables, read in `internal/config/config.go`:
   ```
   Use a `$DIR` outside the repo, for example under `$TMPDIR`.
 
-### Claude connector key (`MCP_KEY_SHA256`)
+### MCP connector key (`MCP_KEY_SHA256`)
 
 The connector at `/mcp` is off until this variable holds the SHA-256 of a key, as 64 hex characters. Unset or malformed, every method gets 404; a malformed value logs one line naming the variable, never its value, and startup goes on.
 
