@@ -21,6 +21,8 @@ tasks/
 .env.*
 *.env
 !.env.example
+!.env.*.example
+!*.env.example
 
 # Databases, their journals, backups and dumps at any depth
 # (database/init.sql stays tracked: only dump-style .sql names are ignored)
