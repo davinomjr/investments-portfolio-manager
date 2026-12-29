@@ -48,7 +48,7 @@ func New(now func() time.Time, logger *log.Logger, reader Reader) http.Handler {
 		name:    toolCheckConnection,
 		desc:    "Checks that the connector works. Returns the status and today's date in Brazil time. Takes no arguments.",
 		handler: checkConnection(now),
-	}, cashFlowOverviewTool(reader)})
+	}, cashFlowOverviewTool(reader), spendingByCategoryTool(reader)})
 }
 
 func newHandler(logger *log.Logger, tools []tool) http.Handler {

@@ -51,16 +51,24 @@ var warningTexts = map[models.CashflowWarningCode]string{
 // summaryNotes returns the notes every cash flow result carries, then those the data adds. The
 // negative-category note needs a negative month, and the bill note needs a bill.
 func summaryNotes(s models.CashflowSummary) []string {
-	notes := []string{notePartialMonth, noteMoves}
-	if hasNegativeCategory(s.Categories) || hasNegativeThisMonth(s.ThisMonth) {
-		notes = append(notes, noteNegativeCategory)
-	}
+	var extra []string
 	if len(s.Bills) > 0 {
-		notes = append(notes, noteBillsInstallment)
+		extra = append(extra, noteBillsInstallment)
 	}
 	if s.InvestedUnreliable {
-		notes = append(notes, noteInvested)
+		extra = append(extra, noteInvested)
 	}
+	return resultNotes(s, hasNegativeCategory(s.Categories) || hasNegativeThisMonth(s.ThisMonth), extra...)
+}
+
+// resultNotes orders the notes of a cash flow result. negative must cover the figures that
+// result returns, and extra holds the notes about figures only some results have.
+func resultNotes(s models.CashflowSummary, negative bool, extra ...string) []string {
+	notes := []string{notePartialMonth, noteMoves}
+	if negative {
+		notes = append(notes, noteNegativeCategory)
+	}
+	notes = append(notes, extra...)
 	notes = append(notes, syncNotes(s.Status)...)
 	return append(notes, warningNotes(s.Warnings)...)
 }

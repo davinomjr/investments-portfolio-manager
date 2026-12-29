@@ -20,6 +20,11 @@ import (
 
 func connectorOverviewText(t *testing.T, svc *Service) string {
 	t.Helper()
+	return connectorToolText(t, svc, "get_cash_flow_overview")
+}
+
+func connectorToolText(t *testing.T, svc *Service, name string) string {
+	t.Helper()
 	ts := httptest.NewServer(connector.New(time.Now, log.New(&bytes.Buffer{}, "", 0), svc))
 	t.Cleanup(ts.Close)
 	client := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil)
@@ -28,7 +33,7 @@ func connectorOverviewText(t *testing.T, svc *Service) string {
 		t.Fatalf("connect: %v", err)
 	}
 	t.Cleanup(func() { cs.Close() })
-	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "get_cash_flow_overview"})
+	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: name})
 	if err != nil {
 		t.Fatalf("call: %v", err)
 	}

@@ -116,15 +116,21 @@ type overviewSync struct {
 }
 
 func cashFlowOverviewTool(reader Reader) tool {
+	return cashFlowTool(reader, toolCashFlowOverview, descCashFlowOverview,
+		func(data models.Cashflow) any { return buildOverview(data) })
+}
+
+// cashFlowTool sends what build makes of one read of the cash flow, as a single JSON text.
+func cashFlowTool(reader Reader, name, desc string, build func(models.Cashflow) any) tool {
 	return tool{
-		name: toolCashFlowOverview,
-		desc: descCashFlowOverview,
+		name: name,
+		desc: desc,
 		handler: func(ctx context.Context, _ *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			data, err := reader.Cashflow(ctx)
 			if err != nil {
 				return nil, err
 			}
-			body, err := json.Marshal(buildOverview(data))
+			body, err := json.Marshal(build(data))
 			if err != nil {
 				return nil, err
 			}
@@ -159,14 +165,18 @@ func buildOverview(data models.Cashflow) cashFlowOverview {
 			Missing:          optionalReais(s.Liquidity.MissingCents),
 			CoverageMonths:   s.Liquidity.CoverageMonths,
 		},
-		Sync: overviewSync{
-			Syncing:     s.Status.Syncing,
-			Stale:       s.Status.Stale,
-			Failed:      s.Status.Failed,
-			DataStopsAt: s.Status.DataStopsAt,
-			Unhealthy:   len(s.Status.UnhealthyItems),
-		},
+		Sync:  buildSync(s.Status),
 		Notes: summaryNotes(s),
+	}
+}
+
+func buildSync(st models.CashflowStatus) overviewSync {
+	return overviewSync{
+		Syncing:     st.Syncing,
+		Stale:       st.Stale,
+		Failed:      st.Failed,
+		DataStopsAt: st.DataStopsAt,
+		Unhealthy:   len(st.UnhealthyItems),
 	}
 }
 

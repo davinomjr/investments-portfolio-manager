@@ -402,6 +402,9 @@ func TestMCPChecksPassOnConnectionHandler(t *testing.T) {
 			// Category names, which the owner types, are returned as they are.
 			mcpMarker("cashflow_categories", "name"),
 		}},
+		{name: "get_spending_by_category", argSets: []map[string]any{nil, {}}, markers: []string{
+			mcpMarker("cashflow_categories", "name"),
+		}},
 	}
 	if problems := runMCPChecks(newMCPTarget(t, connectorHandler, specs...)); len(problems) > 0 {
 		t.Fatalf("problems: %v", problems)
