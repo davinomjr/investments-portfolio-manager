@@ -133,7 +133,7 @@ func FuzzMCPArgumentRefusalNeverEchoesInput(f *testing.F) {
 	f.Fuzz(func(t *testing.T, s string) {
 		sent, err := json.Marshal(marker + s)
 		if err != nil {
-			t.Skip()
+			t.Fatal(err)
 		}
 		for _, decl := range forms {
 			for _, raw := range []string{
