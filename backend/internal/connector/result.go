@@ -30,8 +30,16 @@ type row struct {
 	live    []string
 }
 
+// header is content every page of a result repeats, such as totals. It counts
+// toward the size limit but is not fingerprinted, so the caller derives it from the rows.
+type header struct {
+	Totals map[string]any `json:"totals,omitempty"`
+	Notes  []string       `json:"notes,omitempty"`
+}
+
 // page is the JSON text of one result. Rows of consecutive same-named sections share one section entry.
 type page struct {
+	header
 	Sections      []section `json:"sections,omitempty"`
 	Next          string    `json:"next,omitempty"`
 	DataChanged   bool      `json:"data_changed,omitempty"`
@@ -66,12 +74,12 @@ func reais(cents int64) json.Number {
 // next on, cut before the row that would make the text reach maxResultChars.
 // The next value holds the position and two fingerprints; a change to the rows
 // or to args since then gives no rows, and a change to live fields gives the rows.
-func pageRows(args map[string]any, rows []row, next string) (string, error) {
+func pageRows(args map[string]any, head header, rows []row, next string) (string, error) {
 	content, live, err := fingerprint(args, rows)
 	if err != nil {
 		return "", err
 	}
-	var base page
+	base := page{header: head}
 	start := 0
 	if next != "" {
 		pos, wantContent, wantLive, ok := parseNext(next)
@@ -80,7 +88,8 @@ func pageRows(args map[string]any, rows []row, next string) (string, error) {
 		}
 		start = pos
 		if wantLive != live {
-			base = page{PricesChanged: true, Note: noteLive}
+			base.PricesChanged = true
+			base.Note = noteLive
 		}
 	}
 	fits := func(end int) (bool, error) {
@@ -143,7 +152,14 @@ func render(p page) (string, error) {
 // fingerprint hashes the arguments and every row with its live fields left out,
 // and separately the live fields alone.
 func fingerprint(args map[string]any, rows []row) (string, string, error) {
-	a, err := json.Marshal(args)
+	// next is the cursor, not a query argument: it changes on every page, so it is left out.
+	query := make(map[string]any, len(args))
+	for k, v := range args {
+		if k != "next" {
+			query[k] = v
+		}
+	}
+	a, err := json.Marshal(query)
 	if err != nil {
 		return "", "", err
 	}

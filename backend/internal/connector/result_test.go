@@ -21,10 +21,12 @@ type pageView struct {
 		Name string           `json:"name"`
 		Rows []map[string]any `json:"rows"`
 	} `json:"sections"`
-	Next          string `json:"next"`
-	DataChanged   bool   `json:"data_changed"`
-	PricesChanged bool   `json:"prices_changed"`
-	Note          string `json:"note"`
+	Totals        map[string]any `json:"totals"`
+	Notes         []string       `json:"notes"`
+	Next          string         `json:"next"`
+	DataChanged   bool           `json:"data_changed"`
+	PricesChanged bool           `json:"prices_changed"`
+	Note          string         `json:"note"`
 }
 
 func decodePage(t *testing.T, text string) pageView {
@@ -64,7 +66,7 @@ func readAll(t *testing.T, args map[string]any, rows []row) []string {
 	var ids []string
 	next := ""
 	for i := 0; i < 100_000; i++ {
-		text, err := pageRows(args, rows, next)
+		text, err := pageRows(args, header{}, rows, next)
 		if err != nil {
 			t.Fatalf("page: %v", err)
 		}
@@ -109,7 +111,7 @@ func TestMCPPagingReadsToTheEnd(t *testing.T) {
 
 func TestMCPPagingCutsAtRowsNotCharacters(t *testing.T) {
 	rows := sizedRows([]int{50_000, 50_000, 10})
-	first, err := pageRows(nil, rows, "")
+	first, err := pageRows(nil, header{}, rows, "")
 	if err != nil {
 		t.Fatalf("first page: %v", err)
 	}
@@ -124,7 +126,7 @@ func TestMCPPagingCutsAtRowsNotCharacters(t *testing.T) {
 
 func TestMCPPageAtLimitBoundary(t *testing.T) {
 	base := func(rows []row) int {
-		text, err := pageRows(nil, rows, "")
+		text, err := pageRows(nil, header{}, rows, "")
 		if err != nil {
 			t.Fatalf("measure: %v", err)
 		}
@@ -132,7 +134,7 @@ func TestMCPPageAtLimitBoundary(t *testing.T) {
 	}
 	zero := sizedRows([]int{0})
 	fill := 99_999 - base(zero)
-	text, err := pageRows(nil, sizedRows([]int{fill}), "")
+	text, err := pageRows(nil, header{}, sizedRows([]int{fill}), "")
 	if err != nil {
 		t.Fatalf("99,999 characters refused: %v", err)
 	}
@@ -144,7 +146,7 @@ func TestMCPPageAtLimitBoundary(t *testing.T) {
 	}
 
 	tooLong := sizedRows([]int{100_001 - base(zero)})
-	if _, err := pageRows(nil, tooLong, ""); !errors.Is(err, errTooLong) {
+	if _, err := pageRows(nil, header{}, tooLong, ""); !errors.Is(err, errTooLong) {
 		t.Fatalf("100,001 characters: err = %v, want errTooLong", err)
 	}
 }
@@ -153,7 +155,7 @@ func TestMCPPageCutBeforeLimitIsNotSent(t *testing.T) {
 	two0 := sizedRows([]int{50_000, 0})
 	pad := 100_001 - base2(t, two0)
 	rows := sizedRows([]int{50_000, pad})
-	first, err := pageRows(nil, rows, "")
+	first, err := pageRows(nil, header{}, rows, "")
 	if err != nil {
 		t.Fatalf("first page: %v", err)
 	}
@@ -167,7 +169,7 @@ func TestMCPPageCutBeforeLimitIsNotSent(t *testing.T) {
 	if v.Next == "" {
 		t.Fatal("first page has no next")
 	}
-	second, err := pageRows(nil, rows, v.Next)
+	second, err := pageRows(nil, header{}, rows, v.Next)
 	if err != nil {
 		t.Fatalf("second page: %v", err)
 	}
@@ -178,7 +180,7 @@ func TestMCPPageCutBeforeLimitIsNotSent(t *testing.T) {
 
 func base2(t *testing.T, rows []row) int {
 	t.Helper()
-	text, err := pageRows(nil, rows, "")
+	text, err := pageRows(nil, header{}, rows, "")
 	if err != nil {
 		t.Fatalf("measure: %v", err)
 	}
@@ -209,7 +211,7 @@ func TestMCPChangesBetweenPagesAreReported(t *testing.T) {
 		{section: "items", fields: map[string]any{"id": "c", "amount": reais(0), "flag": false, "text": strings.Repeat("a", 60_000)}},
 		{section: "items", fields: map[string]any{"id": "d", "amount": reais(1), "flag": true, "text": strings.Repeat("a", 60_000)}},
 	}
-	first, err := pageRows(args, base, "")
+	first, err := pageRows(args, header{}, base, "")
 	if err != nil {
 		t.Fatalf("first page: %v", err)
 	}
@@ -224,7 +226,8 @@ func TestMCPChangesBetweenPagesAreReported(t *testing.T) {
 		args map[string]any
 	}{
 		{"row added", append(changedRows(base, nil), row{section: "items", fields: map[string]any{"id": "d"}}), args},
-		{"row removed", base[:2], args},
+		{"row removed", base[1:], args},
+		{"rows swapped", changedRows(base, func(r []row) { r[0], r[1] = r[1], r[0] }), args},
 		{"id changed", changedRows(base, func(r []row) { r[1].fields["id"] = "x" }), args},
 		{"amount changed", changedRows(base, func(r []row) { r[1].fields["amount"] = reais(7) }), args},
 		{"flag changed", changedRows(base, func(r []row) { r[0].fields["flag"] = false }), args},
@@ -233,7 +236,7 @@ func TestMCPChangesBetweenPagesAreReported(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			text, err := pageRows(tt.args, tt.rows, next)
+			text, err := pageRows(tt.args, header{}, tt.rows, next)
 			if err != nil {
 				t.Fatalf("page: %v", err)
 			}
@@ -248,6 +251,57 @@ func TestMCPChangesBetweenPagesAreReported(t *testing.T) {
 	}
 }
 
+func TestMCPHeaderCountsTowardLimit(t *testing.T) {
+	head := header{Totals: map[string]any{"count": 2}, Notes: []string{strings.Repeat("n", 90_000)}}
+	rows := sizedRows([]int{5_000, 5_000})
+	text, err := pageRows(nil, head, rows, "")
+	if err != nil {
+		t.Fatalf("first page: %v", err)
+	}
+	if len(text) >= maxResultChars {
+		t.Fatalf("page is %d characters, want under %d", len(text), maxResultChars)
+	}
+	v := decodePage(t, text)
+	if got := idsOf(v); len(got) != 1 || got[0] != "row-00000" {
+		t.Fatalf("rows = %v, want [row-00000]: the header should leave room for one row only", got)
+	}
+	if v.Next == "" {
+		t.Fatal("no next, want the second row on another page")
+	}
+	if len(v.Notes) != 1 || len(v.Notes[0]) != 90_000 {
+		t.Errorf("notes not repeated on the page")
+	}
+	if v.Totals["count"] != float64(2) {
+		t.Errorf("totals = %v, want count 2", v.Totals)
+	}
+}
+
+func TestMCPPagingIgnoresNextInArgs(t *testing.T) {
+	rows := sizedRows([]int{60_000, 60_000, 60_000})
+	next := ""
+	var ids []string
+	for i := 0; i < 10; i++ {
+		// The handler's arguments carry the cursor it was given, as a parsed next value would.
+		args := map[string]any{"month": "2026-01", "next": next}
+		text, err := pageRows(args, header{}, rows, next)
+		if err != nil {
+			t.Fatalf("page: %v", err)
+		}
+		v := decodePage(t, text)
+		if v.DataChanged {
+			t.Fatalf("unchanged data reported as changed on page %d", i+1)
+		}
+		ids = append(ids, idsOf(v)...)
+		if v.Next == "" {
+			break
+		}
+		next = v.Next
+	}
+	if len(ids) != 3 {
+		t.Fatalf("read %v, want all three rows", ids)
+	}
+}
+
 func TestMCPLiveFieldChangeReturnsRowsWithOwnNote(t *testing.T) {
 	mk := func(price int64) []row {
 		return []row{
@@ -255,7 +309,7 @@ func TestMCPLiveFieldChangeReturnsRowsWithOwnNote(t *testing.T) {
 			{section: "items", fields: map[string]any{"id": "b", "name": "y", "price": reais(100)}, live: []string{"price"}},
 		}
 	}
-	first, err := pageRows(nil, mk(100), "")
+	first, err := pageRows(nil, header{}, mk(100), "")
 	if err != nil {
 		t.Fatalf("first page: %v", err)
 	}
@@ -268,7 +322,7 @@ func TestMCPLiveFieldChangeReturnsRowsWithOwnNote(t *testing.T) {
 		cut[i].live = []string{"price"}
 		cut[i].fields["price"] = reais(100)
 	}
-	page1, err := pageRows(nil, cut, "")
+	page1, err := pageRows(nil, header{}, cut, "")
 	if err != nil {
 		t.Fatalf("cut first page: %v", err)
 	}
@@ -277,7 +331,7 @@ func TestMCPLiveFieldChangeReturnsRowsWithOwnNote(t *testing.T) {
 		t.Fatal("cut page has no next")
 	}
 	moved := changedRows(cut, func(r []row) { r[1].fields["price"] = reais(101) })
-	text, err := pageRows(nil, moved, next)
+	text, err := pageRows(nil, header{}, moved, next)
 	if err != nil {
 		t.Fatalf("page after live change: %v", err)
 	}
