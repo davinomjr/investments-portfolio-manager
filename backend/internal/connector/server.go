@@ -20,7 +20,6 @@ const (
 	statusConnected     = "connected"
 	dateLayout          = "2006-01-02"
 	brtOffsetSeconds    = -3 * 60 * 60
-	argsNoneText        = "check_connection takes no arguments"
 )
 
 // brt is UTC-3, the offset the rest of the app uses. Brazil has had no DST since 2019.

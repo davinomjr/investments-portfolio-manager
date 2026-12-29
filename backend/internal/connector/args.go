@@ -97,17 +97,17 @@ func listText(tool string, decl []argument) string {
 func (a argument) accepts() string {
 	switch a.form {
 	case formMonth:
-		return "a month as YYYY-MM"
+		return "a month as YYYY-MM, from 2000 to 2100"
 	case formDate:
-		return "a date as YYYY-MM-DD"
+		return "a date as YYYY-MM-DD, in the years 2000 to 2100"
 	case formChoice:
 		return "one of: " + strings.Join(a.choices, ", ")
 	case formText:
-		return "text of 1 to 200 characters"
+		return fmt.Sprintf("text of 1 to %d characters", maxTextLen)
 	case formAmount:
-		return "an amount in reais as a JSON number with up to two decimals"
+		return fmt.Sprintf("an amount in reais as a JSON number with up to two decimals, at most %d", maxAmountReais)
 	default:
-		return "a next value from an earlier result: letters, digits, - or _, up to 200 characters"
+		return fmt.Sprintf("a next value from an earlier result: letters, digits, - or _, up to %d characters", maxTextLen)
 	}
 }
 
@@ -129,8 +129,8 @@ func (a argument) parse(raw json.RawMessage) (any, bool) {
 		t, err := time.Parse(monthLayout, s)
 		return s, err == nil && monthShape.MatchString(s) && t.Year() >= minYear && t.Year() <= maxYear
 	case formDate:
-		_, err := time.Parse(dateLayout, s)
-		return s, err == nil && dateShape.MatchString(s)
+		t, err := time.Parse(dateLayout, s)
+		return s, err == nil && dateShape.MatchString(s) && t.Year() >= minYear && t.Year() <= maxYear
 	case formChoice:
 		return s, slices.Contains(a.choices, s)
 	case formText:
@@ -163,6 +163,9 @@ func parseAmount(raw json.RawMessage) (any, bool) {
 	}
 	if len(frac) == 2 {
 		cents += int64(frac[1] - '0')
+	}
+	if cents > maxAmountReais*100 {
+		return nil, false
 	}
 	if neg {
 		cents = -cents

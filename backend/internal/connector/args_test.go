@@ -17,6 +17,54 @@ func oneArg(form argForm, choices ...string) []argument {
 	return []argument{{name: "value", form: form, choices: choices}}
 }
 
+// wantSentence is the refusal text for each form, written out so a swapped or
+// edited sentence fails here rather than matching accepts() by construction.
+var wantSentence = map[argForm]string{
+	formMonth:  "a month as YYYY-MM, from 2000 to 2100",
+	formDate:   "a date as YYYY-MM-DD, in the years 2000 to 2100",
+	formText:   "text of 1 to 200 characters",
+	formAmount: "an amount in reais as a JSON number with up to two decimals, at most 1000000000",
+	formNext:   "a next value from an earlier result: letters, digits, - or _, up to 200 characters",
+}
+
+func TestMCPArgumentSentences(t *testing.T) {
+	for form, want := range wantSentence {
+		if got := (argument{form: form}).accepts(); got != want {
+			t.Errorf("form %d accepts() = %q, want %q", form, got, want)
+		}
+	}
+	if got := (argument{form: formChoice, choices: []string{"food", "rent"}}).accepts(); got != "one of: food, rent" {
+		t.Errorf("choice accepts() = %q, want %q", got, "one of: food, rent")
+	}
+	two := []argument{{name: "month", form: formMonth}, {name: "category", form: formChoice, choices: []string{"food", "rent"}}}
+	wantList := "argument_tool takes: month (a month as YYYY-MM, from 2000 to 2100); category (one of: food, rent)"
+	if got := listText(argTool, two); got != wantList {
+		t.Errorf("listText = %q, want %q", got, wantList)
+	}
+}
+
+// Two bad arguments: the first in declaration order is named, whatever the
+// order the client sent them in.
+func TestMCPArgumentFirstBadArgumentIsNamed(t *testing.T) {
+	two := []argument{{name: "month", form: formMonth}, {name: "min_amount", form: formAmount}}
+	tests := []struct {
+		name string
+		raw  string
+		want string
+	}{
+		{"both bad", `{"min_amount":"x","month":"y"}`, `argument "month" must be a month as YYYY-MM, from 2000 to 2100`},
+		{"second bad", `{"month":"2026-03","min_amount":"x"}`, `argument "min_amount" must be an amount in reais as a JSON number with up to two decimals, at most 1000000000`},
+		{"first bad", `{"month":"2026-3","min_amount":1}`, `argument "month" must be a month as YYYY-MM, from 2000 to 2100`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if _, msg := parseArgs(argTool, two, json.RawMessage(tt.raw)); msg != tt.want {
+				t.Errorf("message = %q, want %q", msg, tt.want)
+			}
+		})
+	}
+}
+
 func TestMCPArgumentFormsAcceptAndRefuse(t *testing.T) {
 	long := strings.Repeat("a", 201)
 	tests := []struct {
@@ -30,12 +78,17 @@ func TestMCPArgumentFormsAcceptAndRefuse(t *testing.T) {
 		{"month wrong type", oneArg(formMonth), `{"value":202603}`, false, nil},
 		{"month wrong shape", oneArg(formMonth), `{"value":"2026/03"}`, false, nil},
 		{"month out of range", oneArg(formMonth), `{"value":"2026-13"}`, false, nil},
+		{"month before 2000", oneArg(formMonth), `{"value":"1999-12"}`, false, nil},
+		{"month first year", oneArg(formMonth), `{"value":"2000-01"}`, true, "2000-01"},
+		{"month last year", oneArg(formMonth), `{"value":"2100-12"}`, true, "2100-12"},
+		{"month after 2100", oneArg(formMonth), `{"value":"2101-01"}`, false, nil},
 		{"month marker value", oneArg(formMonth), `{"value":"MARKER_TEXT"}`, false, nil},
 
 		{"date valid", oneArg(formDate), `{"value":"2026-02-28"}`, true, "2026-02-28"},
 		{"date wrong type", oneArg(formDate), `{"value":20260228}`, false, nil},
 		{"date wrong shape", oneArg(formDate), `{"value":"2026-2-28"}`, false, nil},
 		{"date out of range", oneArg(formDate), `{"value":"2026-02-30"}`, false, nil},
+		{"date year zero", oneArg(formDate), `{"value":"0000-01-01"}`, false, nil},
 		{"date marker value", oneArg(formDate), `{"value":"MARKER_TEXT"}`, false, nil},
 
 		{"choice valid", oneArg(formChoice, "food", "rent"), `{"value":"rent"}`, true, "rent"},
@@ -57,7 +110,9 @@ func TestMCPArgumentFormsAcceptAndRefuse(t *testing.T) {
 		{"amount bool", oneArg(formAmount), `{"value":true}`, false, nil},
 		{"amount three decimals", oneArg(formAmount), `{"value":150.901}`, false, nil},
 		{"amount exponent", oneArg(formAmount), `{"value":1e3}`, false, nil},
-		{"amount out of range", oneArg(formAmount), `{"value":1000000001}`, false, nil},
+		{"amount largest with centavos", oneArg(formAmount), `{"value":1000000000.00}`, true, int64(100000000000)},
+		{"amount just over the cap", oneArg(formAmount), `{"value":1000000000.01}`, false, nil},
+		{"amount whole part over the cap", oneArg(formAmount), `{"value":1000000001}`, false, nil},
 		{"amount marker value", oneArg(formAmount), `{"value":"MARKER_TEXT"}`, false, nil},
 
 		{"next valid", oneArg(formNext), `{"value":"abc-DEF_123"}`, true, "abc-DEF_123"},
@@ -80,7 +135,11 @@ func TestMCPArgumentFormsAcceptAndRefuse(t *testing.T) {
 			if msg == "" {
 				t.Fatalf("accepted with %v, want refused", values)
 			}
-			wantMsg := `argument "value" must be ` + tt.decl[0].accepts()
+			sentence := wantSentence[tt.decl[0].form]
+			if tt.decl[0].form == formChoice {
+				sentence = "one of: food, rent"
+			}
+			wantMsg := `argument "value" must be ` + sentence
 			if msg != wantMsg {
 				t.Errorf("message = %q, want %q", msg, wantMsg)
 			}
@@ -129,6 +188,8 @@ func FuzzMCPArgumentRefusalNeverEchoesInput(f *testing.F) {
 		{name: "value", form: formDate},
 		{name: "value", form: formAmount},
 		{name: "value", form: formChoice, choices: []string{"food"}},
+		{name: "value", form: formText},
+		{name: "value", form: formNext},
 	}
 	f.Fuzz(func(t *testing.T, s string) {
 		sent, err := json.Marshal(marker + s)
@@ -200,7 +261,7 @@ func TestMCPArgumentsSchemaFromDeclaration(t *testing.T) {
 		if !ok {
 			t.Fatalf("no property %q", a.name)
 		}
-		if desc, _ := p["description"].(string); desc != a.accepts() {
+		if desc, _ := p["description"].(string); desc != a.accepts() || desc == "" {
 			t.Errorf("%s description = %q, want %q", a.name, desc, a.accepts())
 		}
 	}

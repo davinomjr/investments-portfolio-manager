@@ -19,6 +19,7 @@ const (
 	panicToolName       = "panic_tool"
 	errorResultToolName = "error_result_tool"
 	logPattern          = `^mcp call tool=([a-z_]+) outcome=([a-z_]+) duration_ms=[0-9]+ result_bytes=[0-9]+$`
+	argsNoneText        = "check_connection takes no arguments"
 	unknownName         = "unknown"
 )
 
