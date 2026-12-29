@@ -17,16 +17,22 @@ import (
 	"investments-portfolio-manager/backend/internal/config"
 	"investments-portfolio-manager/backend/internal/models"
 	"investments-portfolio-manager/backend/internal/services"
-	"golang.org/x/crypto/bcrypt"
 )
 
 type Server struct {
 	Service *services.Service
 	Config  config.Config
+	login   *loginGate
 }
 
 func New(svc *services.Service, cfg config.Config) http.Handler {
-	server := &Server{Service: svc, Config: cfg}
+	gate := newLoginGate(cfg, time.Now, newLoginLog(log.Default(), time.Minute), bcryptCompare(cfg.AuthPassword))
+	return newRouter(svc, cfg, gate)
+}
+
+// newRouter builds the routes with the given login gate; tests use it to replace the clock, comparison and log.
+func newRouter(svc *services.Service, cfg config.Config, gate *loginGate) http.Handler {
+	server := &Server{Service: svc, Config: cfg, login: gate}
 	mux := http.NewServeMux()
 
 	// Unauthenticated routes
@@ -77,34 +83,6 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
-}
-
-func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		Password string `json:"password"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeErr(w, "invalid request body", http.StatusBadRequest)
-		return
-	}
-	if err := bcrypt.CompareHashAndPassword([]byte(s.Config.AuthPassword), []byte(body.Password)); err != nil {
-		writeErr(w, "invalid password", http.StatusUnauthorized)
-		return
-	}
-	token, err := auth.GenerateToken(s.Config.AuthJWTSecret, s.Config.DefaultUserID, s.Config.AuthJWTExpiry)
-	if err != nil {
-		writeErr(w, "failed to generate token", http.StatusInternalServerError)
-		return
-	}
-	http.SetCookie(w, &http.Cookie{
-		Name:     "auth_token",
-		Value:    token,
-		Path:     "/",
-		HttpOnly: true,
-		SameSite: http.SameSiteStrictMode,
-		MaxAge:   int(s.Config.AuthJWTExpiry.Seconds()),
-	})
-	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
