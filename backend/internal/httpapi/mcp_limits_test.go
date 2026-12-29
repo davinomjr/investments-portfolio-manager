@@ -146,7 +146,7 @@ func TestMCPBodySize(t *testing.T) {
 
 func TestMCPBatchRefused(t *testing.T) {
 	var logs bytes.Buffer
-	h := limitMCP(connector.New((&mcpClock{t: mcpStart}).now, log.New(&logs, "", 0)), (&mcpClock{t: mcpStart}).now)
+	h := limitMCP(connector.New((&mcpClock{t: mcpStart}).now, log.New(&logs, "", 0), nil), (&mcpClock{t: mcpStart}).now)
 	batch := `[{"jsonrpc":"2.0","id":1,"method":"tools/list","params":"` + mcpTestMarker + `"}]`
 	rec := mcpPost(h, batch, nil)
 	if rec.Code != http.StatusBadRequest || strings.Contains(rec.Body.String(), mcpTestMarker) || logs.Len() != 0 {
@@ -182,7 +182,7 @@ func TestMCPNoEchoOfClientText(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			var logs bytes.Buffer
 			clk := &mcpClock{t: mcpStart}
-			h := limitMCP(connector.New(clk.now, log.New(&logs, "", 0)), clk.now)
+			h := limitMCP(connector.New(clk.now, log.New(&logs, "", 0), nil), clk.now)
 			rec := mcpPost(h, tc.body, tc.headers)
 			if rec.Code != tc.status {
 				t.Fatalf("status %d, want %d; body %q", rec.Code, tc.status, rec.Body.String())
@@ -202,7 +202,7 @@ func TestMCPNoEchoOfClientText(t *testing.T) {
 
 func TestMCPUnknownToolReachesConnector(t *testing.T) {
 	clk := &mcpClock{t: mcpStart}
-	h := limitMCP(connector.New(clk.now, log.New(io.Discard, "", 0)), clk.now)
+	h := limitMCP(connector.New(clk.now, log.New(io.Discard, "", 0), nil), clk.now)
 	body := `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"` + mcpTestMarker + `","_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"c","version":"1"},"io.modelcontextprotocol/clientCapabilities":{}}}}`
 	rec := mcpPost(h, body, map[string]string{"Mcp-Method": "tools/call", "Mcp-Name": mcpTestMarker, "MCP-Protocol-Version": mcpTestVersion})
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"isError":true`) || !strings.Contains(rec.Body.String(), "unknown tool") {
@@ -222,7 +222,7 @@ func TestMCPUnsupportedVersion(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			clk := &mcpClock{t: mcpStart}
-			h := limitMCP(connector.New(clk.now, log.New(io.Discard, "", 0)), clk.now)
+			h := limitMCP(connector.New(clk.now, log.New(io.Discard, "", 0), nil), clk.now)
 			body := `{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"` + tc.version + `","io.modelcontextprotocol/clientInfo":{"name":"c","version":"1"},"io.modelcontextprotocol/clientCapabilities":{}}}}`
 			rec := mcpPost(h, body, map[string]string{"MCP-Protocol-Version": tc.version, "Mcp-Method": "tools/list"})
 			data, _ := mcpJSON(t, rec)["error"].(map[string]any)["data"].(map[string]any)
@@ -252,7 +252,7 @@ func anyStrings(v any) []string {
 
 func TestMCPHandshakes(t *testing.T) {
 	clk := &mcpClock{t: mcpStart}
-	h := limitMCP(connector.New(clk.now, log.New(io.Discard, "", 0)), clk.now)
+	h := limitMCP(connector.New(clk.now, log.New(io.Discard, "", 0), nil), clk.now)
 
 	if rec := mcpPost(h, mcpTestDiscover, map[string]string{"MCP-Protocol-Version": mcpTestVersion, "Mcp-Method": "server/discover"}); rec.Code != http.StatusOK {
 		t.Fatalf("server/discover: status %d body %q", rec.Code, rec.Body.String())

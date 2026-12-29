@@ -23,8 +23,8 @@ const (
 )
 
 // newMCPHandler serves /mcp: the key gate, then the request limits, then the connector.
-func newMCPHandler(keyHash string, logger *log.Logger) http.Handler {
-	return newMCPKeyGate(keyHash, mcpKeyWindow, logger, limitMCP(connector.New(time.Now, logger), time.Now))
+func newMCPHandler(keyHash string, logger *log.Logger, reader connector.Reader) http.Handler {
+	return newMCPKeyGate(keyHash, mcpKeyWindow, logger, limitMCP(connector.New(time.Now, logger, reader), time.Now))
 }
 
 // mcpKeyGate is off with an empty hash, so every request gets 404. The body is
