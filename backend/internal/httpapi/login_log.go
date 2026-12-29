@@ -48,7 +48,7 @@ func (l *loginLog) wrongAttempt(known bool, count int) {
 	l.logger.Printf("login wrong password: counter=%s count=%d", loginKind(known), count)
 }
 
-// success logs a successful login; count is the wrong attempts the counter held before it was cleared.
+// success logs a successful login; count is that counter's count including this attempt, before it is cleared.
 func (l *loginLog) success(known bool, count int) {
 	l.logger.Printf("login succeeded: counter=%s count=%d", loginKind(known), count)
 }

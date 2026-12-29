@@ -3,6 +3,7 @@ package httpapi
 import (
 	"log"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -21,20 +22,29 @@ func (s *loginLineSink) Write(p []byte) (int, error) {
 
 // loginTimerSpy holds window ends instead of starting timers, so the test decides when a window ends.
 type loginTimerSpy struct {
-	mu  sync.Mutex
-	fns []func()
+	mu        sync.Mutex
+	fns       []func()
+	durations []time.Duration
 }
 
-func (s *loginTimerSpy) after(_ time.Duration, f func()) {
+func (s *loginTimerSpy) after(d time.Duration, f func()) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.fns = append(s.fns, f)
+	s.durations = append(s.durations, d)
 }
 
 func (s *loginTimerSpy) count() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return len(s.fns)
+}
+
+// requested returns the duration of each timer started so far.
+func (s *loginTimerSpy) requested() []time.Duration {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]time.Duration(nil), s.durations...)
 }
 
 // fire ends every open window, in the order they opened.
@@ -98,8 +108,8 @@ func TestLoginLinesMatchFullPattern(t *testing.T) {
 		},
 		{
 			name:    "success unknown",
-			write:   func(l *loginLog, _ *loginTimerSpy) { l.success(false, 0) },
-			pattern: `^login succeeded: counter=unknown count=0$`,
+			write:   func(l *loginLog, _ *loginTimerSpy) { l.success(false, 1) },
+			pattern: `^login succeeded: counter=unknown count=1$`,
 		},
 		{
 			name:    "success known",
@@ -163,6 +173,11 @@ func TestLoginRefusalsSumPerType(t *testing.T) {
 	if n := spy.count(); n != 2 {
 		t.Fatalf("want 2 open windows, got %d", n)
 	}
+	for _, d := range spy.requested() {
+		if d != time.Minute {
+			t.Errorf("window timer got %s want 1m0s", d)
+		}
+	}
 	spy.fire()
 	got := map[string]bool{}
 	for range 2 {
@@ -193,7 +208,8 @@ func TestLoginNoRefusalsNoLine(t *testing.T) {
 
 func TestLoginWindowWritesSumWithoutFurtherCall(t *testing.T) {
 	l, sink, _ := newLoginTestLog(time.Minute)
-	// The real timer fires, but waits for release so all three refusals land in one window.
+	// A stand-in for the window's timer: it fires after 1ms but waits for release,
+	// so all three refusals share one window.
 	release := make(chan struct{})
 	l.after = func(_ time.Duration, f func()) {
 		time.AfterFunc(time.Millisecond, func() {
@@ -231,5 +247,69 @@ func TestLoginEveryLineRatesAsInfo(t *testing.T) {
 		if got := logging.Level(line); got != "info" {
 			t.Errorf("Level(%q)=%q want info", line, got)
 		}
+	}
+}
+
+// Uses the timer newLoginLog starts, not a stand-in. One refusal makes the sum
+// deterministic, so the only thing that can end the window is its timer.
+func TestLoginRealTimerEndsWindow(t *testing.T) {
+	sink := &loginLineSink{lines: make(chan string, 16)}
+	l := newLoginLog(log.New(sink, "", 0), 20*time.Millisecond)
+	l.refusal(false, 1)
+	if got, want := loginNextLine(t, sink), "login refused: counter=unknown count=1 in the last 20ms"; got != want {
+		t.Errorf("got %q want %q", got, want)
+	}
+}
+
+// Refusals keep arriving while windows end. Every refusal must appear in exactly
+// one line, so a refusal that lands between a line and its reset would be lost.
+func TestLoginRefusalsSurviveConcurrentFlush(t *testing.T) {
+	const senders, perSender = 8, 400
+	l, sink, spy := newLoginTestLog(time.Minute)
+
+	var wg sync.WaitGroup
+	for s := range senders {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range perSender {
+				l.refusal((s+i)%2 == 0, 1)
+			}
+		}()
+	}
+	done := make(chan struct{})
+	var ender sync.WaitGroup
+	ender.Add(1)
+	go func() {
+		defer ender.Done()
+		for {
+			select {
+			case <-done:
+				return
+			default:
+				spy.fire()
+			}
+		}
+	}()
+	wg.Wait()
+	close(done)
+	ender.Wait()
+	spy.fire()
+
+	total := 0
+	pattern := regexp.MustCompile(`^login refused: counter=(known|unknown) count=(\d+) in the last 1m0s$`)
+	for _, line := range loginDrained(sink) {
+		m := pattern.FindStringSubmatch(line)
+		if m == nil {
+			t.Fatalf("bad line %q", line)
+		}
+		n, err := strconv.Atoi(m[2])
+		if err != nil {
+			t.Fatal(err)
+		}
+		total += n
+	}
+	if want := senders * perSender; total != want {
+		t.Errorf("lines add up to %d refusals, want %d", total, want)
 	}
 }
