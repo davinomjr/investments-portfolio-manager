@@ -16,43 +16,41 @@ backend/uploads/
 backend/data-cache/
 tasks/
 
-# Env files at any depth; example env files stay tracked
-.env
-.env.*
-*.env
-!.env.example
-!.env.*.example
-!*.env.example
+# Env files at any depth, any case; example env files stay tracked
+.[eE][nN][vV]*
+*.[eE][nN][vV]
+*.[eE][nN][vV].*
+!*.[eE][nN][vV]*.[eE][xX][aA][mM][pP][lL][eE]
 
-# Databases, their journals, backups and dumps at any depth
-# (database/init.sql stays tracked: only dump-style .sql names are ignored)
-*.db
-*.db-wal
-*.db-shm
-*.db-journal
-*.sqlite
-*.sqlite3
-*.sqlite-wal
-*.sqlite-shm
-*.sqlite-journal
-*.sqlite3-wal
-*.sqlite3-shm
-*.sqlite3-journal
-*.db.bak
-*.db.gz
-*.sqlite.bak
-*.sql.bak
-*.sql.gz
-*dump*.sql
-*.dump
+# Databases, journals, backups and dumps at any depth, any case
+# (database/init.sql stays tracked: only backup/dump/compressed .sql names are ignored)
+*.[dD][bB]
+*.[dD][bB]3
+*.[dD][bB].*
+*.[dD][bB]-*
+*.[sS][qQ][lL][iI][tT][eE]
+*.[sS][qQ][lL][iI][tT][eE]3
+*.[sS][qQ][lL][iI][tT][eE].*
+*.[sS][qQ][lL][iI][tT][eE]-*
+*.[sS][qQ][lL][iI][tT][eE]3.*
+*.[sS][qQ][lL][iI][tT][eE]3-*
+*.[sS][qQ][lL].*
+*[bB][aA][cC][kK][uU][pP]*.[sS][qQ][lL]
+*[dD][uU][mM][pP]*.[sS][qQ][lL]
+[pP][oO][rR][tT][fF][oO][lL][iI][oO].[sS][qQ][lL]
+*.[dD][uU][mM][pP]
 
-# Bank exports and statements
-*.ofx
-*.qif
-*.csv
-*.xls
-*.xlsx
-*statement*.pdf
+# Bank exports, statements and spreadsheets, any case
+*.[oO][fF][xX]
+*.[qQ][fF][xX]
+*.[qQ][iI][fF]
+*.[cC][sS][vV]
+*.[tT][sS][vV]
+*.[xX][lL][sS]
+*.[xX][lL][sS][xX]
+*.[xX][lL][sS][mM]
+*.[oO][dD][sS]
+*.[pP][dD][fF]
 
 *.log
 
