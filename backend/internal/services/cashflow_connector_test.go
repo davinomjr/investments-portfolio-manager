@@ -2,6 +2,8 @@ package services
 
 import (
 	"slices"
+
+	"investments-portfolio-manager/backend/internal/models"
 	"strings"
 	"testing"
 )
@@ -184,5 +186,33 @@ func TestConnectorAccountLabels(t *testing.T) {
 	}
 	if len(first) != 3 {
 		t.Fatalf("got %d labels, want 3", len(first))
+	}
+}
+
+func TestConnectorAccountLabelsSameNameOrderIndependent(t *testing.T) {
+	forward := cashflowData{Accounts: []cashflowAccount{
+		{ID: "acc-1", Name: "Nubank"},
+		{ID: "acc-2", Name: "Nubank"},
+	}}
+	reversed := cashflowData{Accounts: []cashflowAccount{
+		{ID: "acc-2", Name: "Nubank"},
+		{ID: "acc-1", Name: "Nubank"},
+	}}
+	byID := func(labels []models.AccountLabel) map[string]string {
+		out := map[string]string{}
+		for _, l := range labels {
+			out[l.ID] = l.Label
+		}
+		return out
+	}
+	want := byID(cashflowAccountLabels(forward))
+	got := byID(cashflowAccountLabels(reversed))
+	for id, label := range want {
+		if got[id] != label {
+			t.Errorf("label of %s = %q after reordering, want %q", id, got[id], label)
+		}
+	}
+	if want["acc-1"] == want["acc-2"] {
+		t.Fatalf("same-name accounts share label %q", want["acc-1"])
 	}
 }
