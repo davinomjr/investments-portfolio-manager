@@ -3,11 +3,13 @@ package httpapi
 import (
 	"context"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -37,7 +39,11 @@ type loginRig struct {
 	logs     *loginLog
 	out      *lockedLog
 	compares atomic.Int64
-	block    chan struct{} // when set, every comparison waits for it to close
+	// block, when set, holds comparisons of blockPassword (all, if empty) until it closes.
+	block         chan struct{}
+	blockPassword string
+	// verdicts, when set, gives each comparison its result, in the order they are sent.
+	verdicts chan bool
 }
 
 func newLoginRig(t *testing.T) *loginRig {
@@ -52,7 +58,10 @@ func newLoginRig(t *testing.T) *loginRig {
 
 func (r *loginRig) compare(password string) bool {
 	r.compares.Add(1)
-	if r.block != nil {
+	if r.verdicts != nil {
+		return <-r.verdicts
+	}
+	if r.block != nil && (r.blockPassword == "" || password == r.blockPassword) {
 		<-r.block
 	}
 	return password == loginTestPassword
@@ -212,9 +221,26 @@ func TestLoginSetsBothCookies(t *testing.T) {
 	if device.MaxAge != int(auth.DeviceCookieLifetime.Seconds()) {
 		t.Errorf("device_token MaxAge = %d, want 180 days", device.MaxAge)
 	}
+	// Every attribute on the wire, and nothing else: no Expires, Domain or Secure.
+	wantSession := []string{"HttpOnly", "Max-Age=3600", "Path=/", "SameSite=Strict"}
+	wantDevice := []string{"HttpOnly", "Max-Age=15552000", "Path=/", "SameSite=Strict"}
+	if got := loginSetCookieAttrs(t, rec, "auth_token"); !slices.Equal(got, wantSession) {
+		t.Errorf("auth_token attributes = %v, want %v", got, wantSession)
+	}
+	if got := loginSetCookieAttrs(t, rec, loginDeviceName); !slices.Equal(got, wantDevice) {
+		t.Errorf("device_token attributes = %v, want %v", got, wantDevice)
+	}
 	id, ok := auth.CheckDeviceCookie(testJWTSecret, device.Value, r.clock.now())
 	if !ok {
 		t.Fatalf("device_token value is not a known device")
+	}
+	// The expiry inside the value is the same 180 days as Max-Age.
+	expiry := loginStart.Add(auth.DeviceCookieLifetime)
+	if _, ok := auth.CheckDeviceCookie(testJWTSecret, device.Value, expiry.Add(-time.Second)); !ok {
+		t.Errorf("device value unknown one second before its expiry")
+	}
+	if _, ok := auth.CheckDeviceCookie(testJWTSecret, device.Value, expiry); ok {
+		t.Errorf("device value known at its expiry")
 	}
 
 	// A second login from the same device keeps its id and moves the expiry forward.
@@ -337,9 +363,9 @@ func TestLoginForwardedAddressesDoNotChangeCounter(t *testing.T) {
 
 func TestLoginParallelWithFrozenClockComparesSix(t *testing.T) {
 	r := newLoginRig(t)
-	r.block = make(chan struct{})
 	const total = 100
 	const allowed = 6
+	r.verdicts = make(chan bool, allowed)
 	codes := make(chan int, total)
 	for i := 0; i < total; i++ {
 		go func() {
@@ -351,17 +377,174 @@ func TestLoginParallelWithFrozenClockComparesSix(t *testing.T) {
 			t.Fatalf("refused request %d: status = %d, want 429", i+1, code)
 		}
 	}
-	close(r.block)
+	// One comparison gets the right answer, the other five get wrong ones; the order is not chosen.
+	r.verdicts <- true
+	for i := 0; i < allowed-1; i++ {
+		r.verdicts <- false
+	}
+	var succeeded, failed int
 	for i := 0; i < allowed; i++ {
-		if code := loginRecv(t, codes); code != http.StatusNoContent {
-			t.Errorf("admitted request %d: status = %d, want 204", i+1, code)
+		switch code := loginRecv(t, codes); code {
+		case http.StatusNoContent:
+			succeeded++
+		case http.StatusUnauthorized:
+			failed++
+		default:
+			t.Errorf("admitted request %d: status = %d, want 204 or 401", i+1, code)
 		}
+	}
+	if succeeded != 1 || failed != allowed-1 {
+		t.Errorf("admitted: %d succeeded and %d failed, want 1 and %d", succeeded, failed, allowed-1)
 	}
 	if got := r.compares.Load(); got != allowed {
 		t.Errorf("comparisons = %d, want %d", got, allowed)
 	}
 	if got := loginLevel(r.gate.limit, ""); got != 0 {
-		t.Errorf("count after a success = %d, want 0", got)
+		t.Errorf("count after the success and the five wrong answers = %d, want 0", got)
+	}
+}
+
+func TestLoginKnownDeviceAndSessionWhileUnknownComparisonsBlocked(t *testing.T) {
+	r := newLoginRig(t)
+	first := r.try(nil, loginTestPassword)
+	known := &http.Cookie{Name: loginDeviceName, Value: loginCookie(first, loginDeviceName).Value}
+	session := loginCookie(first, "auth_token")
+	const attacker = "fake-attacker-password"
+	r.block = make(chan struct{})
+	r.blockPassword = attacker
+	codes := make(chan int, 6)
+	for i := 0; i < 6; i++ {
+		go func() {
+			codes <- r.try(nil, attacker).Code
+		}()
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for r.compares.Load() < 1+6 && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	if got := r.compares.Load(); got != 1+6 {
+		t.Fatalf("comparisons before the check = %d, want the six blocked ones", got)
+	}
+	loginWantRefused(t, r.try(nil, attacker), "30")
+	if rec := r.try(known, loginTestPassword); rec.Code != http.StatusNoContent {
+		t.Errorf("known device while unknown comparisons are blocked: status = %d, want 204", rec.Code)
+	}
+	if got := serve(r.h, http.MethodGet, "/positions", "", session, ""); got.Code != http.StatusOK {
+		t.Errorf("session while unknown comparisons are blocked: status = %d, want 200", got.Code)
+	}
+	close(r.block)
+	for i := 0; i < 6; i++ {
+		if code := loginRecv(t, codes); code != http.StatusUnauthorized {
+			t.Errorf("blocked attempt %d: status = %d, want 401", i+1, code)
+		}
+	}
+	loginWantRefused(t, r.try(nil, attacker), "30")
+}
+
+func TestLoginRealBodiesOverTheWire(t *testing.T) {
+	tests := []struct {
+		name    string
+		size    int
+		chunked bool
+		want    int
+		count   int
+	}{
+		{"4,096 bytes with a length", loginBodyLimit, false, http.StatusUnauthorized, 1},
+		{"4,096 bytes chunked", loginBodyLimit, true, http.StatusUnauthorized, 1},
+		{"4,097 bytes with a length", loginBodyLimit + 1, false, http.StatusRequestEntityTooLarge, 0},
+		{"4,097 bytes chunked", loginBodyLimit + 1, true, http.StatusRequestEntityTooLarge, 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := newLoginRig(t)
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				if tt.chunked && req.ContentLength != -1 {
+					t.Errorf("server saw content length %d, want a chunked body", req.ContentLength)
+				}
+				if !tt.chunked && req.ContentLength != int64(tt.size) {
+					t.Errorf("server saw content length %d, want %d", req.ContentLength, tt.size)
+				}
+				r.h.ServeHTTP(w, req)
+			}))
+			t.Cleanup(srv.Close)
+			body := loginPaddedBody(tt.size)
+			var reader io.Reader = strings.NewReader(body)
+			if tt.chunked {
+				reader = io.MultiReader(strings.NewReader(body))
+			}
+			req, err := http.NewRequest(http.MethodPost, srv.URL+"/auth/login", reader)
+			if err != nil {
+				t.Fatalf("request: %v", err)
+			}
+			if tt.chunked {
+				req.ContentLength = -1
+			}
+			resp, err := srv.Client().Do(req)
+			if err != nil {
+				t.Fatalf("send: %v", err)
+			}
+			_ = resp.Body.Close()
+			if resp.StatusCode != tt.want {
+				t.Errorf("status = %d, want %d", resp.StatusCode, tt.want)
+			}
+			if got := loginLevel(r.gate.limit, ""); got != tt.count {
+				t.Errorf("count = %d, want %d", got, tt.count)
+			}
+		})
+	}
+}
+
+// loginSetCookieAttrs returns the attributes of the Set-Cookie line for name, without its name=value part.
+func loginSetCookieAttrs(t *testing.T, rec *httptest.ResponseRecorder, name string) []string {
+	t.Helper()
+	for _, raw := range rec.Header().Values("Set-Cookie") {
+		if strings.HasPrefix(raw, name+"=") {
+			parts := strings.Split(raw, "; ")
+			attrs := parts[1:]
+			slices.Sort(attrs)
+			return attrs
+		}
+	}
+	t.Fatalf("no Set-Cookie for %s", name)
+	return nil
+}
+
+func TestLoginLogThroughHandler(t *testing.T) {
+	r := newLoginRig(t)
+	var flushes []func()
+	r.logs.after = func(_ time.Duration, f func()) { flushes = append(flushes, f) }
+	a := &http.Cookie{Name: loginDeviceName, Value: loginCookie(r.try(nil, loginTestPassword), loginDeviceName).Value}
+	b := &http.Cookie{Name: loginDeviceName, Value: loginCookie(r.try(nil, loginTestPassword), loginDeviceName).Value}
+	r.try(nil, loginWrongPassword)
+	r.try(a, loginTestPassword)
+	r.try(a, loginWrongPassword)
+	loginWrongAt(t, r, a, 5, http.StatusUnauthorized)
+	loginWrongAt(t, r, b, 6, http.StatusUnauthorized)
+	loginWrongAt(t, r, nil, 5, http.StatusUnauthorized)
+	loginWantRefused(t, r.try(a, loginWrongPassword), "30")
+	loginWantRefused(t, r.try(a, loginWrongPassword), "30")
+	loginWantRefused(t, r.try(b, loginWrongPassword), "30")
+	loginWantRefused(t, r.try(nil, loginWrongPassword), "30")
+	for _, f := range flushes {
+		f()
+	}
+	out := r.out.String()
+	for _, want := range []string{
+		"login succeeded: counter=unknown count=1",
+		"login wrong password: counter=unknown count=1",
+		"login succeeded: counter=known count=1",
+		"login wrong password: counter=known count=1",
+		"login wrong password: counter=known count=6",
+		"login wrong password: counter=unknown count=6",
+		"login refused: counter=known count=3 in the last 1m0s",
+		"login refused: counter=unknown count=1 in the last 1m0s",
+	} {
+		if !strings.Contains(out, want+"\n") {
+			t.Errorf("log lacks %q:\n%s", want, out)
+		}
+	}
+	if n := strings.Count(out, "login refused: counter=known"); n != 1 {
+		t.Errorf("known refusals written as %d lines, want one shared sum", n)
 	}
 }
 
