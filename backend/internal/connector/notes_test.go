@@ -15,7 +15,7 @@ const (
 	wantMoves    = "Moves between own accounts are neither income nor spending."
 	wantNegative = "A negative category means money came back; it is not spending."
 	wantBills    = "A card bill may already contain installments; do not add them to the future installments again."
-	wantInvested = "Invested amounts are unreliable: the cost or value of some positions is missing."
+	wantInvested = "Invested amounts are unreliable: moves to and from liquidity may be counted as investments."
 	wantUnknown  = "The cash flow summary has a setup gap that is not described here; check the app's cash flow page."
 )
 
@@ -106,17 +106,31 @@ func TestMCPSyncNotes(t *testing.T) {
 
 func TestMCPWarningNoteFixedText(t *testing.T) {
 	tests := []struct {
-		name string
 		code models.CashflowWarningCode
 		want string
 	}{
-		{"salary", models.CashflowWarningSalarySourceMissing, "No salary source is set, so income may be understated."},
-		{"credits", models.CashflowWarningCreditsWithoutSource, "Some recent credits have no source, so income may be understated."},
-		{"double count", models.CashflowWarningProviderDoubleCount, "A transaction may be counted twice across sources."},
-		{"unknown code gets general note", "a_new_code", wantUnknown},
+		{models.CashflowWarningSalarySourceMissing, "Salary income is not classified, so income may be understated and spending may look lower than it was."},
+		{models.CashflowWarningProviderSourceIncomplete, "The settings that recognise one income source are incomplete, so its income is not classified."},
+		{models.CashflowWarningMarketplaceSourceMissing, "Marketplace income is not classified, so income may be understated and spending may look lower than it was."},
+		{models.CashflowWarningConnectedSourceMissing, "The settings that recognise money from the owner's connected accounts are missing, so some transfers may be classified wrongly."},
+		{models.CashflowWarningLiquidityMarkersMissing, "No liquidity markers are set, so liquidity moves may be counted as investments."},
+		{models.CashflowWarningForeignAccountHeldOut, "A connection with an account in another currency is left out of every figure, including its accounts in reais."},
+		{models.CashflowWarningProviderNotListed, "The provider account is set up but its connection is inactive, so none of its rows are counted."},
+		{models.CashflowWarningProviderNotReady, "A connected account is not ready yet, so none of its figures are counted."},
+		{models.CashflowWarningReserveMissing, "No emergency reserve is set, so reserve figures are missing."},
+		{models.CashflowWarningLiquidityTickerMissing, "Some configured liquidity tickers are missing from the latest position snapshot, so the liquidity balance leaves them out."},
+		{models.CashflowWarningCreditsWithoutSource, "No recent bank credit has a source class, so income may be understated and spending may look lower than it was."},
+		{models.CashflowWarningAccountNeverCompleted, "An account has no completed history yet, so its figures may be partial; a first fetch still in progress looks the same."},
+		{models.CashflowWarningUnparsedDates, "Some rows have dates that cannot be read, so they are left out of every month."},
+		{models.CashflowWarningRuleSkipped, "A stored description rule is not applied, so the rows it would decide keep their other categories."},
+		{models.CashflowWarningProviderRSUStale, "No provider stock grant row has matched the RSU rules for 100 days or more, so the RSU figure may be out of date."},
+		{models.CashflowWarningProviderRateMissing, "Dollar rows from the provider account lack an exchange rate, so they are excluded from all totals."},
+		{models.CashflowWarningProviderConversionOpen, "A conversion to reais from the provider account has no matching bank credit within 5 days."},
+		{models.CashflowWarningProviderDoubleCount, "A manual kind on a provider bank row can count its money twice."},
+		{"a_new_code", wantUnknown},
 	}
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
+		t.Run(string(tt.code), func(t *testing.T) {
 			if got := warningNote(tt.code); got != tt.want {
 				t.Fatalf("warningNote(%q) = %q, want %q", tt.code, got, tt.want)
 			}
@@ -159,7 +173,7 @@ func TestMCPWarningNotesDistinctAndNoMarkers(t *testing.T) {
 				{Code: models.CashflowWarningReserveMissing, Message: "markerAlpha"},
 				{Code: models.CashflowWarningReserveMissing, Message: "markerBravo", Count: intPtr(4)},
 			},
-			want: []string{"No reserve is set, so the reserve figure is missing."},
+			want: []string{"No emergency reserve is set, so reserve figures are missing."},
 		},
 		{
 			name: "messages and counts never come out",
@@ -168,8 +182,8 @@ func TestMCPWarningNotesDistinctAndNoMarkers(t *testing.T) {
 				{Code: models.CashflowWarningRuleSkipped, Message: "markerDelta rule text"},
 			},
 			want: []string{
-				"Some rows have dates that could not be read, so they are left out of months.",
-				"A description rule was skipped, so some rows keep their earlier category.",
+				"Some rows have dates that cannot be read, so they are left out of every month.",
+				"A stored description rule is not applied, so the rows it would decide keep their other categories.",
 			},
 		},
 	}
@@ -189,13 +203,31 @@ func TestMCPWarningNotesDistinctAndNoMarkers(t *testing.T) {
 }
 
 func TestMCPSummaryNotes(t *testing.T) {
-	fixed := []string{wantPartial, wantMoves, wantNegative, wantBills}
+	fixed := []string{wantPartial, wantMoves}
+	withNegative := models.CashflowCategories{Categories: []models.CashflowCategoryTrend{
+		{Category: "food", Months: []models.CashflowCategoryMonth{{Month: "2026-11", Cents: 500}, {Month: "2026-12", Cents: -200}}},
+	}}
 	tests := []struct {
 		name    string
 		summary models.CashflowSummary
 		want    []string
 	}{
-		{name: "healthy has only fixed notes", summary: models.CashflowSummary{}, want: fixed},
+		{name: "healthy has only the partial-month and moves notes", summary: models.CashflowSummary{}, want: fixed},
+		{
+			name:    "all positive categories give no negative note",
+			summary: models.CashflowSummary{Categories: models.CashflowCategories{Categories: []models.CashflowCategoryTrend{{Category: "food", Months: []models.CashflowCategoryMonth{{Cents: 0}}}}}},
+			want:    fixed,
+		},
+		{
+			name:    "a negative month adds the negative note",
+			summary: models.CashflowSummary{Categories: withNegative},
+			want:    append(append([]string{}, fixed...), wantNegative),
+		},
+		{
+			name:    "bills add the installment note",
+			summary: models.CashflowSummary{Bills: []models.CashflowBill{{BillID: "b1"}}},
+			want:    append(append([]string{}, fixed...), wantBills),
+		},
 		{
 			name:    "invested unreliable adds its note before the sync notes",
 			summary: models.CashflowSummary{InvestedUnreliable: true, Status: models.CashflowStatus{Failed: true, DataStopsAt: strPtr("2026-12-20")}},
@@ -207,7 +239,7 @@ func TestMCPSummaryNotes(t *testing.T) {
 			summary: models.CashflowSummary{
 				Warnings: []models.CashflowWarning{{Code: models.CashflowWarningReserveMissing}},
 			},
-			want: append(append([]string{}, fixed...), "No reserve is set, so the reserve figure is missing."),
+			want: append(append([]string{}, fixed...), "No emergency reserve is set, so reserve figures are missing."),
 		},
 	}
 	for _, tt := range tests {

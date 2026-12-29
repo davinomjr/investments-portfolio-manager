@@ -15,7 +15,7 @@ const (
 	noteMoves            = "Moves between own accounts are neither income nor spending."
 	noteNegativeCategory = "A negative category means money came back; it is not spending."
 	noteBillsInstallment = "A card bill may already contain installments; do not add them to the future installments again."
-	noteInvested         = "Invested amounts are unreliable: the cost or value of some positions is missing."
+	noteInvested         = "Invested amounts are unreliable: moves to and from liquidity may be counted as investments."
 	noteUnknownWarning   = "The cash flow summary has a setup gap that is not described here; check the app's cash flow page."
 	noteSyncFailed       = "The last sync failed. The data stops at %s and may be incomplete."
 	noteSyncStale        = "The data is stale. It stops at %s."
@@ -25,36 +25,56 @@ const (
 	dateOnlyLayout       = "02 Jan 2006 (Brazil time)"
 )
 
-// warningTexts maps each warning code to a fixed note. A code missing here gets noteUnknownWarning.
+// warningTexts maps each warning code to a fixed note. Each text was checked against the
+// service that raises the code. A code missing here gets noteUnknownWarning.
 var warningTexts = map[models.CashflowWarningCode]string{
-	models.CashflowWarningSalarySourceMissing:      "No salary source is set, so income may be understated.",
-	models.CashflowWarningProviderSourceIncomplete: "A bank connection's source is incomplete, so its figures may be partial.",
-	models.CashflowWarningMarketplaceSourceMissing: "No marketplace source is set, so those sales may be missing.",
-	models.CashflowWarningConnectedSourceMissing:   "A connected source is not set, so its figures may be missing.",
-	models.CashflowWarningLiquidityMarkersMissing:  "Liquidity markers are missing, so the liquidity figures may be partial.",
-	models.CashflowWarningForeignAccountHeldOut:    "A foreign account is left out of these totals.",
-	models.CashflowWarningProviderNotListed:        "A bank connection is not listed, so its data is missing.",
-	models.CashflowWarningProviderNotReady:         "A bank connection is not ready, so its data may be partial.",
-	models.CashflowWarningReserveMissing:           "No reserve is set, so the reserve figure is missing.",
-	models.CashflowWarningLiquidityTickerMissing:   "A liquidity ticker is missing, so that position is not counted.",
-	models.CashflowWarningCreditsWithoutSource:     "Some recent credits have no source, so income may be understated.",
-	models.CashflowWarningAccountNeverCompleted:    "An account's history never finished loading, so its figures may be partial.",
-	models.CashflowWarningUnparsedDates:            "Some rows have dates that could not be read, so they are left out of months.",
-	models.CashflowWarningRuleSkipped:              "A description rule was skipped, so some rows keep their earlier category.",
-	models.CashflowWarningProviderRSUStale:         "A stock grant value is old, so its figure may be out of date.",
-	models.CashflowWarningProviderRateMissing:      "A currency rate is missing, so some foreign amounts are not converted.",
-	models.CashflowWarningProviderConversionOpen:   "A currency conversion has no matching row, so its amounts may be off.",
-	models.CashflowWarningProviderDoubleCount:      "A transaction may be counted twice across sources.",
+	models.CashflowWarningSalarySourceMissing:      "Salary income is not classified, so income may be understated and spending may look lower than it was.",
+	models.CashflowWarningProviderSourceIncomplete: "The settings that recognise one income source are incomplete, so its income is not classified.",
+	models.CashflowWarningMarketplaceSourceMissing: "Marketplace income is not classified, so income may be understated and spending may look lower than it was.",
+	models.CashflowWarningConnectedSourceMissing:   "The settings that recognise money from the owner's connected accounts are missing, so some transfers may be classified wrongly.",
+	models.CashflowWarningLiquidityMarkersMissing:  "No liquidity markers are set, so liquidity moves may be counted as investments.",
+	models.CashflowWarningForeignAccountHeldOut:    "A connection with an account in another currency is left out of every figure, including its accounts in reais.",
+	models.CashflowWarningProviderNotListed:        "The provider account is set up but its connection is inactive, so none of its rows are counted.",
+	models.CashflowWarningProviderNotReady:         "A connected account is not ready yet, so none of its figures are counted.",
+	models.CashflowWarningReserveMissing:           "No emergency reserve is set, so reserve figures are missing.",
+	models.CashflowWarningLiquidityTickerMissing:   "Some configured liquidity tickers are missing from the latest position snapshot, so the liquidity balance leaves them out.",
+	models.CashflowWarningCreditsWithoutSource:     "No recent bank credit has a source class, so income may be understated and spending may look lower than it was.",
+	models.CashflowWarningAccountNeverCompleted:    "An account has no completed history yet, so its figures may be partial; a first fetch still in progress looks the same.",
+	models.CashflowWarningUnparsedDates:            "Some rows have dates that cannot be read, so they are left out of every month.",
+	models.CashflowWarningRuleSkipped:              "A stored description rule is not applied, so the rows it would decide keep their other categories.",
+	models.CashflowWarningProviderRSUStale:         "No provider stock grant row has matched the RSU rules for 100 days or more, so the RSU figure may be out of date.",
+	models.CashflowWarningProviderRateMissing:      "Dollar rows from the provider account lack an exchange rate, so they are excluded from all totals.",
+	models.CashflowWarningProviderConversionOpen:   "A conversion to reais from the provider account has no matching bank credit within 5 days.",
+	models.CashflowWarningProviderDoubleCount:      "A manual kind on a provider bank row can count its money twice.",
 }
 
-// summaryNotes returns the notes every cash flow result carries, then those the status and warnings add.
+// summaryNotes returns the notes every cash flow result carries, then those the data adds. The
+// negative-category note needs a negative month, and the bill note needs a bill.
 func summaryNotes(s models.CashflowSummary) []string {
-	notes := []string{notePartialMonth, noteMoves, noteNegativeCategory, noteBillsInstallment}
+	notes := []string{notePartialMonth, noteMoves}
+	if hasNegativeCategory(s.Categories) {
+		notes = append(notes, noteNegativeCategory)
+	}
+	if len(s.Bills) > 0 {
+		notes = append(notes, noteBillsInstallment)
+	}
 	if s.InvestedUnreliable {
 		notes = append(notes, noteInvested)
 	}
 	notes = append(notes, syncNotes(s.Status)...)
 	return append(notes, warningNotes(s.Warnings)...)
+}
+
+// hasNegativeCategory reports whether any category has a month with money returned.
+func hasNegativeCategory(c models.CashflowCategories) bool {
+	for _, cat := range c.Categories {
+		for _, m := range cat.Months {
+			if m.Cents < 0 {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // syncNotes gives one note per problem in the status. A healthy status gives none.
