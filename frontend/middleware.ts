@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
+import { proxyRequestHeaders } from "./lib/proxy-headers";
 
 const API_TARGET = process.env.INTERNAL_API_BASE_URL ?? "http://127.0.0.1:8000";
 
@@ -27,8 +28,7 @@ export async function middleware(request: NextRequest) {
   if (request.nextUrl.pathname.startsWith("/api/")) {
     const backendPath = request.nextUrl.pathname.replace(/^\/api/, "");
     const url = `${API_TARGET}${backendPath}${request.nextUrl.search}`;
-    const headers = new Headers(request.headers);
-    headers.delete("host");
+    const headers = proxyRequestHeaders(request.headers);
 
     const res = await fetch(url, {
       method: request.method,
