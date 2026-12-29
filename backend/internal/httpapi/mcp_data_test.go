@@ -44,7 +44,8 @@ type mcpToolSpec struct {
 }
 
 // mcpTarget is the server under test. db is snapshotted for the read-only check;
-// logs returns everything the server has logged.
+// logs returns what the server logged through its own logger; runMCPChecks captures
+// the standard logger itself.
 type mcpTarget struct {
 	handler  http.Handler
 	specs    []mcpToolSpec
@@ -58,6 +59,11 @@ type mcpTarget struct {
 // case can see every problem its tool causes.
 func runMCPChecks(tg mcpTarget) []string {
 	ctx := context.Background()
+	// Services log through the standard logger, so it is captured for every check.
+	std := &lockedLog{}
+	prevOut := log.Writer()
+	log.SetOutput(std)
+	defer log.SetOutput(prevOut)
 	ts := httptest.NewServer(tg.handler)
 	defer ts.Close()
 	client := mcp.NewClient(&mcp.Implementation{Name: "check", Version: "1"}, nil)
@@ -95,12 +101,13 @@ func runMCPChecks(tg mcpTarget) []string {
 			problems = append(problems, "outbound request to "+host)
 		}
 	}
+	logged := std.String()
 	if tg.logs != nil {
-		logged := tg.logs()
-		for _, m := range tg.markers {
-			if strings.Contains(logged, m) {
-				problems = append(problems, fmt.Sprintf("log contains marker %s", m))
-			}
+		logged += tg.logs()
+	}
+	for _, m := range tg.markers {
+		if strings.Contains(logged, m) {
+			problems = append(problems, fmt.Sprintf("log contains marker %s", m))
 		}
 	}
 	return problems
@@ -282,7 +289,7 @@ func openMCPTestDB(t *testing.T) *sql.DB {
 
 func TestMCPChecksPassOnConnectionHandler(t *testing.T) {
 	d, markers := seedMCPDatabase(t)
-	var logs bytes.Buffer
+	var logs lockedLog
 	// Pluggy must never be called: its address fails the test if it is.
 	pluggy := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		t.Errorf("Pluggy was called")
@@ -452,11 +459,20 @@ func TestMCPChecksReportPlantedCases(t *testing.T) {
 			spec:  mcpToolSpec{name: "missing"},
 			wants: "entry missing has no listed tool",
 		},
+		{
+			name: "marker only in the standard logger",
+			tool: plantedTool{name: "t", desc: "Returns a summary.", handler: func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+				log.Print("mkraccountid")
+				return plainText("ok"), nil
+			}},
+			spec:  mcpToolSpec{name: "t"},
+			wants: "log contains marker mkraccountid",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			d := openMCPTestDB(t)
-			var logs bytes.Buffer
+			var logs lockedLog
 			logger := log.New(&logs, "", 0)
 			tool := tt.tool
 			inner := tool.handler
@@ -496,6 +512,14 @@ func TestMCPChecksReportEntryOnEmptyServer(t *testing.T) {
 	})
 	if !slices.Contains(problems, "entry t has no listed tool") {
 		t.Fatalf("unlisted entry not reported: %v", problems)
+	}
+}
+
+func TestMCPChecksRestoreStandardLogger(t *testing.T) {
+	before := log.Writer()
+	runMCPChecks(mcpTarget{handler: plantedHandler(nil)})
+	if log.Writer() != before {
+		t.Fatal("standard logger output was not restored")
 	}
 }
 
