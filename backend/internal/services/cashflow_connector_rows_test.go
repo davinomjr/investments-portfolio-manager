@@ -3,9 +3,11 @@ package services
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"maps"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"investments-portfolio-manager/backend/internal/models"
@@ -63,7 +65,7 @@ func connectorRowsByName() map[string]models.Transaction {
 	usd.AmountCents = nil
 	return map[string]models.Transaction{
 		"inst-jan": connectorRowsWant("2027-01-10", "inst-jan", connectorRowsCard, "Groceries", "committed", "PENDING", -3000),
-		"shifted":  connectorRowsWant("2026-12-30", "shifted", connectorRowsBankA, "Groceries", "spending", "POSTED", -7000),
+		"shifted":  connectorRowsWant("2026-11-30", "shifted", connectorRowsBankA, "Groceries", "spending", "POSTED", -7000),
 		"inst-dec": connectorRowsWant("2026-12-20", "inst-dec", connectorRowsCard, "Groceries", "committed", "PENDING", -2500),
 		"usd":      usd,
 		"move":     connectorRowsWant("2026-11-16", "move", connectorRowsBankA, "", "move", "POSTED", -50000),
@@ -102,9 +104,11 @@ func TestConnectorTransactionsFilters(t *testing.T) {
 		byBucket  connectorRowsMoney
 		committed models.MoneyTotals
 		leftOut   int
+		named     []string
+		moved     bool
 	}{
-		{name: "none", dateUsed: "effective_date",
-			rows:  []string{"inst-jan", "shifted", "inst-dec", "usd", "move", "refund", "buy", "recv", "sent", "old"},
+		{name: "none", moved: true, dateUsed: "effective_date",
+			rows:  []string{"inst-jan", "inst-dec", "shifted", "usd", "move", "refund", "buy", "recv", "sent", "old"},
 			total: connectorRowsSum(8, 82990, 24000),
 			byBucket: connectorRowsMoney{"spending": connectorRowsSum(5, 32990, 4000), "income": connectorRowsSum(1, 0, 20000),
 				"move": connectorRowsSum(1, 50000, 0), "not_counted_yet": connectorRowsSum(1, 0, 0)},
@@ -115,25 +119,25 @@ func TestConnectorTransactionsFilters(t *testing.T) {
 			byBucket: connectorRowsMoney{"spending": connectorRowsSum(3, 25090, 4000), "income": connectorRowsSum(1, 0, 20000),
 				"move": connectorRowsSum(1, 50000, 0), "not_counted_yet": connectorRowsSum(1, 0, 0)},
 			committed: none, leftOut: 1},
-		{name: "month the shifted row is in", filter: models.TransactionFilter{Month: "2026-12"}, dateUsed: "effective_month",
-			rows: []string{"shifted", "inst-dec"}, total: connectorRowsSum(1, 7000, 0),
+		{name: "month the shifted row is in", moved: true, filter: models.TransactionFilter{Month: "2026-12"}, dateUsed: "effective_month",
+			rows: []string{"inst-dec", "shifted"}, total: connectorRowsSum(1, 7000, 0),
 			byBucket: connectorRowsMoney{"spending": connectorRowsSum(1, 7000, 0)}, committed: connectorRowsSum(1, 2500, 0)},
 		{name: "date range is inclusive", filter: models.TransactionFilter{From: "2026-11-15", To: "2026-12-20"}, dateUsed: "effective_date",
 			rows: []string{"inst-dec", "usd", "move", "refund"}, total: connectorRowsSum(3, 50000, 4000),
 			byBucket: connectorRowsMoney{"spending": connectorRowsSum(1, 0, 4000), "move": connectorRowsSum(1, 50000, 0),
 				"not_counted_yet": connectorRowsSum(1, 0, 0)},
 			committed: connectorRowsSum(1, 2500, 0), leftOut: 1},
-		{name: "from only", filter: models.TransactionFilter{From: "2026-12-30"}, dateUsed: "effective_date",
+		{name: "from only", moved: true, filter: models.TransactionFilter{From: "2026-12-30"}, dateUsed: "effective_date",
 			rows: []string{"inst-jan", "shifted"}, total: connectorRowsSum(1, 7000, 0),
 			byBucket: connectorRowsMoney{"spending": connectorRowsSum(1, 7000, 0)}, committed: connectorRowsSum(1, 3000, 0)},
 		{name: "to only", filter: models.TransactionFilter{To: "2026-11-10"}, dateUsed: "effective_date",
 			rows: []string{"sent", "old"}, total: connectorRowsSum(2, 15990, 0),
 			byBucket: connectorRowsMoney{"spending": connectorRowsSum(2, 15990, 0)}},
-		{name: "category", filter: models.TransactionFilter{Category: "Groceries"}, dateUsed: "effective_date",
-			rows:  []string{"inst-jan", "shifted", "inst-dec", "refund", "buy", "sent", "old"},
+		{name: "category", moved: true, filter: models.TransactionFilter{Category: "Groceries"}, dateUsed: "effective_date",
+			rows:  []string{"inst-jan", "inst-dec", "shifted", "refund", "buy", "sent", "old"},
 			total: connectorRowsSum(5, 32990, 4000), byBucket: connectorRowsMoney{"spending": connectorRowsSum(5, 32990, 4000)},
 			committed: connectorRowsSum(2, 5500, 0)},
-		{name: "bucket", filter: models.TransactionFilter{Bucket: "spending"}, dateUsed: "effective_date",
+		{name: "bucket", moved: true, filter: models.TransactionFilter{Bucket: "spending"}, dateUsed: "effective_date",
 			rows:  []string{"shifted", "refund", "buy", "sent", "old"},
 			total: connectorRowsSum(5, 32990, 4000), byBucket: connectorRowsMoney{"spending": connectorRowsSum(5, 32990, 4000)}},
 		{name: "committed bucket", filter: models.TransactionFilter{Bucket: "committed"}, dateUsed: "effective_date",
@@ -144,21 +148,36 @@ func TestConnectorTransactionsFilters(t *testing.T) {
 		{name: "card", filter: models.TransactionFilter{Account: connectorRowsCard}, dateUsed: "effective_date",
 			rows: []string{"inst-jan", "inst-dec", "refund", "buy"}, total: connectorRowsSum(2, 10000, 4000),
 			byBucket: connectorRowsMoney{"spending": connectorRowsSum(2, 10000, 4000)}, committed: connectorRowsSum(2, 5500, 0)},
-		{name: "minimum amount finds both signs", filter: models.TransactionFilter{MinCents: 7000}, dateUsed: "effective_date",
+		{name: "minimum amount finds both signs", moved: true, named: []string{"usd"}, filter: models.TransactionFilter{MinCents: 7000}, dateUsed: "effective_date",
 			rows:  []string{"shifted", "move", "buy", "recv", "sent"},
 			total: connectorRowsSum(5, 82090, 20000),
 			byBucket: connectorRowsMoney{"spending": connectorRowsSum(3, 32090, 0), "income": connectorRowsSum(1, 0, 20000),
 				"move": connectorRowsSum(1, 50000, 0)},
 			leftOut: 1},
-		{name: "one centavo never matches no amount", filter: models.TransactionFilter{MinCents: 1, Bucket: "not_counted_yet"},
+		{name: "one centavo never matches no amount", named: []string{"usd"}, filter: models.TransactionFilter{MinCents: 1, Bucket: "not_counted_yet"},
 			dateUsed: "effective_date", rows: []string{}, byBucket: connectorRowsMoney{}, leftOut: 1},
 		{name: "no amount row outside the other filters is not left out", filter: models.TransactionFilter{MinCents: 1, Category: "Salary"},
 			dateUsed: "effective_date", rows: []string{"recv"}, total: connectorRowsSum(1, 0, 20000),
 			byBucket: connectorRowsMoney{"income": connectorRowsSum(1, 0, 20000)}},
 		{name: "all together", filter: models.TransactionFilter{Month: "2026-11", From: "2026-11-11", To: "2026-11-15",
-			Category: "Groceries", Bucket: "spending", Account: connectorRowsCard, MinCents: 5000},
+			Category: "Groceries", Bucket: "spending", Account: connectorRowsCard, MinCents: 5000, Text: "bu 100"},
 			dateUsed: "effective_month", rows: []string{"buy"}, total: connectorRowsSum(1, 10000, 0),
 			byBucket: connectorRowsMoney{"spending": connectorRowsSum(1, 10000, 0)}},
+		{name: "amount with cents", filter: models.TransactionFilter{Text: "150,90"}, dateUsed: "effective_date",
+			rows: []string{"sent"}, total: connectorRowsSum(1, 15090, 0),
+			byBucket: connectorRowsMoney{"spending": connectorRowsSum(1, 15090, 0)}},
+		{name: "a dot is not a decimal mark", filter: models.TransactionFilter{Text: "150.90"}, dateUsed: "effective_date",
+			rows: []string{}, byBucket: connectorRowsMoney{}},
+		{name: "no amount never matches the word zero", filter: models.TransactionFilter{Text: "0", Bucket: "not_counted_yet"},
+			dateUsed: "effective_date", rows: []string{}, byBucket: connectorRowsMoney{}},
+		{name: "no amount row found by its text", filter: models.TransactionFilter{Text: "usd"}, dateUsed: "effective_date",
+			rows: []string{"usd"}, total: connectorRowsSum(1, 0, 0),
+			byBucket: connectorRowsMoney{"not_counted_yet": connectorRowsSum(1, 0, 0)}, leftOut: 1},
+		{name: "text and minimum name the no amount row", filter: models.TransactionFilter{Text: "usd", MinCents: 1},
+			dateUsed: "effective_date", rows: []string{}, byBucket: connectorRowsMoney{}, leftOut: 1, named: []string{"usd"}},
+		{name: "text outside the no amount row does not name it", filter: models.TransactionFilter{Text: "move", MinCents: 1},
+			dateUsed: "effective_date", rows: []string{"move"}, total: connectorRowsSum(1, 50000, 0),
+			byBucket: connectorRowsMoney{"move": connectorRowsSum(1, 50000, 0)}},
 	}
 	all := connectorRowsByName()
 	for _, tt := range tests {
@@ -170,7 +189,11 @@ func TestConnectorTransactionsFilters(t *testing.T) {
 			want := models.Transactions{DateUsed: tt.dateUsed, Rows: []models.Transaction{},
 				Total: len(tt.rows), Page: 1, PageSize: 100,
 				Totals: models.TransactionTotals{MoneyTotals: tt.total, ByBucket: tt.byBucket,
-					Committed: tt.committed, LeftOutNoAmount: tt.leftOut}}
+					Committed: tt.committed, LeftOutNoAmount: tt.leftOut},
+				LeftOut: []models.Transaction{}, MovedMonth: tt.moved}
+			for _, name := range tt.named {
+				want.LeftOut = append(want.LeftOut, all[name])
+			}
 			for _, name := range tt.rows {
 				want.Rows = append(want.Rows, all[name])
 			}
@@ -275,6 +298,91 @@ func TestConnectorTransactionsNoDateAndSameDay(t *testing.T) {
 			}
 			if !slices.Equal(got, tt.want) {
 				t.Errorf("rows = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+// The words are matched on what is shown, so hidden text and placeholders are never found.
+func TestConnectorTransactionsTextWords(t *testing.T) {
+	row := func(id, desc string, cents int64) cashflowClassified {
+		return cashflowClassified{
+			Input:  cashflowInput{Row: cashflowRow{ID: id, Date: "2026-11-01", Description: desc}},
+			Result: cashflowResult{Bucket: bucketSpending, EffectiveMonth: "2026-11", Cents: cents},
+		}
+	}
+	rows := []cashflowClassified{
+		row("a", "Padaria São João", -15090),
+		row("b", "Pix Denise 11122233344 ana@example.com", 15000),
+		row("c", "Pix 11122233344", -700),
+	}
+	tests := []struct {
+		text string
+		want []string
+	}{
+		{"   ", []string{"a", "b", "c"}},
+		{"adar", []string{"a"}},
+		{"SAO joao", []string{"a"}},
+		{"pix", []string{"b", "c"}},
+		{"pix denise", []string{"b"}},
+		{"pix padaria", []string{}},
+		{"den", []string{"b"}},
+		{"150", []string{"a", "b"}},
+		{"150,00", []string{"a", "b"}},
+		{"pix 150", []string{"b"}},
+		{"7", []string{"c"}},
+		{"hidden", []string{}},
+		{"[hidden]", []string{}},
+		{"]", []string{}},
+		{"11122233344", []string{}},
+		{"222", []string{}},
+		{"ana@example.com", []string{}},
+		{"example", []string{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.text, func(t *testing.T) {
+			got := []string{}
+			filter := models.TransactionFilter{Text: tt.text}
+			for _, r := range connectorTransactions(cashflowData{}, rows, filter, redact.Description).Rows {
+				for _, in := range rows {
+					if redact.Description(in.Input.Row.Description).Text == r.Description {
+						got = append(got, in.Input.Row.ID)
+					}
+				}
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("rows for %q = %v, want %v", tt.text, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestConnectorTransactionsTextLimits(t *testing.T) {
+	svc := connectorRowsService(t)
+	const tooLong = "text is too long: use at most 20 words and 200 bytes"
+	tests := []struct {
+		name, text string
+		refused    bool
+		total      int
+	}{
+		{"20 words", strings.Repeat("buy ", 20), false, 1},
+		{"21 words", strings.Repeat("buy ", 21), true, 0},
+		{"the 20th word counts", strings.Repeat("buy ", 19) + "move", false, 0},
+		{"200 bytes", strings.Repeat("z", 200), false, 0},
+		{"201 bytes", strings.Repeat("z", 201), true, 0},
+		{"bytes not letters", strings.Repeat("é", 101), true, 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := svc.Transactions(context.Background(), models.TransactionFilter{Text: tt.text})
+			if !tt.refused {
+				if err != nil || got.Total != tt.total {
+					t.Fatalf("total = %d, err = %v, want %d", got.Total, err, tt.total)
+				}
+				return
+			}
+			if !errors.Is(err, models.ErrTextTooLong) || err.Error() != tooLong {
+				t.Fatalf("err = %v, want %q", err, tooLong)
 			}
 		})
 	}

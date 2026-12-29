@@ -5,6 +5,9 @@ import "strings"
 // cashflowSearchMaxTerms bounds the work per request: every term is checked against every row.
 const cashflowSearchMaxTerms = 20
 
+// CashflowSearchMaxQueryBytes caps a query in UTF-8 bytes, on the page and on the connector.
+const CashflowSearchMaxQueryBytes = 200
+
 // ValidCashflowSearchTerms reports whether q has no more than cashflowSearchMaxTerms terms.
 func ValidCashflowSearchTerms(q string) bool {
 	return len(cashflowSearchTerms(q)) <= cashflowSearchMaxTerms
@@ -36,6 +39,13 @@ func newCashflowSearchQuery(terms []string) cashflowSearchQuery {
 // match has the same rule as cashflowSearchMatch: every term must be a description
 // fragment or the whole-reais amount. cents must be the classified BRL amount.
 func (q cashflowSearchQuery) match(description string, cents int64) bool {
+	folded := cashflowFold(description)
+	return q.every(cents, true, func(i int) bool { return strings.Contains(folded, q.folded[i]) })
+}
+
+// every reports whether each term is found by inText or is the whole-reais amount. Without
+// hasAmount no term matches by amount.
+func (q cashflowSearchQuery) every(cents int64, hasAmount bool, inText func(term int) bool) bool {
 	if len(q.folded) == 0 {
 		return false
 	}
@@ -44,12 +54,11 @@ func (q cashflowSearchQuery) match(description string, cents int64) bool {
 		absCents = -absCents
 	}
 	reais := absCents / cashflowSearchCentsPerReal
-	folded := cashflowFold(description)
-	for i, term := range q.folded {
-		if strings.Contains(folded, term) {
+	for i := range q.folded {
+		if inText(i) {
 			continue
 		}
-		if q.isAmount[i] && uint64(q.reais[i]) == reais {
+		if hasAmount && q.isAmount[i] && uint64(q.reais[i]) == reais {
 			continue
 		}
 		return false

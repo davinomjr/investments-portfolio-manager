@@ -354,9 +354,9 @@ func (s *Server) handleCashflowRules(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, list, nil, http.StatusOK)
 }
 
-// cashflowSearchMaxQueryBytes caps the decoded q, in UTF-8 bytes after percent-decoding, so a
+// cashflowSearchMaxQueryBytes is checked on the decoded q, after percent-decoding, so a
 // percent-encoded value cannot slip past the cap on its raw request length.
-const cashflowSearchMaxQueryBytes = 200
+const cashflowSearchMaxQueryBytes = services.CashflowSearchMaxQueryBytes
 
 // handleCashflowSearch returns one page of rows from every month matching q. q is required
 // and never echoed in an error.

@@ -1,7 +1,6 @@
 package services
 
 import (
-	"cmp"
 	"context"
 	"slices"
 
@@ -16,6 +15,9 @@ const (
 
 // Transactions returns one page of matched rows and the totals of every match.
 func (s *Service) Transactions(ctx context.Context, f models.TransactionFilter) (models.Transactions, error) {
+	if len(f.Text) > CashflowSearchMaxQueryBytes || !ValidCashflowSearchTerms(f.Text) {
+		return models.Transactions{}, models.ErrTextTooLong
+	}
 	d, err := s.loadCashflow(ctx)
 	if err != nil {
 		return models.Transactions{}, err
@@ -30,23 +32,38 @@ func connectorTransactions(d cashflowData, rows []cashflowClassified, f models.T
 	for _, l := range cashflowAccountLabels(d) {
 		labels[l.ID] = l.Label
 	}
-	out := models.Transactions{DateUsed: connectorDateDay, Rows: []models.Transaction{}}
+	out := models.Transactions{DateUsed: connectorDateDay,
+		Rows: []models.Transaction{}, LeftOut: []models.Transaction{}}
 	if f.Month != "" {
 		out.DateUsed = connectorDateMonth
 	}
 	totals := models.TransactionTotals{ByBucket: map[string]models.MoneyTotals{}}
 
-	var matched []cashflowClassified
+	terms := cashflowSearchTerms(f.Text)
+	query := newCashflowSearchQuery(terms)
+
+	var matched, leftOut []cashflowClassified
 	for _, r := range rows {
 		// Every filter but the amount belongs here, so a row with no amount that passes them is counted.
 		if !connectorKeeps(f, r.Result, labels[r.Input.Row.AccountID]) {
 			continue
 		}
+		if len(terms) > 0 {
+			shown := clean(r.Input.Row.Description).Matcher()
+			if !query.every(r.Result.Cents, !r.Result.NoAmount, func(i int) bool { return shown(terms[i]) }) {
+				continue
+			}
+		}
+		if !r.Result.NoAmount && f.MinCents > 0 && max(r.Result.Cents, -r.Result.Cents) < f.MinCents {
+			continue
+		}
+		out.MovedMonth = out.MovedMonth || r.Result.EffectiveMonth != cashflowMonthOf(r.Input.Row.Date)
 		if r.Result.NoAmount {
 			totals.LeftOutNoAmount++
-		}
-		if f.MinCents > 0 && (r.Result.NoAmount || max(r.Result.Cents, -r.Result.Cents) < f.MinCents) {
-			continue
+			if f.MinCents > 0 {
+				leftOut = append(leftOut, r)
+				continue
+			}
 		}
 		matched = append(matched, r)
 		if r.Result.Bucket == bucketCommitted {
@@ -60,27 +77,44 @@ func connectorTransactions(d cashflowData, rows []cashflowClassified, f models.T
 	}
 	out.Totals, out.Total = totals, len(matched)
 
-	slices.SortFunc(matched, func(a, b cashflowClassified) int {
-		return cmp.Or(cmp.Compare(b.Result.EffectiveDate, a.Result.EffectiveDate), cmp.Compare(a.Input.Row.ID, b.Input.Row.ID))
-	})
+	slices.SortFunc(matched, connectorNewestFirst)
+	slices.SortFunc(leftOut, connectorNewestFirst)
 	out.Page, out.PageSize = cashflowPageBounds(f.Page, f.PageSize)
 	start, end := cashflowPageSpan(len(matched), out.Page, out.PageSize)
 	for _, r := range matched[start:end] {
-		row := models.Transaction{
-			Date:        r.Result.EffectiveDate,
-			Description: clean(r.Input.Row.Description).Text,
-			Account:     labels[r.Input.Row.AccountID],
-			Category:    r.Result.Category,
-			Bucket:      string(r.Result.Bucket),
-			Status:      r.Input.Row.Status,
-		}
-		if !r.Result.NoAmount {
-			cents := r.Result.Cents
-			row.AmountCents = &cents
-		}
-		out.Rows = append(out.Rows, row)
+		out.Rows = append(out.Rows, connectorRow(r, labels, clean))
+	}
+	for _, r := range leftOut {
+		out.LeftOut = append(out.LeftOut, connectorRow(r, labels, clean))
 	}
 	return out
+}
+
+func connectorNewestFirst(a, b cashflowClassified) int {
+	if cashflowNewestFirst(a, b) {
+		return -1
+	}
+	if cashflowNewestFirst(b, a) {
+		return 1
+	}
+	return 0
+}
+
+// Date is the transaction's own day, also when the owner moved it to another month.
+func connectorRow(r cashflowClassified, labels map[string]string, clean func(string) redact.Cleaned) models.Transaction {
+	row := models.Transaction{
+		Date:        r.Input.Row.Date,
+		Description: clean(r.Input.Row.Description).Text,
+		Account:     labels[r.Input.Row.AccountID],
+		Category:    r.Result.Category,
+		Bucket:      string(r.Result.Bucket),
+		Status:      r.Input.Row.Status,
+	}
+	if !r.Result.NoAmount {
+		cents := r.Result.Cents
+		row.AmountCents = &cents
+	}
+	return row
 }
 
 func connectorKeeps(f models.TransactionFilter, res cashflowResult, account string) bool {
