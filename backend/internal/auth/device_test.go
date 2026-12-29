@@ -52,7 +52,7 @@ func signedWithSessionSecret(secret string, now time.Time) string {
 }
 
 func TestDeviceCookieExpiry(t *testing.T) {
-	expiry := testNow.Add(DeviceCookieLifetime)
+	expiry := testNow.Add(180 * 24 * time.Hour)
 	tests := []struct {
 		name   string
 		now    time.Time
@@ -202,6 +202,77 @@ func FuzzCheckDeviceCookie(f *testing.F) {
 		decoded, err := base64.RawURLEncoding.DecodeString(id)
 		if err != nil || len(decoded) != deviceIDBytes {
 			t.Fatalf("accepted value returned malformed id %q", id)
+		}
+	})
+}
+
+func TestDeviceCookieLifetimeIs180Days(t *testing.T) {
+	value := issueForTest(t, testDeviceSecret, testNow, "")
+	parts := strings.Split(value, ".")
+	expiry, err := strconv.ParseInt(parts[2], 10, 64)
+	if err != nil {
+		t.Fatalf("expiry field: %v", err)
+	}
+	const wantSeconds = 15552000 // 180 * 86400
+	if got := expiry - testNow.Unix(); got != wantSeconds {
+		t.Fatalf("lifetime = %d seconds, want %d", got, wantSeconds)
+	}
+}
+
+func TestDeviceCookieSignatureSpellingsRefused(t *testing.T) {
+	valid := issueForTest(t, testDeviceSecret, testNow, "")
+	parts := strings.Split(valid, ".")
+	sig := parts[3]
+	last := sig[len(sig)-1:]
+	var refused []string
+	for _, c := range base64URLAlphabet {
+		if string(c) == last {
+			continue
+		}
+		refused = append(refused, sig[:len(sig)-1]+string(c))
+	}
+	extra := []string{sig + "\n", sig + "\r", sig + "=", sig + "=="}
+	for _, variant := range append(refused, extra...) {
+		value := strings.Join(append(parts[:3:3], variant), ".")
+		if _, ok := CheckDeviceCookie(testDeviceSecret, value, testNow); ok {
+			t.Fatalf("signature spelling %q accepted", variant)
+		}
+	}
+}
+
+const base64URLAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+
+func TestDeviceCookieAnySingleCharacterChangeRefused(t *testing.T) {
+	valid := issueForTest(t, testDeviceSecret, testNow, "")
+	alphabet := base64URLAlphabet + "."
+	for pos := 0; pos < len(valid); pos++ {
+		for _, c := range alphabet {
+			if byte(c) == valid[pos] {
+				continue
+			}
+			mutated := valid[:pos] + string(c) + valid[pos+1:]
+			if id, ok := CheckDeviceCookie(testDeviceSecret, mutated, testNow); ok {
+				t.Fatalf("change at %d to %q accepted with id %q", pos, c, id)
+			}
+		}
+	}
+}
+
+func FuzzDeviceCookieSingleByteChangeRefused(f *testing.F) {
+	valid := issueForTest(f, testDeviceSecret, testNow, "")
+	f.Add(0, byte('x'))
+	f.Add(len(valid)-1, byte('A'))
+	f.Fuzz(func(t *testing.T, pos int, b byte) {
+		if pos < 0 {
+			pos = -pos
+		}
+		pos %= len(valid)
+		if valid[pos] == b {
+			return
+		}
+		mutated := valid[:pos] + string([]byte{b}) + valid[pos+1:]
+		if _, ok := CheckDeviceCookie(testDeviceSecret, mutated, testNow); ok {
+			t.Fatalf("byte %d changed to %#x accepted", pos, b)
 		}
 	})
 }

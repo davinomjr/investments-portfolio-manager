@@ -16,6 +16,7 @@ const DeviceCookieLifetime = 180 * 24 * time.Hour
 
 const (
 	deviceVersion    = "v1"
+	deviceSeparator  = "."
 	deviceIDBytes    = 16
 	deviceKeyLabel   = "device-cookie-signing-key"
 	deviceFieldCount = 4
@@ -37,9 +38,9 @@ func IssueDeviceCookie(secret string, now time.Time, id string) (string, error) 
 		return "", errors.New("invalid device id")
 	}
 	expiry := strconv.FormatInt(now.Add(DeviceCookieLifetime).Unix(), 10)
-	signed := deviceVersion + "." + id + "." + expiry
-	sig := deviceMAC(secret, signed)
-	return signed + "." + base64.RawURLEncoding.EncodeToString(sig), nil
+	signed := deviceSignedText(id, expiry)
+	sig := base64.RawURLEncoding.EncodeToString(deviceMAC(secret, signed))
+	return signed + deviceSeparator + sig, nil
 }
 
 // CheckDeviceCookie returns the device id and true when value is a genuine, unexpired device value.
@@ -48,7 +49,7 @@ func CheckDeviceCookie(secret, value string, now time.Time) (string, bool) {
 	if secret == "" {
 		return "", false
 	}
-	parts := strings.Split(value, ".")
+	parts := strings.Split(value, deviceSeparator)
 	if len(parts) != deviceFieldCount || parts[0] != deviceVersion {
 		return "", false
 	}
@@ -56,12 +57,11 @@ func CheckDeviceCookie(secret, value string, now time.Time) (string, bool) {
 	if decoded, err := base64.RawURLEncoding.DecodeString(id); err != nil || len(decoded) != deviceIDBytes {
 		return "", false
 	}
-	sig, err := base64.RawURLEncoding.DecodeString(sigText)
-	if err != nil {
-		return "", false
-	}
-	signed := deviceVersion + "." + id + "." + expiryText
-	if !hmac.Equal(sig, deviceMAC(secret, signed)) {
+	// Compare the text, not the decoded bytes: the decoder ignores unused low bits and newlines,
+	// so decoding would accept several spellings of one signature.
+	signed := deviceSignedText(id, expiryText)
+	expected := base64.RawURLEncoding.EncodeToString(deviceMAC(secret, signed))
+	if !hmac.Equal([]byte(sigText), []byte(expected)) {
 		return "", false
 	}
 	expiry, err := strconv.ParseInt(expiryText, 10, 64)
@@ -69,6 +69,11 @@ func CheckDeviceCookie(secret, value string, now time.Time) (string, bool) {
 		return "", false
 	}
 	return id, true
+}
+
+// deviceSignedText is the text both issuing and checking sign, so the two cannot drift apart.
+func deviceSignedText(id, expiry string) string {
+	return deviceVersion + deviceSeparator + id + deviceSeparator + expiry
 }
 
 // deviceMAC signs with a key derived from the session secret, so a device value
