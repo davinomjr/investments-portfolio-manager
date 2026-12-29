@@ -25,8 +25,8 @@ const (
 	dateOnlyLayout       = "02 Jan 2006 (Brazil time)"
 )
 
-// warningTexts maps each warning code to a fixed note. Each text was checked against the
-// service that raises the code. A code missing here gets noteUnknownWarning.
+// warningTexts maps each warning code to a fixed note. Check a text against the service that
+// raises its code. A code missing here gets noteUnknownWarning.
 var warningTexts = map[models.CashflowWarningCode]string{
 	models.CashflowWarningSalarySourceMissing:      "Salary income is not classified, so income may be understated and spending may look lower than it was.",
 	models.CashflowWarningProviderSourceIncomplete: "The settings that recognise one income source are incomplete, so its income is not classified.",
@@ -52,7 +52,7 @@ var warningTexts = map[models.CashflowWarningCode]string{
 // negative-category note needs a negative month, and the bill note needs a bill.
 func summaryNotes(s models.CashflowSummary) []string {
 	notes := []string{notePartialMonth, noteMoves}
-	if hasNegativeCategory(s.Categories) {
+	if hasNegativeCategory(s.Categories) || hasNegativeThisMonth(s.ThisMonth) {
 		notes = append(notes, noteNegativeCategory)
 	}
 	if len(s.Bills) > 0 {
@@ -63,6 +63,16 @@ func summaryNotes(s models.CashflowSummary) []string {
 	}
 	notes = append(notes, syncNotes(s.Status)...)
 	return append(notes, warningNotes(s.Warnings)...)
+}
+
+// hasNegativeThisMonth reports whether a category is negative so far this month.
+func hasNegativeThisMonth(t models.CashflowThisMonth) bool {
+	for _, cat := range t.Categories {
+		if cat.CurrentCents < 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // hasNegativeCategory reports whether any category has a month with money returned.

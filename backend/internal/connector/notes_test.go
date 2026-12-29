@@ -224,6 +224,11 @@ func TestMCPSummaryNotes(t *testing.T) {
 			want:    append(append([]string{}, fixed...), wantNegative),
 		},
 		{
+			name:    "a category negative this month adds the negative note",
+			summary: models.CashflowSummary{ThisMonth: models.CashflowThisMonth{Categories: []models.CashflowThisMonthCategory{{Category: "food", CurrentCents: -200}}}},
+			want:    append(append([]string{}, fixed...), wantNegative),
+		},
+		{
 			name:    "bills add the installment note",
 			summary: models.CashflowSummary{Bills: []models.CashflowBill{{BillID: "b1"}}},
 			want:    append(append([]string{}, fixed...), wantBills),
