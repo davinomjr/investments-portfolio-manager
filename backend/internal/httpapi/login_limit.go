@@ -81,13 +81,6 @@ func (l *loginLimit) succeed(device string) {
 	delete(l.known, device)
 }
 
-// level returns the count of device now, without counting an attempt.
-func (l *loginLimit) level(device string) int {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.counter(device).current(l.now())
-}
-
 func (l *loginLimit) counter(device string) loginCounter {
 	if device == "" {
 		return l.unknown

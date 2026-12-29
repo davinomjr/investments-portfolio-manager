@@ -13,6 +13,13 @@ type loginClockAt struct{ t time.Time }
 
 func (c *loginClockAt) now() time.Time { return c.t }
 
+// loginLevel returns the count of device at the limit's clock, without counting an attempt.
+func loginLevel(l *loginLimit, device string) int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.counter(device).current(l.now())
+}
+
 var loginStart = time.Date(2026, 12, 28, 12, 0, 0, 0, time.UTC)
 
 // loginWantWait is the wait after the n-th accepted attempt in a row.
@@ -113,15 +120,25 @@ func TestLoginDecayOneLevelPerHour(t *testing.T) {
 			last := clock.t
 			for k := 1; k <= 11; k++ {
 				clock.t = last.Add(time.Duration(k)*time.Hour - time.Nanosecond)
-				if got := l.level(tc.device); got != 12-k {
+				if got := loginLevel(l, tc.device); got != 12-k {
 					t.Fatalf("%d hours less 1ns: level %d, want %d", k, got, 12-k)
 				}
 				clock.t = last.Add(time.Duration(k) * time.Hour)
-				if got := l.level(tc.device); got != 11-k {
+				if got := loginLevel(l, tc.device); got != 11-k {
 					t.Fatalf("%d hours: level %d, want %d", k, got, 11-k)
 				}
 			}
 		})
+	}
+}
+
+func TestLoginClockMovedBackKeepsCount(t *testing.T) {
+	clock := &loginClockAt{t: loginStart}
+	l := newLoginLimit(clock.now)
+	loginReach(t, l, clock, "", 3)
+	clock.t = loginStart.Add(-2 * time.Hour)
+	if got := loginLevel(l, ""); got != 3 {
+		t.Fatalf("level %d after the clock moved back two hours, want 3", got)
 	}
 }
 
@@ -145,11 +162,11 @@ func TestLoginConcurrentStartsAdmitSix(t *testing.T) {
 			if got := accepted.Load(); got != 6 {
 				t.Fatalf("accepted %d starts, want 6", got)
 			}
-			if got := l.level(device); got != 6 {
+			if got := loginLevel(l, device); got != 6 {
 				t.Fatalf("level %d after the burst, want 6", got)
 			}
 			l.succeed(device)
-			if got := l.level(device); got != 0 {
+			if got := loginLevel(l, device); got != 0 {
 				t.Fatalf("level %d after success, want 0", got)
 			}
 			if _, _, ok := l.start(device); !ok {
@@ -168,7 +185,7 @@ func TestLoginSuccessResetsOnlyItsOwnCounter(t *testing.T) {
 	l.succeed("device-a")
 	want := map[string]int{"": 3, "device-a": 0, "device-b": 2}
 	for device, w := range want {
-		if got := l.level(device); got != w {
+		if got := loginLevel(l, device); got != w {
 			t.Fatalf("level(%q) = %d after success on device-a, want %d", device, got, w)
 		}
 	}
@@ -176,10 +193,10 @@ func TestLoginSuccessResetsOnlyItsOwnCounter(t *testing.T) {
 		t.Fatalf("known map has %d entries after success, want 1", n)
 	}
 	l.succeed("")
-	if got := l.level(""); got != 0 {
+	if got := loginLevel(l, ""); got != 0 {
 		t.Fatalf("unknown level %d after its success, want 0", got)
 	}
-	if got := l.level("device-b"); got != 2 {
+	if got := loginLevel(l, "device-b"); got != 2 {
 		t.Fatalf("device-b level %d after unknown success, want 2", got)
 	}
 }
@@ -338,7 +355,7 @@ func loginRun(t *testing.T, seed uint64, steps int) {
 			clock.t = clock.t.Add(loginRandomStep(rng))
 		}
 		for _, d := range devices {
-			if got, want := l.level(d), ref.level(d, clock.t); got != want {
+			if got, want := loginLevel(l, d), ref.level(d, clock.t); got != want {
 				t.Fatalf("seed %d step %d: level(%q) = %d, want %d", seed, i, d, got, want)
 			}
 		}
