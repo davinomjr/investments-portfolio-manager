@@ -2,6 +2,7 @@ package connector
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log"
 	"regexp"
@@ -13,11 +14,12 @@ import (
 )
 
 const (
-	marker        = "MARKER_TEXT"
-	failToolName  = "fail_tool"
-	panicToolName = "panic_tool"
-	logPattern    = `^mcp call tool=([a-z_]+) outcome=([a-z_]+) duration_ms=[0-9]+ result_bytes=[0-9]+$`
-	unknownName   = "unknown"
+	marker              = "MARKER_TEXT"
+	failToolName        = "fail_tool"
+	panicToolName       = "panic_tool"
+	errorResultToolName = "error_result_tool"
+	logPattern          = `^mcp call tool=([a-z_]+) outcome=([a-z_]+) duration_ms=[0-9]+ result_bytes=[0-9]+$`
+	unknownName         = "unknown"
 )
 
 var logLine = regexp.MustCompile(logPattern)
@@ -47,6 +49,14 @@ func testTools(now func() time.Time) []tool {
 				panic(marker)
 			},
 		},
+		{
+			name:     errorResultToolName,
+			desc:     "Returns an error result.",
+			argsText: errorResultToolName + " takes no arguments",
+			handler: func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+				return failure(marker), nil
+			},
+		},
 	}
 }
 
@@ -73,10 +83,11 @@ func TestCallsFailWithFixedTextAndOneLine(t *testing.T) {
 		wantError   bool
 		wantText    string
 		wantTool    string
-		wantOutcome string
+		wantOutcome callOutcome
 	}{
 		{"handler error", failToolName, nil, true, textInternalError, failToolName, outcomeInternalError},
 		{"handler panic", panicToolName, nil, true, textInternalError, panicToolName, outcomeInternalError},
+		{"handler error result", errorResultToolName, nil, true, textInternalError, errorResultToolName, outcomeInternalError},
 		{"call after panic works", toolCheckConnection, nil, false, "", toolCheckConnection, outcomeOK},
 		{"extra argument", toolCheckConnection, map[string]string{marker + "_NAME": marker + "_VALUE"}, true, argsNoneText, toolCheckConnection, outcomeBadArguments},
 		{"wrong-typed arguments", toolCheckConnection, []string{marker}, true, argsNoneText, toolCheckConnection, outcomeBadArguments},
@@ -111,7 +122,7 @@ func TestCallsFailWithFixedTextAndOneLine(t *testing.T) {
 			if m == nil {
 				t.Fatalf("log line does not match %q: %q", logPattern, out)
 			}
-			if m[1] != tt.wantTool || m[2] != tt.wantOutcome {
+			if m[1] != tt.wantTool || callOutcome(m[2]) != tt.wantOutcome {
 				t.Errorf("log tool=%q outcome=%q, want tool=%q outcome=%q", m[1], m[2], tt.wantTool, tt.wantOutcome)
 			}
 		})
@@ -126,5 +137,41 @@ func TestListingToolsWritesNoLogLine(t *testing.T) {
 	}
 	if out := logs.String(); out != "" {
 		t.Errorf("listing tools wrote %q, want nothing", out)
+	}
+}
+
+func TestMiddlewareRecoversPanicOutsideToolCalls(t *testing.T) {
+	c := newCalls(log.New(&lockedBuffer{}, "", 0), nil)
+	handler := c.middleware(func(context.Context, string, mcp.Request) (mcp.Result, error) {
+		panic(marker)
+	})
+	res, err := handler(context.Background(), "ping", nil)
+	if res != nil {
+		t.Errorf("result = %v, want nil", res)
+	}
+	if err == nil || err.Error() != textInternalError {
+		t.Errorf("error = %v, want %q", err, textInternalError)
+	}
+}
+
+func TestNoArgumentsAcceptsOnlyAbsentOrEmpty(t *testing.T) {
+	tests := []struct {
+		name string
+		raw  json.RawMessage
+		want bool
+	}{
+		{"absent", nil, true},
+		{"null", json.RawMessage("null"), true},
+		{"empty object", json.RawMessage("{}"), true},
+		{"one argument", json.RawMessage(`{"a":1}`), false},
+		{"array", json.RawMessage("[]"), false},
+		{"string", json.RawMessage(`"x"`), false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := noArguments(tt.raw); got != tt.want {
+				t.Errorf("noArguments(%s) = %v, want %v", tt.raw, got, tt.want)
+			}
+		})
 	}
 }

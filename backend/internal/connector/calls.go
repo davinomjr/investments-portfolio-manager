@@ -3,26 +3,31 @@ package connector
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
+// callOutcome is the closed set of results written to the log.
+type callOutcome string
+
 const (
-	methodCallTool       = "tools/call"
-	unknownToolName      = "unknown"
-	outcomeOK            = "ok"
-	outcomeBadArguments  = "bad_arguments"
-	outcomeUnknownTool   = "unknown_tool"
-	outcomeInternalError = "internal_error"
-	textInternalError    = "the connector failed; try again later"
-	textUnknownTool      = "unknown tool; the connector has no tool with that name"
-	logFormat            = "mcp call tool=%s outcome=%s duration_ms=%d result_bytes=%d"
+	methodCallTool                   = "tools/call"
+	unknownToolName                  = "unknown"
+	outcomeOK            callOutcome = "ok"
+	outcomeBadArguments  callOutcome = "bad_arguments"
+	outcomeUnknownTool   callOutcome = "unknown_tool"
+	outcomeInternalError callOutcome = "internal_error"
+	textInternalError                = "the connector failed; try again later"
+	textUnknownTool                  = "unknown tool; the connector has no tool with that name"
+	logFormat                        = "mcp call tool=%s outcome=%s duration_ms=%d result_bytes=%d"
 )
 
-// calls wraps every tools/call. The SDK repeats the client's input in its
-// errors and does not recover panics, so nothing from the SDK reaches the client.
+// calls wraps every method the server receives. Every error from a tool call
+// that reaches it is replaced with fixed text. Errors the SDK raises before it
+// (bad params, unknown methods, mismatched headers) are not covered here.
 type calls struct {
 	logger  *log.Logger
 	argsErr map[string]string // tool name to its fixed argument sentence
@@ -37,7 +42,13 @@ func newCalls(logger *log.Logger, tools []tool) *calls {
 }
 
 func (c *calls) middleware(next mcp.MethodHandler) mcp.MethodHandler {
-	return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+	return func(ctx context.Context, method string, req mcp.Request) (res mcp.Result, err error) {
+		// The SDK runs handlers without recovering, so a panic here would stop the process.
+		defer func() {
+			if recover() != nil {
+				res, err = nil, errors.New(textInternalError)
+			}
+		}()
 		if method != methodCallTool {
 			return next(ctx, method, req)
 		}
@@ -98,7 +109,7 @@ func failure(text string) *mcp.CallToolResult {
 }
 
 // logCall writes the one line for a call: tool, outcome, duration and the size of the text sent back.
-func (c *calls) logCall(name, outcome string, start time.Time, res mcp.Result) {
+func (c *calls) logCall(name string, outcome callOutcome, start time.Time, res mcp.Result) {
 	size := 0
 	if r, ok := res.(*mcp.CallToolResult); ok {
 		for _, content := range r.Content {
