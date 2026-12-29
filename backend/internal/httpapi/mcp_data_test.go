@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -259,6 +260,7 @@ func openMCPTestDB(t *testing.T) *sql.DB {
 
 func TestMCPChecksPassOnConnectionHandler(t *testing.T) {
 	d := openMCPTestDB(t)
+	markers := seedMCPDatabase(t, d)
 	var logs bytes.Buffer
 	svc := services.New(d, config.Config{})
 	h := limitMCP(connector.New(time.Now, log.New(&logs, "", 0), svc), time.Now)
@@ -267,7 +269,7 @@ func TestMCPChecksPassOnConnectionHandler(t *testing.T) {
 		specs:   []mcpToolSpec{{name: "check_connection", argSets: []map[string]any{nil, {}}}},
 		db:      d,
 		logs:    logs.String,
-		markers: mcpFakeMarkers,
+		markers: markers,
 	})
 	if len(problems) > 0 {
 		t.Fatalf("problems: %v", problems)
@@ -433,4 +435,160 @@ func TestMCPChecksAllowListedMarkersPass(t *testing.T) {
 	if len(problems) > 0 {
 		t.Fatalf("control tool reported problems: %v", problems)
 	}
+}
+
+// seedMCPDatabase writes one row to every table. Each text column gets its own
+// marker, named from its table and column, so a column added later is seeded
+// too. Other columns get zero, and every marker it returns is in the database.
+func seedMCPDatabase(t *testing.T, d *sql.DB) []string {
+	t.Helper()
+	tables, err := tableNames(d)
+	if err != nil {
+		t.Fatalf("tables: %v", err)
+	}
+	// Foreign keys are off only while seeding, so every table takes one row.
+	ctx := context.Background()
+	conn, err := d.Conn(ctx)
+	if err != nil {
+		t.Fatalf("conn: %v", err)
+	}
+	defer conn.Close()
+	if _, err := conn.ExecContext(ctx, `PRAGMA foreign_keys = OFF`); err != nil {
+		t.Fatalf("fk off: %v", err)
+	}
+	defer conn.ExecContext(ctx, `PRAGMA foreign_keys = ON`)
+	var markers []string
+	seenMarker := map[string]bool{}
+	for _, tb := range tables {
+		type column struct{ name, typ string }
+		var columns []column
+		rows, err := conn.QueryContext(ctx, `PRAGMA table_info("`+tb+`")`)
+		if err != nil {
+			t.Fatalf("columns of %s: %v", tb, err)
+		}
+		for rows.Next() {
+			var cid, notnull, pk int
+			var c column
+			var dflt sql.NullString
+			if err := rows.Scan(&cid, &c.name, &c.typ, &notnull, &dflt, &pk); err != nil {
+				rows.Close()
+				t.Fatalf("scan %s: %v", tb, err)
+			}
+			columns = append(columns, c)
+		}
+		rows.Close()
+		var cols, marks []string
+		var args []any
+		for _, c := range columns {
+			name, typ := c.name, c.typ
+			cols = append(cols, `"`+name+`"`)
+			marks = append(marks, "?")
+			if v, ok := enumValue(conn, tb, name); ok {
+				// A CHECK fixes this column's value, so it takes an allowed one, not a marker.
+				args = append(args, v)
+				continue
+			}
+			if !isTextType(typ) {
+				args = append(args, 0)
+				continue
+			}
+			m := "mkr" + letters(tb) + letters(name)
+			if seenMarker[m] {
+				t.Fatalf("marker %s is not unique", m)
+			}
+			seenMarker[m] = true
+			markers = append(markers, m)
+			args = append(args, m)
+		}
+		if len(cols) == 0 {
+			continue
+		}
+		q := `INSERT INTO "` + tb + `" (` + strings.Join(cols, ", ") + `) VALUES (` + strings.Join(marks, ", ") + `)`
+		if _, err := conn.ExecContext(ctx, q, args...); err != nil {
+			t.Fatalf("seed %s: %v", tb, err)
+		}
+	}
+	// The database has one connection, so it is released before the dump reads it.
+	if _, err := conn.ExecContext(ctx, `PRAGMA foreign_keys = ON`); err != nil {
+		t.Fatalf("fk on: %v", err)
+	}
+	conn.Close()
+	// Every table is read here, asset_quotes too, which the read-only comparison skips.
+	dump := map[string]string{}
+	for _, tb := range tables {
+		body, err := dumpTable(d, tb)
+		if err != nil {
+			t.Fatalf("dump %s: %v", tb, err)
+		}
+		dump[tb] = body
+	}
+	for _, m := range markers {
+		found := false
+		for _, body := range dump {
+			if strings.Contains(body, m) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Fatalf("database does not hold marker %s", m)
+		}
+	}
+	return markers
+}
+
+var (
+	enumIn    = regexp.MustCompile(`"?(\w+)"?\s+IN\s*\(\s*'([^']*)'`)
+	enumEqual = regexp.MustCompile(`"?(\w+)"?\s*=\s*(-?\d+)\b`)
+)
+
+// enumValue returns one value the table's CHECK allows for an enumerated column.
+func enumValue(q interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}, table, column string) (string, bool) {
+	var ddl string
+	if err := q.QueryRowContext(context.Background(), `SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?`, table).Scan(&ddl); err != nil {
+		return "", false
+	}
+	for _, re := range []*regexp.Regexp{enumIn, enumEqual} {
+		for _, m := range re.FindAllStringSubmatch(ddl, -1) {
+			if m[1] == column {
+				return m[2], true
+			}
+		}
+	}
+	return "", false
+}
+
+func isTextType(typ string) bool {
+	u := strings.ToUpper(typ)
+	return strings.Contains(u, "CHAR") || strings.Contains(u, "CLOB") || strings.Contains(u, "TEXT")
+}
+
+// letters keeps only a-z, so a marker never looks like an id with digits.
+func letters(s string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(s) {
+		if r >= 'a' && r <= 'z' {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+func tableNames(d *sql.DB) ([]string, error) {
+	rows, err := d.Query(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var names []string
+	for rows.Next() {
+		var n string
+		if err := rows.Scan(&n); err != nil {
+			return nil, err
+		}
+		names = append(names, n)
+	}
+	return names, rows.Err()
 }
