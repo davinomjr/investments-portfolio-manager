@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { loginWaitMessage } from "@/lib/login-wait";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -24,6 +25,11 @@ export default function LoginPage() {
       if (res.ok) {
         // Keep loading=true — page navigates away, no need to reset
         window.location.replace(`${base}/`);
+        return;
+      }
+      if (res.status === 429) {
+        setError(loginWaitMessage(res.headers.get("Retry-After")));
+        setLoading(false);
         return;
       }
       const data = await res.json().catch(() => ({}));
