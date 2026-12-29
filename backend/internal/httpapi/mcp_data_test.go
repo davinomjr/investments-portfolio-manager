@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -32,13 +33,14 @@ import (
 var mcpFakeMarkers = []string{"mkrlabelalpha", "mkrnotebeta", "mkrerrgamma", "mkrlogdelta", "mkrpagedelta", "mkraccountid"}
 
 // mcpToolSpec states what one tool may show. argSets are the argument objects
-// each check calls with, and markers the only markers its results may contain.
+// each check calls with, errorSets the ones that must fail, and markers the only markers its results may contain.
 type mcpToolSpec struct {
-	name     string
-	argSets  []map[string]any
-	markers  []string
-	args     []string
-	defaults map[string]string
+	name      string
+	argSets   []map[string]any
+	errorSets []map[string]any
+	markers   []string
+	args      []string
+	defaults  map[string]string
 }
 
 // mcpTarget is the server under test. db is snapshotted for the read-only check;
@@ -73,6 +75,11 @@ func runMCPChecks(tg mcpTarget) []string {
 		specs[s.name] = s
 	}
 	var problems []string
+	for _, s := range tg.specs {
+		if !slices.ContainsFunc(list.Tools, func(tl *mcp.Tool) bool { return tl.Name == s.name }) {
+			problems = append(problems, fmt.Sprintf("entry %s has no listed tool", s.name))
+		}
+	}
 	for _, tl := range list.Tools {
 		spec, ok := specs[tl.Name]
 		if !ok {
@@ -115,9 +122,9 @@ func checkDescription(tl *mcp.Tool, spec mcpToolSpec) []string {
 	return problems
 }
 
-// checkCalls calls one tool with each argument set. It checks every error and text for
-// markers the spec does not allow, that each allowed marker appears at least once,
-// and that no table changes.
+// checkCalls calls one tool with each argument set, requiring argSets to succeed and
+// errorSets to fail. It checks every error and text for markers the spec does not allow,
+// that each allowed marker appears at least once, and that no table changes.
 func checkCalls(ctx context.Context, cs *mcp.ClientSession, tg mcpTarget, name string, spec mcpToolSpec) []string {
 	var problems []string
 	argSets := spec.argSets
@@ -125,7 +132,8 @@ func checkCalls(ctx context.Context, cs *mcp.ClientSession, tg mcpTarget, name s
 		argSets = []map[string]any{nil}
 	}
 	seen := map[string]bool{}
-	for _, args := range argSets {
+	for i, args := range slices.Concat(argSets, spec.errorSets) {
+		wantError := i >= len(argSets)
 		before, err := snapshotTables(tg.db)
 		if err != nil {
 			problems = append(problems, "snapshot before: "+err.Error())
@@ -141,6 +149,12 @@ func checkCalls(ctx context.Context, cs *mcp.ClientSession, tg mcpTarget, name s
 					out.WriteString(text.Text)
 				}
 			}
+		}
+		switch failed := err != nil || (res != nil && res.IsError); {
+		case failed && !wantError:
+			problems = append(problems, fmt.Sprintf("tool %s failed with arguments %v", name, args))
+		case !failed && wantError:
+			problems = append(problems, fmt.Sprintf("tool %s did not fail with arguments %v", name, args))
 		}
 		for _, m := range tg.markers {
 			if strings.Contains(out.String(), m) {
@@ -310,6 +324,17 @@ func plainText(s string) *mcp.CallToolResult {
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: s}}}
 }
 
+// failingOnPage returns an error result for one page and plain text for the rest.
+func failingOnPage(page int) mcp.ToolHandler {
+	return func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		var args map[string]any
+		_ = json.Unmarshal(req.Params.Arguments, &args)
+		res := plainText("ok")
+		res.IsError = args["page"] == float64(page)
+		return res, nil
+	}
+}
+
 func TestMCPChecksReportPlantedCases(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -393,6 +418,40 @@ func TestMCPChecksReportPlantedCases(t *testing.T) {
 			spec:  mcpToolSpec{name: "t", argSets: []map[string]any{{"page": 1}, {"page": 2}}},
 			wants: "returned marker mkrpagedelta",
 		},
+		{
+			name: "returns an error result on every call",
+			tool: plantedTool{name: "t", desc: "Returns a summary.", handler: func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+				return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: "broken"}}}, nil
+			}},
+			spec:  mcpToolSpec{name: "t"},
+			wants: "tool t failed",
+		},
+		{
+			name: "fails the call itself",
+			tool: plantedTool{name: "t", desc: "Returns a summary.", handler: func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+				return nil, errors.New("broken")
+			}},
+			spec:  mcpToolSpec{name: "t"},
+			wants: "tool t failed",
+		},
+		{
+			name:  "one argument set fails beside a good one",
+			tool:  plantedTool{name: "t", desc: "Returns a summary.", handler: failingOnPage(2)},
+			spec:  mcpToolSpec{name: "t", argSets: []map[string]any{{"page": 1}, {"page": 2}}},
+			wants: "tool t failed with arguments map[page:2]",
+		},
+		{
+			name:  "expected failure succeeds",
+			tool:  plantedTool{name: "t", desc: "Returns a summary.", handler: failingOnPage(2)},
+			spec:  mcpToolSpec{name: "t", errorSets: []map[string]any{{"page": 3}}},
+			wants: "tool t did not fail with arguments map[page:3]",
+		},
+		{
+			name:  "entry for a tool that is not listed",
+			tool:  plantedTool{name: "t", desc: "Returns a summary.", handler: failingOnPage(2)},
+			spec:  mcpToolSpec{name: "missing"},
+			wants: "entry missing has no listed tool",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -426,6 +485,33 @@ func TestMCPChecksReportPlantedCases(t *testing.T) {
 				t.Fatalf("no problem containing %q; got %v", tt.wants, problems)
 			}
 		})
+	}
+}
+
+func TestMCPChecksReportEntryOnEmptyServer(t *testing.T) {
+	problems := runMCPChecks(mcpTarget{
+		handler: plantedHandler(nil),
+		specs:   []mcpToolSpec{{name: "t", markers: []string{"mkrlabelalpha"}}},
+		markers: mcpFakeMarkers,
+	})
+	if !slices.Contains(problems, "entry t has no listed tool") {
+		t.Fatalf("unlisted entry not reported: %v", problems)
+	}
+}
+
+func TestMCPChecksAllowExpectedFailure(t *testing.T) {
+	tool := plantedTool{name: "t", desc: "Returns a summary.", handler: failingOnPage(2)}
+	problems := runMCPChecks(mcpTarget{
+		handler: plantedHandler([]plantedTool{tool}),
+		specs: []mcpToolSpec{{
+			name:      "t",
+			argSets:   []map[string]any{{"page": 1}},
+			errorSets: []map[string]any{{"page": 2}},
+		}},
+		markers: mcpFakeMarkers,
+	})
+	if len(problems) > 0 {
+		t.Fatalf("expected failure reported: %v", problems)
 	}
 }
 
