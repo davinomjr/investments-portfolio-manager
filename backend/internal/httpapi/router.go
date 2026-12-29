@@ -91,7 +91,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, &http.Cookie{
-		Name:     "auth_token",
+		Name:     sessionCookie,
 		Value:    "",
 		Path:     "/",
 		HttpOnly: true,
@@ -103,7 +103,7 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) withAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		cookie, err := r.Cookie("auth_token")
+		cookie, err := r.Cookie(sessionCookie)
 		if err != nil {
 			writeErr(w, "unauthorized", http.StatusUnauthorized)
 			return

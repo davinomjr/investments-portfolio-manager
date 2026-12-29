@@ -15,6 +15,7 @@ import (
 
 const (
 	loginBodyLimit   = 4 << 10
+	sessionCookie    = "auth_token"
 	loginDeviceName  = "device_token"
 	loginRefusedText = "too many login attempts"
 )
@@ -98,7 +99,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	g.limit.succeed(device)
 	g.logs.success(known, level)
 	http.SetCookie(w, &http.Cookie{
-		Name:     "auth_token",
+		Name:     sessionCookie,
 		Value:    token,
 		Path:     "/",
 		HttpOnly: true,
