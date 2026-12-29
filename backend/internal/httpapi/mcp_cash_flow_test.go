@@ -110,6 +110,7 @@ func mcpScenarioHandler(t *testing.T, scenario cashflowfake.Scenario, omit ...st
 	if err := cashflowfake.Apply(ctx, database, scenario, applied); err != nil {
 		t.Fatalf("apply: %v", err)
 	}
+	mcpAddSpendingToday(t, database, today)
 	env := map[string]string{}
 	for _, e := range cashflowfake.EnvFor(built, scenario, false, false) {
 		env[e.Name] = e.Value

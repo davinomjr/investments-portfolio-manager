@@ -50,3 +50,17 @@ func TestMCPCashFlowOverviewFailsWithFixedText(t *testing.T) {
 		})
 	}
 }
+
+// Without these an agent can read a month with no data as one with no spending.
+func TestMCPCashFlowOverviewDescriptionExplainsFields(t *testing.T) {
+	for _, want := range []string{
+		"A month with full false is incomplete, and its zeros can mean no data.",
+		"usual is the average of up to 3 last full months, each cut at the same day.",
+		"coverage_months is the emergency reserve divided by the page's average spending.",
+		"Income can include amounts outside salary, rsu and other_income.",
+	} {
+		if !strings.Contains(descCashFlowOverview, want) {
+			t.Errorf("description lacks %q", want)
+		}
+	}
+}
