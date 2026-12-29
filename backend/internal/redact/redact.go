@@ -16,10 +16,15 @@ const placeholder = "[hidden]"
 // last four digits can tell cards apart.
 const nameDigits = 5
 
-// The masked-email form allows '*' in the domain too, so "gm***.com" still matches.
-var emailPattern = regexp.MustCompile(`[\p{L}\p{N}._%+*-]+@[\p{L}\p{N}*-]+(?:\.[\p{L}\p{N}*-]+)*\.\p{L}{2,}`)
+// A domain with '*' is a masked one, with or without a dot and a top-level part. Combining
+// marks belong to the address, so an accent stored as two characters is not split.
+var emailPattern = regexp.MustCompile(`[\p{L}\p{M}\p{N}._%+*'-]+@(?:[\p{L}\p{M}\p{N}.-]*\*[\p{L}\p{M}\p{N}.*-]*|[\p{L}\p{M}\p{N}-]+(?:\.[\p{L}\p{M}\p{N}-]+)*\.\p{L}{2,})`)
 
-var pixKeyPattern = regexp.MustCompile(`(?i)[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}`)
+// dashChars is shared by the key pattern and isRunSeparator, so a key typed with a
+// word processor's dash is hidden like any other.
+const dashChars = "-\u2010\u2011\u2012\u2013\u2014\u2015\u2212\uFE58\uFF0D"
+
+var pixKeyPattern = regexp.MustCompile(`(?i)[0-9a-f]{8}[` + dashChars + `]?[0-9a-f]{4}[` + dashChars + `]?[0-9a-f]{4}[` + dashChars + `]?[0-9a-f]{4}[` + dashChars + `]?[0-9a-f]{12}`)
 
 // Named is an id with the name it is stored under.
 type Named struct {
@@ -62,16 +67,21 @@ func Labels(items []Named) map[string]string {
 		label := base
 		if counts[base] > 1 {
 			n := max(next[base], 1)
-			for taken[fmt.Sprintf("%s %d", base, n)] {
+			for taken[numbered(base, n)] {
 				n++
 			}
-			label = fmt.Sprintf("%s %d", base, n)
+			label = numbered(base, n)
 			taken[label] = true
 			next[base] = n + 1
 		}
 		out[it.ID] = label
 	}
 	return out
+}
+
+// numbered trims so an empty name gets "(1)" rather than a leading space.
+func numbered(base string, n int) string {
+	return strings.TrimSpace(fmt.Sprintf("%s (%d)", base, n))
 }
 
 // clean runs the shared steps in order. Emails and keys go before digits, or a digit
@@ -113,10 +123,12 @@ func isInvisible(r rune) bool {
 // isRunSeparator lists the dash, dot and slash look-alikes that keep a digit run going.
 // Spaces are not in the list, so "1234 5678" stays as two short runs.
 func isRunSeparator(r rune) bool {
+	if strings.ContainsRune(dashChars, r) {
+		return true
+	}
 	switch r {
-	case '.', '/', '-',
-		'\u2010', '\u2011', '\u2012', '\u2013', '\u2014', '\u2015', '\u2024', '\u2044', '\u2212', '\u2215',
-		'\uFE52', '\uFE58', '\uFE63', '\uFF0D', '\uFF0E', '\uFF0F':
+	case '.', '/',
+		'\u2024', '\u2044', '\u2215', '\uFE52', '\uFE63', '\uFF0E', '\uFF0F':
 		return true
 	}
 	return false

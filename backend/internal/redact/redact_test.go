@@ -41,7 +41,16 @@ func TestNameCases(t *testing.T) {
 		{"email with many masked characters", "j*****@gmail.com", "[hidden]"},
 		{"pix uuid with hyphens", "chave 123e4567-e89b-12d3-a456-426614174000", "chave [hidden]"},
 		{"pix uuid without hyphens", "chave 123E4567E89B12D3A456426614174000", "chave [hidden]"},
-		{"pix key with long digit run", "Pix 99999999999999999999", "Pix [hidden]"},
+		{"pix key containing a long digit run", "Pix 12345678-1234-1234-1234-123456789012", "Pix [hidden]"},
+		{"pix key with look-alike dashes", "Pix 123e4567\u2011e89b\u201312d3\u2014a456\u2212426614174000", "Pix [hidden]"},
+		{"masked email without a top-level part", "joao@gm***", "[hidden]"},
+		{"masked top-level part", "joao@gmail.c**", "[hidden]"},
+		{"masked domain only", "jo***@***", "[hidden]"},
+		{"masked domain with dot", "joao@g***.***", "[hidden]"},
+		{"accent as combining mark", "joa\u0303o.silva@mail.com", "[hidden]"},
+		{"apostrophe in local part", "o'brien@mail.com", "[hidden]"},
+		{"at sign with spaces is not an email", "Loja @ Centro", "Loja @ Centro"},
+		{"long digit run without a key form", "Pix 99999999999999999999", "Pix [hidden]"},
 		{"only spaces", "   ", ""},
 	}
 	for _, tt := range tests {
@@ -108,27 +117,32 @@ func TestLabels(t *testing.T) {
 		{
 			name:  "equal after cleaning are numbered in id order",
 			items: []Named{{"b", "Loja\u200B"}, {"a", "Loja"}},
-			want:  map[string]string{"a": "Loja 1", "b": "Loja 2"},
+			want:  map[string]string{"a": "Loja (1)", "b": "Loja (2)"},
 		},
 		{
 			name:  "trailing line break makes names equal",
 			items: []Named{{"b", "Maria\n"}, {"a", "Maria"}},
-			want:  map[string]string{"a": "Maria 1", "b": "Maria 2"},
+			want:  map[string]string{"a": "Maria (1)", "b": "Maria (2)"},
 		},
 		{
-			name:  "number skips a literal name already taken",
-			items: []Named{{"a", "Loja 1"}, {"b", "Loja"}, {"c", "Loja"}},
-			want:  map[string]string{"a": "Loja 1", "b": "Loja 2", "c": "Loja 3"},
+			name:  "number skips a stored name already taken",
+			items: []Named{{"a", "Loja (1)"}, {"b", "Loja"}, {"c", "Loja"}},
+			want:  map[string]string{"a": "Loja (1)", "b": "Loja (2)", "c": "Loja (3)"},
 		},
 		{
 			name:  "cleaned name that ends like a number",
 			items: []Named{{"a", "Loja 2"}, {"b", "Loja 2"}},
-			want:  map[string]string{"a": "Loja 2 1", "b": "Loja 2 2"},
+			want:  map[string]string{"a": "Loja 2 (1)", "b": "Loja 2 (2)"},
 		},
 		{
 			name:  "hidden digits are equal and numbered",
 			items: []Named{{"a", "Conta 12345"}, {"b", "Conta 67890"}},
-			want:  map[string]string{"a": "Conta [hidden] 1", "b": "Conta [hidden] 2"},
+			want:  map[string]string{"a": "Conta [hidden] (1)", "b": "Conta [hidden] (2)"},
+		},
+		{
+			name:  "empty names are numbered without a leading space",
+			items: []Named{{"a", "\u200B"}, {"b", ""}},
+			want:  map[string]string{"a": "(1)", "b": "(2)"},
 		},
 		{
 			name:  "empty input",
@@ -147,7 +161,7 @@ func TestLabels(t *testing.T) {
 
 func TestLabelsOrderIndependent(t *testing.T) {
 	items := []Named{{"c", "Loja"}, {"a", "Loja\u200B"}, {"b", "Loja"}, {"d", "Mercado"}}
-	want := map[string]string{"a": "Loja 1", "b": "Loja 2", "c": "Loja 3", "d": "Mercado"}
+	want := map[string]string{"a": "Loja (1)", "b": "Loja (2)", "c": "Loja (3)", "d": "Mercado"}
 	perms := [][]int{
 		{0, 1, 2, 3}, {0, 1, 3, 2}, {0, 2, 1, 3}, {0, 2, 3, 1}, {0, 3, 1, 2}, {0, 3, 2, 1},
 		{1, 0, 2, 3}, {1, 0, 3, 2}, {1, 2, 0, 3}, {1, 2, 3, 0}, {1, 3, 0, 2}, {1, 3, 2, 0},
