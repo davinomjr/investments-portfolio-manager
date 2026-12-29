@@ -53,11 +53,11 @@ func cashflowAccountLabels(d cashflowData) []models.AccountLabel {
 
 // Cashflow returns the page summary with the review average and account labels.
 func (s *Service) Cashflow(ctx context.Context) (models.Cashflow, error) {
-	summary, err := s.CashflowSummary(ctx)
+	d, raw, err := s.cashflowSnapshot(ctx)
 	if err != nil {
 		return models.Cashflow{}, err
 	}
-	d, _, err := s.cashflowSnapshot(ctx)
+	summary, err := s.summaryFrom(ctx, d, raw)
 	if err != nil {
 		return models.Cashflow{}, err
 	}

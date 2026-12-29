@@ -1,6 +1,7 @@
 package services
 
 import (
+	"context"
 	"slices"
 
 	"investments-portfolio-manager/backend/internal/models"
@@ -214,5 +215,17 @@ func TestConnectorAccountLabelsSameNameOrderIndependent(t *testing.T) {
 	}
 	if want["acc-1"] == want["acc-2"] {
 		t.Fatalf("same-name accounts share label %q", want["acc-1"])
+	}
+}
+
+func TestConnectorCashflowTakesOneSnapshot(t *testing.T) {
+	svc, _ := cashflowSnapshotService(t)
+	snapshots := 0
+	svc.cashflowSnapshotHook = func() { snapshots++ }
+	if _, err := svc.Cashflow(context.Background()); err != nil {
+		t.Fatalf("Cashflow: %v", err)
+	}
+	if snapshots != 1 {
+		t.Fatalf("Cashflow took %d snapshots, want 1", snapshots)
 	}
 }
