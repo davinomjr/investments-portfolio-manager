@@ -27,6 +27,11 @@ func main() {
 		log.Fatalf("startup failed: %v", err)
 	}
 	cfg.Cashflow = cashflow
+	mcpKey, err := config.LoadMCPKey()
+	if err != nil {
+		log.Print(err)
+	}
+	cfg.MCPKeySHA256 = mcpKey
 	_ = os.MkdirAll(cfg.DataCacheDir, 0o755)
 
 	database, err := db.OpenSQLite(cfg.DatabaseURL)

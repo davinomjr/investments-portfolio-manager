@@ -18,6 +18,7 @@ DATABASE_URL=/data/portfolio.db
 ADDR=         # do NOT set — backend reads Railway's injected PORT via railwayAddr() in config.go
 AUTH_PASSWORD=<bcrypt hash>
 AUTH_JWT_SECRET=<secret>
+MCP_KEY_SHA256=<64 hex characters; unset keeps the connector off>
 IBKR_FLEX_TOKEN=<token>
 IBKR_FLEX_QUERY_ID=<query id>
 CORS_ORIGINS=https://davinomjr.com,https://frontend-production-1e40.up.railway.app
