@@ -168,8 +168,8 @@ func TestMCPNoEchoOfClientText(t *testing.T) {
 			map[string]string{"Mcp-Method": "tools/call", "Mcp-Name": "check_connection", "MCP-Protocol-Version": mcpTestVersion}, http.StatusBadRequest, jsonrpc.CodeInvalidParams},
 		{"meta wrong shape", `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"check_connection","_meta":"` + mcpTestMarker + `"}}`,
 			map[string]string{"Mcp-Method": "tools/call", "Mcp-Name": "check_connection", "MCP-Protocol-Version": mcpTestVersion}, http.StatusBadRequest, jsonrpc.CodeInvalidParams},
-		{"unknown tool", `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"` + mcpTestMarker + `"}}`,
-			map[string]string{"Mcp-Method": "tools/call", "Mcp-Name": mcpTestMarker, "MCP-Protocol-Version": mcpTestVersion}, http.StatusBadRequest, jsonrpc.CodeInvalidParams},
+		{"unknown tool", `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"` + mcpTestMarker + `","_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"c","version":"1"},"io.modelcontextprotocol/clientCapabilities":{}}}}`,
+			map[string]string{"Mcp-Method": "tools/call", "Mcp-Name": mcpTestMarker, "MCP-Protocol-Version": mcpTestVersion}, http.StatusOK, 0},
 		{"mcp-method mismatch", mcpTestToolCall,
 			map[string]string{"Mcp-Method": mcpTestMarker, "Mcp-Name": "check_connection", "MCP-Protocol-Version": mcpTestVersion}, http.StatusBadRequest, mcp.CodeHeaderMismatch},
 		{"mcp-name mismatch", mcpTestToolCall,
@@ -197,6 +197,16 @@ func TestMCPNoEchoOfClientText(t *testing.T) {
 				t.Fatalf("leaks marker: body %q log %q headers %s", rec.Body.String(), logs.String(), headers)
 			}
 		})
+	}
+}
+
+func TestMCPUnknownToolReachesConnector(t *testing.T) {
+	clk := &mcpClock{t: mcpStart}
+	h := limitMCP(connector.New(clk.now, log.New(io.Discard, "", 0)), clk.now)
+	body := `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"` + mcpTestMarker + `","_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"c","version":"1"},"io.modelcontextprotocol/clientCapabilities":{}}}}`
+	rec := mcpPost(h, body, map[string]string{"Mcp-Method": "tools/call", "Mcp-Name": mcpTestMarker, "MCP-Protocol-Version": mcpTestVersion})
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"isError":true`) || !strings.Contains(rec.Body.String(), "unknown tool") {
+		t.Fatalf("status %d, want 200 with the unknown-tool error; body %q", rec.Code, rec.Body.String())
 	}
 }
 
