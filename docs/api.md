@@ -2,7 +2,7 @@
 
 | Method | Path | Description |
 |--------|------|-------------|
-| `ANY` | `/mcp` | MCP connector (MCP). Needs `Authorization: Bearer <key>`; 404 while `MCP_KEY_SHA256` is unset; POST only. Its one tool, `check_connection`, takes no arguments |
+| `ANY` | `/mcp` | MCP connector. Needs `Authorization: Bearer <key>`; 404 while `MCP_KEY_SHA256` is unset; POST only. Its one tool, `check_connection`, takes no arguments |
 | `GET` | `/portfolio` | Aggregated portfolio summary |
 | `GET` | `/positions` | All current positions |
 | `GET` | `/portfolio/history` | Daily portfolio value, invested amount, and value by asset type (`?days=N` optional) |
