@@ -617,7 +617,8 @@ func TestLoginDeviceCookieOpensNoProtectedRoute(t *testing.T) {
 		t.Fatalf("found no protected routes in router.go")
 	}
 	r := newLoginRig(t)
-	device, err := auth.IssueDeviceCookie(testJWTSecret, loginStart, "")
+	// withAuth checks against the real clock, so a value issued at a fixed time would expire and stop the test from failing.
+	device, err := auth.IssueDeviceCookie(testJWTSecret, time.Now(), "")
 	if err != nil {
 		t.Fatalf("issue: %v", err)
 	}
