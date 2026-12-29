@@ -10,6 +10,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"investments-portfolio-manager/backend/internal/textfold"
 )
 
 const placeholder = "[hidden]"
@@ -62,6 +64,15 @@ func Description(s string) Cleaned {
 	segments := strings.Split(strings.TrimSuffix(text, cutMark), placeholder)
 	segments = slices.DeleteFunc(segments, func(seg string) bool { return seg == "" })
 	return Cleaned{Text: text, Segments: segments}
+}
+
+// Matches reports whether one segment holds term, ignoring case and accents. A term that
+// folds to nothing matches nothing.
+func (c Cleaned) Matches(term string) bool {
+	want := textfold.Fold(term)
+	return want != "" && slices.ContainsFunc(c.Segments, func(seg string) bool {
+		return strings.Contains(textfold.Fold(seg), want)
+	})
 }
 
 // cut keeps at most descriptionMax characters and marks what it shortened. A placeholder

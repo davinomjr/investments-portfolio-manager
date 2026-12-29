@@ -121,3 +121,46 @@ func FuzzDescriptionHides(f *testing.F) {
 		}
 	})
 }
+
+func TestMatches(t *testing.T) {
+	const hidden = "de ana.teste@example.com doc 11122233344 chave 0f8fad5b-d9cb-469f-a165-70867728950e"
+	tests := []struct {
+		name string
+		in   string
+		term string
+		want bool
+	}{
+		{"part of placeholder", hidden, "den", false},
+		{"inside of placeholder", hidden, "hidden", false},
+		{"opening bracket", hidden, "[", false},
+		{"closing bracket", hidden, "]", false},
+		{"whole placeholder", hidden, "[hidden]", false},
+		{"real name with the same letters", "Denise 11122233344", "den", true},
+		{"typed placeholder", "x [hidden] y", "hidden", false},
+		{"hidden email", hidden, "ana.teste@example.com", false},
+		{"hidden email domain", hidden, "example", false},
+		{"hidden number", hidden, "11122233344", false},
+		{"part of hidden number", hidden, "222", false},
+		{"hidden key", hidden, "0f8fad5b-d9cb-469f-a165-70867728950e", false},
+		{"part of hidden key", hidden, "d9cb", false},
+		{"real text between hidden ones", hidden, "chave", true},
+		{"across a segment boundary", "ab11122233344cd", "abcd", false},
+		{"across a boundary with its spaces", "de 11122233344 para", "de  para", false},
+		{"ignores case", "Padaria", "PADA", true},
+		{"accent in the text only", "Aplicação", "aplicacao", true},
+		{"accent in the term only", "Aplicacao", "Aplicação", true},
+		{"text past the cap", strings.Repeat("z", 300) + " padaria", "padaria", false},
+		{"cut mark", strings.Repeat("z", 301), "…", false},
+		{"remains of a cut placeholder", strings.Repeat("z", 296) + "11122233344", "[hid", false},
+		{"empty term", "Padaria", "", false},
+		{"only a combining mark", "Padaria", "\u0301", false},
+		{"empty term with nothing real", "11122233344", "", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := Description(tt.in).Matches(tt.term); got != tt.want {
+				t.Errorf("Description(%q).Matches(%q) = %v, want %v", tt.in, tt.term, got, tt.want)
+			}
+		})
+	}
+}
