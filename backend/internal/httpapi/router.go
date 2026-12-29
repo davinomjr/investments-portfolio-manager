@@ -26,8 +26,12 @@ type Server struct {
 }
 
 func New(svc *services.Service, cfg config.Config) http.Handler {
-	gate := newLoginGate(cfg, time.Now, newLoginLog(log.Default(), time.Minute), bcryptCompare(cfg.AuthPassword))
-	return newRouter(svc, cfg, gate)
+	return newRouter(svc, cfg, productionLoginGate(cfg))
+}
+
+// productionLoginGate is the running server's login gate: the real clock, bcrypt and one-minute log sums.
+func productionLoginGate(cfg config.Config) *loginGate {
+	return newLoginGate(cfg, time.Now, newLoginLog(log.Default(), time.Minute), bcryptCompare(cfg.AuthPassword))
 }
 
 // newRouter builds the routes with the given login gate; tests use it to replace the clock, comparison and log.

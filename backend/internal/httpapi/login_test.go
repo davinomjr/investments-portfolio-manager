@@ -607,6 +607,23 @@ func TestLoginSessionAndLogout(t *testing.T) {
 
 var loginRouteLine = regexp.MustCompile(`authed\.HandleFunc\("([A-Z]+) ([^"]+)"`)
 
+// TestLoginProductionGateUsesRealClockAndMinuteWindow inspects what New builds: the clock must move, stay near the real time, and sum refusals per minute.
+func TestLoginProductionGateUsesRealClockAndMinuteWindow(t *testing.T) {
+	gate := productionLoginGate(loginTestCfg)
+	first := gate.now()
+	time.Sleep(2 * time.Millisecond)
+	second := gate.now()
+	if !second.After(first) {
+		t.Errorf("clock did not move: %v then %v", first, second)
+	}
+	if d := time.Since(second); d < 0 || d > time.Minute {
+		t.Errorf("clock is %v away from the real time, want near it", d)
+	}
+	if gate.logs.window != time.Minute {
+		t.Errorf("log window = %v, want 1m0s", gate.logs.window)
+	}
+}
+
 func TestLoginDeviceCookieOpensNoProtectedRoute(t *testing.T) {
 	src, err := os.ReadFile("router.go")
 	if err != nil {
