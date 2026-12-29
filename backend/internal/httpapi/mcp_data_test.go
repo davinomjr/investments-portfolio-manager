@@ -39,8 +39,8 @@ type mcpToolSpec struct {
 	argSets   []map[string]any
 	errorSets []map[string]any
 	markers   []string
-	args      []string
-	defaults  map[string]string
+	// args gives every argument of the tool its default, "" when it has none.
+	args map[string]string
 }
 
 // mcpTarget is the server under test. db is snapshotted for the read-only check;
@@ -113,15 +113,30 @@ func runMCPChecks(tg mcpTarget) []string {
 	return problems
 }
 
-// checkDescription requires every argument and its default to be named in the description.
+// checkDescription requires every argument in the tool's input schema to be listed in
+// its entry and, with its default, named in the description.
 func checkDescription(tl *mcp.Tool, spec mcpToolSpec) []string {
+	schema, ok := tl.InputSchema.(map[string]any)
+	if !ok {
+		return []string{fmt.Sprintf("tool %s has no readable input schema", tl.Name)}
+	}
+	props, ok := schema["properties"].(map[string]any)
+	if !ok && schema["properties"] != nil {
+		return []string{fmt.Sprintf("tool %s has no readable input schema", tl.Name)}
+	}
 	var problems []string
-	for _, a := range spec.args {
+	for a := range props {
+		if _, listed := spec.args[a]; !listed {
+			problems = append(problems, fmt.Sprintf("tool %s entry does not list argument %s", tl.Name, a))
+		}
 		if !strings.Contains(tl.Description, a) {
 			problems = append(problems, fmt.Sprintf("tool %s description does not name argument %s", tl.Name, a))
 		}
 	}
-	for a, def := range spec.defaults {
+	for a, def := range spec.args {
+		if _, taken := props[a]; !taken {
+			problems = append(problems, fmt.Sprintf("tool %s entry lists argument %s it does not take", tl.Name, a))
+		}
 		if !strings.Contains(tl.Description, def) {
 			problems = append(problems, fmt.Sprintf("tool %s description does not name default %s of %s", tl.Name, def, a))
 		}
@@ -314,12 +329,18 @@ func TestMCPChecksPassOnConnectionHandler(t *testing.T) {
 type plantedTool struct {
 	name, desc string
 	handler    mcp.ToolHandler
+	props      []string // argument names in the input schema
 }
 
 func plantedHandler(tools []plantedTool) http.Handler {
 	srv := mcp.NewServer(&mcp.Implementation{Name: "planted", Version: "1"}, nil)
 	for _, tl := range tools {
-		srv.AddTool(&mcp.Tool{Name: tl.name, Description: tl.desc, InputSchema: map[string]any{"type": "object"}}, tl.handler)
+		props := map[string]any{}
+		for _, p := range tl.props {
+			props[p] = map[string]any{"type": "string"}
+		}
+		schema := map[string]any{"type": "object", "properties": props}
+		srv.AddTool(&mcp.Tool{Name: tl.name, Description: tl.desc, InputSchema: schema}, tl.handler)
 	}
 	return mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, &mcp.StreamableHTTPOptions{
 		Stateless:    true,
@@ -382,18 +403,24 @@ func TestMCPChecksReportPlantedCases(t *testing.T) {
 		},
 		{
 			name: "argument missing from description",
-			tool: plantedTool{name: "t", desc: "Returns a summary.", handler: func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			tool: plantedTool{name: "t", desc: "Returns a summary.", props: []string{"month"}, handler: func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 				return plainText("ok"), nil
 			}},
-			spec:  mcpToolSpec{name: "t", args: []string{"month"}},
+			spec:  mcpToolSpec{name: "t", args: map[string]string{"month": ""}},
 			wants: "does not name argument month",
 		},
 		{
+			name:  "entry argument the schema lacks",
+			tool:  plantedTool{name: "t", desc: "Takes a month.", handler: failingOnPage(2)},
+			spec:  mcpToolSpec{name: "t", args: map[string]string{"month": ""}},
+			wants: "lists argument month it does not take",
+		},
+		{
 			name: "default missing from description",
-			tool: plantedTool{name: "t", desc: "Returns a summary.", handler: func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			tool: plantedTool{name: "t", desc: "Takes a limit.", props: []string{"limit"}, handler: func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 				return plainText("ok"), nil
 			}},
-			spec:  mcpToolSpec{name: "t", defaults: map[string]string{"limit": "25"}},
+			spec:  mcpToolSpec{name: "t", args: map[string]string{"limit": "25"}},
 			wants: "does not name default 25",
 		},
 		{
@@ -468,6 +495,18 @@ func TestMCPChecksReportPlantedCases(t *testing.T) {
 			spec:  mcpToolSpec{name: "t"},
 			wants: "log contains marker mkraccountid",
 		},
+		{
+			name:  "schema argument the entry omits",
+			tool:  plantedTool{name: "t", desc: "Takes a month.", props: []string{"month"}, handler: failingOnPage(2)},
+			spec:  mcpToolSpec{name: "t"},
+			wants: "entry does not list argument month",
+		},
+		{
+			name:  "schema argument the description omits",
+			tool:  plantedTool{name: "t", desc: "Returns a summary.", props: []string{"month"}, handler: failingOnPage(2)},
+			spec:  mcpToolSpec{name: "t"},
+			wants: "does not name argument month",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -541,16 +580,15 @@ func TestMCPChecksAllowExpectedFailure(t *testing.T) {
 
 func TestMCPChecksAllowListedMarkersPass(t *testing.T) {
 	d := openMCPTestDB(t)
-	tool := plantedTool{name: "t", desc: "Returns month and limit, with limit 25 by default.", handler: func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	tool := plantedTool{name: "t", desc: "Returns month and limit, with limit 25 by default.", props: []string{"limit", "month"}, handler: func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		return plainText(strings.Join(mcpFakeMarkers[:3], " ")), nil
 	}}
 	problems := runMCPChecks(mcpTarget{
 		handler: plantedHandler([]plantedTool{tool}),
 		specs: []mcpToolSpec{{
-			name:     "t",
-			markers:  mcpFakeMarkers[:3],
-			args:     []string{"limit"},
-			defaults: map[string]string{"limit": "25"},
+			name:    "t",
+			markers: mcpFakeMarkers[:3],
+			args:    map[string]string{"limit": "25", "month": ""},
 		}},
 		db:      d,
 		markers: mcpFakeMarkers,
