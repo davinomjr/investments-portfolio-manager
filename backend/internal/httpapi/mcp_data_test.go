@@ -10,6 +10,8 @@ import (
 	"log"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -53,6 +55,7 @@ type mcpTarget struct {
 	logs     func() string
 	markers  []string
 	outbound func() []string // hosts the server dialed through http.DefaultTransport
+	worker   func() bool     // whether the worker was run
 }
 
 // runMCPChecks returns one line per problem. It never stops early, so a planted
@@ -96,6 +99,13 @@ func runMCPChecks(tg mcpTarget) []string {
 		problems = append(problems, checkDescription(tl, spec)...)
 		problems = append(problems, checkCalls(ctx, cs, tg, tl.Name, spec)...)
 	}
+	// A sync a tool started is still running after the call returns.
+	if err := waitForImports(tg.db); err != nil {
+		problems = append(problems, err.Error())
+	}
+	if tg.worker != nil && tg.worker() {
+		problems = append(problems, "the worker was run")
+	}
 	if tg.outbound != nil {
 		for _, host := range tg.outbound() {
 			problems = append(problems, "outbound request to "+host)
@@ -111,6 +121,27 @@ func runMCPChecks(tg mcpTarget) []string {
 		}
 	}
 	return problems
+}
+
+// waitForImports returns once no import job is running. A nil database has none.
+func waitForImports(d *sql.DB) error {
+	if d == nil {
+		return nil
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		var n int
+		if err := d.QueryRow(`SELECT COUNT(*) FROM import_jobs WHERE status = 'running'`).Scan(&n); err != nil {
+			return fmt.Errorf("count running imports: %w", err)
+		}
+		if n == 0 {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return errors.New("an import job is still running")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }
 
 // checkDescription requires every argument in the tool's input schema to be listed in
@@ -134,7 +165,13 @@ func checkDescription(tl *mcp.Tool, spec mcpToolSpec) []string {
 		}
 	}
 	for a, def := range spec.args {
-		if _, taken := props[a]; !taken {
+		prop, taken := props[a]
+		if p, ok := prop.(map[string]any); ok && p["default"] != nil {
+			if want := fmt.Sprint(p["default"]); def != want {
+				problems = append(problems, fmt.Sprintf("tool %s entry default of %s is %q, schema has %q", tl.Name, a, def, want))
+			}
+		}
+		if !taken {
 			problems = append(problems, fmt.Sprintf("tool %s entry lists argument %s it does not take", tl.Name, a))
 		}
 		if !strings.Contains(tl.Description, def) {
@@ -310,7 +347,9 @@ func TestMCPChecksPassOnConnectionHandler(t *testing.T) {
 		t.Errorf("Pluggy was called")
 	}))
 	t.Cleanup(pluggy.Close)
-	svc := services.New(d, mcpServiceConfig(t, d, pluggy.URL))
+	cfg := mcpServiceConfig(t, d, pluggy.URL)
+	worker := trapWorker(t, &cfg)
+	svc := services.New(d, cfg)
 	h := limitMCP(connector.New(time.Now, log.New(&logs, "", 0), svc), time.Now)
 	problems := runMCPChecks(mcpTarget{
 		handler:  h,
@@ -319,6 +358,7 @@ func TestMCPChecksPassOnConnectionHandler(t *testing.T) {
 		logs:     logs.String,
 		markers:  markers,
 		outbound: refuseOutbound(t),
+		worker:   worker,
 	})
 	if len(problems) > 0 {
 		t.Fatalf("problems: %v", problems)
@@ -329,7 +369,8 @@ func TestMCPChecksPassOnConnectionHandler(t *testing.T) {
 type plantedTool struct {
 	name, desc string
 	handler    mcp.ToolHandler
-	props      []string // argument names in the input schema
+	props      []string       // argument names in the input schema
+	defaults   map[string]any // schema defaults by argument name
 }
 
 func plantedHandler(tools []plantedTool) http.Handler {
@@ -337,7 +378,11 @@ func plantedHandler(tools []plantedTool) http.Handler {
 	for _, tl := range tools {
 		props := map[string]any{}
 		for _, p := range tl.props {
-			props[p] = map[string]any{"type": "string"}
+			prop := map[string]any{"type": "string"}
+			if def, ok := tl.defaults[p]; ok {
+				prop["default"] = def
+			}
+			props[p] = prop
 		}
 		schema := map[string]any{"type": "object", "properties": props}
 		srv.AddTool(&mcp.Tool{Name: tl.name, Description: tl.desc, InputSchema: schema}, tl.handler)
@@ -408,6 +453,13 @@ func TestMCPChecksReportPlantedCases(t *testing.T) {
 			}},
 			spec:  mcpToolSpec{name: "t", args: map[string]string{"month": ""}},
 			wants: "does not name argument month",
+		},
+		{
+			name: "entry default differs from the schema",
+			tool: plantedTool{name: "t", desc: "Takes a limit, 25 or 50.", props: []string{"limit"},
+				defaults: map[string]any{"limit": 50}, handler: failingOnPage(2)},
+			spec:  mcpToolSpec{name: "t", args: map[string]string{"limit": "25"}},
+			wants: "entry default of limit is \"25\", schema has \"50\"",
 		},
 		{
 			name:  "entry argument the schema lacks",
@@ -554,6 +606,64 @@ func TestMCPChecksReportEntryOnEmptyServer(t *testing.T) {
 	}
 }
 
+// trapWorker points the worker settings at a script that records that it ran and
+// then fails. It returns whether it has run.
+func trapWorker(t *testing.T, cfg *config.Config) func() bool {
+	t.Helper()
+	dir := t.TempDir()
+	script := filepath.Join(dir, "worker")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\n: > \"$0.ran\"\nexit 1\n"), 0o700); err != nil {
+		t.Fatalf("write worker script: %v", err)
+	}
+	cfg.WorkerPython, cfg.WorkerDir, cfg.WorkerModule = script, dir, "app.main"
+	return func() bool {
+		_, err := os.Stat(script + ".ran")
+		return err == nil
+	}
+}
+
+func TestMCPChecksReportWorkerRun(t *testing.T) {
+	tests := []struct {
+		name string
+		run  func(context.Context, *services.Service) error
+	}{
+		{
+			name: "run directly",
+			run: func(ctx context.Context, svc *services.Service) error {
+				_ = exec.CommandContext(ctx, svc.Config.WorkerPython).Run() // the script always fails
+				return nil
+			},
+		},
+		{
+			name: "started in the background by an import",
+			run: func(ctx context.Context, svc *services.Service) error {
+				_, err := svc.ImportIBKR(ctx)
+				return err
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			d := openMCPTestDB(t)
+			cfg := mcpServiceConfig(t, d, "")
+			ran := trapWorker(t, &cfg)
+			svc := services.New(d, cfg)
+			tool := plantedTool{name: "t", desc: "Returns a summary.", handler: func(ctx context.Context, _ *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+				return plainText("ok"), tt.run(ctx, svc)
+			}}
+			problems := runMCPChecks(mcpTarget{
+				handler: plantedHandler([]plantedTool{tool}),
+				specs:   []mcpToolSpec{{name: "t"}},
+				db:      d,
+				worker:  ran,
+			})
+			if !slices.Contains(problems, "the worker was run") {
+				t.Fatalf("worker run not reported: %v", problems)
+			}
+		})
+	}
+}
+
 func TestMCPChecksRestoreStandardLogger(t *testing.T) {
 	before := log.Writer()
 	runMCPChecks(mcpTarget{handler: plantedHandler(nil)})
@@ -580,7 +690,7 @@ func TestMCPChecksAllowExpectedFailure(t *testing.T) {
 
 func TestMCPChecksAllowListedMarkersPass(t *testing.T) {
 	d := openMCPTestDB(t)
-	tool := plantedTool{name: "t", desc: "Returns month and limit, with limit 25 by default.", props: []string{"limit", "month"}, handler: func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	tool := plantedTool{name: "t", desc: "Returns month and limit, with limit 25 by default.", props: []string{"limit", "month"}, defaults: map[string]any{"limit": 25}, handler: func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		return plainText(strings.Join(mcpFakeMarkers[:3], " ")), nil
 	}}
 	problems := runMCPChecks(mcpTarget{
@@ -801,7 +911,8 @@ func markColumn(t *testing.T, conn *sql.Conn, table, column, marker string, valu
 	}
 }
 
-// mcpServiceConfig scopes the reader to the items the seeded accounts belong to.
+// mcpServiceConfig scopes the reader to the items the seeded accounts belong to and
+// sets fake credentials.
 func mcpServiceConfig(t *testing.T, d *sql.DB, pluggyURL string) config.Config {
 	t.Helper()
 	rows, err := d.Query(`SELECT DISTINCT item_id FROM accounts`)
@@ -809,7 +920,10 @@ func mcpServiceConfig(t *testing.T, d *sql.DB, pluggyURL string) config.Config {
 		t.Fatalf("items: %v", err)
 	}
 	defer rows.Close()
-	cfg := config.Config{PluggyBaseURL: pluggyURL}
+	cfg := config.Config{
+		PluggyBaseURL: pluggyURL, PluggyClientID: "fake-client", PluggyClientSecret: "fake-secret",
+		IBKRFlexToken: "fake-token", IBKRFlexQueryID: "fake-query",
+	}
 	for rows.Next() {
 		var id string
 		if err := rows.Scan(&id); err != nil {
