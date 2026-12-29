@@ -16,6 +16,10 @@ backend/uploads/
 backend/data-cache/
 tasks/
 
+# Compiled Go binary once committed by mistake; anchored so other api paths stay tracked
+/backend/api
+!/backend/api/
+
 # Env files at any depth, any case; example env files stay tracked
 .[eE][nN][vV]*
 *.[eE][nN][vV]
