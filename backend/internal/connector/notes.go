@@ -22,7 +22,6 @@ const (
 	noteSyncRunning      = "A sync is running. The data stops at %s and may change."
 	noteUnhealthy        = "%d connection(s) need attention; their data may be incomplete."
 	dateUnknown          = "an unknown date"
-	dateTimeLayout       = "02 Jan 2006 15:04 (Brazil time)"
 	dateOnlyLayout       = "02 Jan 2006 (Brazil time)"
 )
 
@@ -95,17 +94,15 @@ func warningNote(code models.CashflowWarningCode) string {
 	return noteUnknownWarning
 }
 
-// stopsAt formats the date the data stops at in Brazil time. The app sends an instant or a calendar
-// date; an instant is shown in UTC-3, so one just after midnight UTC is still the day before.
+// stopsAt formats the date the data stops at. The app sends a Brazil calendar day as 2006-01-02,
+// so it is shown as written, with no zone conversion.
 func stopsAt(s *string) string {
 	if s == nil {
 		return dateUnknown
 	}
-	if t, err := time.Parse(time.RFC3339, *s); err == nil {
-		return t.In(brt).Format(dateTimeLayout)
+	d, err := time.Parse(dateLayout, *s)
+	if err != nil {
+		return dateUnknown
 	}
-	if d, err := time.Parse(dateLayout, *s); err == nil {
-		return d.Format(dateOnlyLayout)
-	}
-	return dateUnknown
+	return d.Format(dateOnlyLayout)
 }

@@ -59,14 +59,14 @@ func TestMCPSyncNotes(t *testing.T) {
 			want:   []string{"The data is stale. It stops at an unknown date."},
 		},
 		{
-			name:   "instant just after UTC midnight is the previous day in Brazil",
-			status: models.CashflowStatus{Stale: true, DataStopsAt: strPtr("2026-12-29T02:30:00Z")},
-			want:   []string{"The data is stale. It stops at 28 Dec 2026 23:30 (Brazil time)."},
+			name:   "last day of the year is shown as the Brazil day it is",
+			status: models.CashflowStatus{Stale: true, DataStopsAt: strPtr("2026-12-31")},
+			want:   []string{"The data is stale. It stops at 31 Dec 2026 (Brazil time)."},
 		},
 		{
-			name:   "instant after noon UTC keeps its day",
-			status: models.CashflowStatus{Stale: true, DataStopsAt: strPtr("2026-12-29T15:00:00Z")},
-			want:   []string{"The data is stale. It stops at 29 Dec 2026 12:00 (Brazil time)."},
+			name:   "instant form is refused, not converted",
+			status: models.CashflowStatus{Stale: true, DataStopsAt: strPtr("2026-12-29T02:30:00Z")},
+			want:   []string{"The data is stale. It stops at an unknown date."},
 		},
 		{
 			name: "several states give one note each, in order",
@@ -85,8 +85,8 @@ func TestMCPSyncNotes(t *testing.T) {
 			name: "app messages never come out",
 			status: models.CashflowStatus{
 				Failed:         true,
-				LastTerminal:   &models.CashflowLastTerminal{Detail: "MARKER-DETAIL"},
-				UnhealthyItems: []models.CashflowUnhealthyItem{{Name: "MARKER-NAME", Reason: "MARKER-REASON"}},
+				LastTerminal:   &models.CashflowLastTerminal{Detail: "markerEcho"},
+				UnhealthyItems: []models.CashflowUnhealthyItem{{Name: "markerFoxtrot", Reason: "markerGolf"}},
 			},
 			want: []string{
 				"The last sync failed. The data stops at an unknown date and may be incomplete.",
@@ -156,16 +156,16 @@ func TestMCPWarningNotesDistinctAndNoMarkers(t *testing.T) {
 		{
 			name: "same code twice gives one note",
 			ws: []models.CashflowWarning{
-				{Code: models.CashflowWarningReserveMissing, Message: "MARKER-1"},
-				{Code: models.CashflowWarningReserveMissing, Message: "MARKER-2", Count: intPtr(4)},
+				{Code: models.CashflowWarningReserveMissing, Message: "markerAlpha"},
+				{Code: models.CashflowWarningReserveMissing, Message: "markerBravo", Count: intPtr(4)},
 			},
 			want: []string{"No reserve is set, so the reserve figure is missing."},
 		},
 		{
 			name: "messages and counts never come out",
 			ws: []models.CashflowWarning{
-				{Code: models.CashflowWarningUnparsedDates, Message: "MARKER-3", Count: intPtr(7)},
-				{Code: models.CashflowWarningRuleSkipped, Message: "MARKER-4 rule text"},
+				{Code: models.CashflowWarningUnparsedDates, Message: "markerCharlie", Count: intPtr(7)},
+				{Code: models.CashflowWarningRuleSkipped, Message: "markerDelta rule text"},
 			},
 			want: []string{
 				"Some rows have dates that could not be read, so they are left out of months.",
@@ -180,7 +180,7 @@ func TestMCPWarningNotesDistinctAndNoMarkers(t *testing.T) {
 				t.Fatalf("warningNotes() = %q, want %q", got, tt.want)
 			}
 			for _, n := range got {
-				if strings.Contains(n, "MARKER") {
+				if strings.Contains(n, "marker") {
 					t.Fatalf("note %q carries an app message", n)
 				}
 			}
