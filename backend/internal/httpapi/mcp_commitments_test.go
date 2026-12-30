@@ -286,6 +286,7 @@ func TestMCPCommitmentsSharedChecksWithCommittedRows(t *testing.T) {
 			markers: append([]string{mcpMarker("accounts", "name")}, category...)},
 		mcpTransactionsSpec(t),
 		mcpPositionsSpec(),
+		mcpLotsSpec(),
 	)
 	mcpAddCommitted(t, tg.db, mcpFutureDates(t))
 	if problems := runMCPChecks(tg); len(problems) > 0 {

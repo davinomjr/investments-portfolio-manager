@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"investments-portfolio-manager/backend/internal/models"
+	"investments-portfolio-manager/backend/internal/redact"
 )
 
 // One statement, so a sync that writes while we read can't make every lot look unseen.
@@ -20,6 +21,53 @@ const connectorAllLotsSQL = `SELECT item_id, name, issuer, amount_original, bala
 var connectorLotGroups = []models.LotGroup{
 	models.LotsActive, models.LotsActiveNoDueDate, models.LotsWithdrawn,
 	models.LotsOtherStatus, models.LotsNotInLatestSync,
+}
+
+// DepositList reads the sync state, then the deposits, then checks them against the positions.
+func (s *Service) DepositList(ctx context.Context) (models.DepositList, error) {
+	var none models.DepositList
+	// Before the lots, so the sync state never claims to be newer than they are.
+	syncs, err := s.InvestmentSyncs(ctx)
+	if err != nil {
+		return none, err
+	}
+	groups, err := s.FixedIncomeLots(ctx)
+	if err != nil {
+		return none, err
+	}
+	rows, err := s.readPositionRows(ctx)
+	if err != nil {
+		return none, fmt.Errorf("query positions: %w", err)
+	}
+	rows = slices.DeleteFunc(rows, func(r positionRow) bool {
+		return r.pos.AssetType != connectorFixedIncomeType && r.pos.AssetType != connectorTreasuryType
+	})
+	// With no deposit and no deposit-based position, there is nothing to be out of date.
+	syncs.LotsMayBeOutdated = syncs.LotsMayBeOutdated &&
+		(len(rows) > 0 || slices.ContainsFunc(groups, func(g models.LotList) bool { return len(g.Lots) > 0 }))
+	out := models.DepositList{Syncs: syncs, Groups: groups}
+	if !syncs.LotsMayBeOutdated {
+		if out.SomeMayBeMissing, err = s.depositsMissing(ctx, rows); err != nil {
+			return none, err
+		}
+	}
+	return out, nil
+}
+
+// depositsMissing reports whether a position has no counted lot, or lots that don't add up to
+// it. A typed average is not the lots' sum, so it is only checked for having a lot.
+func (s *Service) depositsMissing(ctx context.Context, rows []positionRow) (bool, error) {
+	lots, err := s.countedDeposits(ctx, rows)
+	if err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(rows, func(r positionRow) bool {
+		p, originals := r.pos, lots[r.pos.Ticker]
+		if len(originals) == 0 {
+			return true
+		}
+		return !p.AvgPriceManual && depositsReason(p.Quantity, p.Quantity*p.AvgPrice, originals) == models.CostDepositsDoNotAddUp
+	}), nil
 }
 
 // FixedIncomeLots returns every group, empty ones too, with the deposits of the
@@ -48,6 +96,7 @@ func (s *Service) FixedIncomeLots(ctx context.Context) ([]models.LotList, error)
 		if !slices.Contains(items, itemID) {
 			continue
 		}
+		lot.Product, lot.Issuer, lot.Index = redact.Name(lot.Product), redact.Name(lot.Issuer), redact.Name(lot.Index)
 		lot.AmountApplied, lot.CurrentBalance = connectorNumber(original), connectorNumber(balance)
 		lot.ZeroBalance = balance.Valid && balance.Float64 == 0
 		lot.Rate, lot.FixedAnnualRate = connectorNumber(rate), connectorNumber(fixedRate)

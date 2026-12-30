@@ -29,6 +29,10 @@ const (
 	lotStatusActive = "ACTIVE"
 	lotRateType     = "CDI"
 	lotSubtype      = "CDB"
+	lotStatusGone   = "TOTAL_WITHDRAWAL"
+	lotStatusOther  = "PENDING"
+	// Within the two months a deposit counts as falling due soon.
+	lotDueSoonDays = 30
 
 	investmentJobSQL = `INSERT INTO import_jobs(source, status, detail, created_at, updated_at) VALUES(?, ?, ?, ?, ?)`
 	assetSQL         = `INSERT INTO assets(ticker, asset_type, currency) VALUES(?, ?, ?)`
@@ -67,6 +71,8 @@ const (
 	tickerLCI        = "LCIFAKEBANK"
 	tickerNoOriginal = "CDBFAKENOORIGINAL"
 	tickerMixed      = "CDBFAKEMIXED"
+	// Its deposits are no longer held, so it has an asset and no position.
+	tickerRedeemed = "CDBFAKEREDEEMED"
 )
 
 // fakePosition is one holding. A zero last means no stored price, and a zero
@@ -82,7 +88,9 @@ type fakePosition struct {
 type fakeLot struct {
 	id, item, ticker, status string
 	original, balance        float64
-	finished                 bool
+	finished, noDue          bool
+	// Zero means the usual due date, two years out.
+	dueDays int
 }
 
 func fakePositions() []fakePosition {
@@ -119,14 +127,16 @@ func fakeLots() []fakeLot {
 		{id: "fake-lot-td-1", item: fakeItemBank, ticker: tickerTreasury, status: lotStatusActive, original: 3000.00, balance: 3300.00},
 		{id: "fake-lot-td-2", item: fakeItemBank, ticker: tickerTreasury, status: lotStatusActive, original: 4000.55, balance: 4165.50},
 		{id: "fake-lot-cdb-1", item: fakeItemBank, ticker: tickerCDB, status: lotStatusActive, original: 5000.00, balance: 5600.00},
-		{id: "fake-lot-cdb-2", item: fakeItemCard, ticker: tickerCDB, status: lotStatusActive, original: 3000.00, balance: 3300.00},
+		{id: "fake-lot-cdb-2", item: fakeItemCard, dueDays: lotDueSoonDays, ticker: tickerCDB, status: lotStatusActive, original: 3000.00, balance: 3300.00},
 		// These three are not part of the position.
 		{id: "fake-lot-cdb-unlinked", item: fakeItemUnlinked, ticker: tickerCDB, status: lotStatusActive, original: 700.00, balance: 710.00},
 		{id: "fake-lot-cdb-skipped", item: fakeItemProvider, ticker: tickerCDB, status: lotStatusActive, original: 900.00, balance: 910.00},
 		{id: "fake-lot-cdb-finished", item: fakeItemBank, ticker: tickerCDB, status: lotStatusActive, original: 1100.00, balance: 1150.00, finished: true},
-		{id: "fake-lot-lci-empty-status", item: fakeItemBank, ticker: tickerLCI, original: 1200.00, balance: 1260.00},
+		{id: "fake-lot-lci-empty-status", item: fakeItemBank, noDue: true, ticker: tickerLCI, original: 1200.00, balance: 1260.00},
 		{id: "fake-lot-no-original", item: fakeItemBank, ticker: tickerNoOriginal, status: lotStatusActive, balance: 2100.00},
 		{id: "fake-lot-mixed", item: fakeItemBank, ticker: tickerMixed, status: lotStatusActive, original: 1000.00, balance: 1080.00},
+		{id: "fake-lot-withdrawn", item: fakeItemBank, ticker: tickerRedeemed, status: lotStatusGone, original: 400.00},
+		{id: "fake-lot-pending", item: fakeItemBank, ticker: tickerRedeemed, status: lotStatusOther, original: 250.00, balance: 250.00},
 	}
 }
 
@@ -184,6 +194,9 @@ func addInvestments(ctx context.Context, database *sql.DB, now time.Time) error 
 			return err
 		}
 	}
+	if _, err := exec(assetSQL, tickerRedeemed, holdingFixedIncome, fakeCurrency); err != nil {
+		return err
+	}
 	today := now.In(brt)
 	issued := today.AddDate(-1, 0, 0).Format(time.DateOnly)
 	due := today.AddDate(2, 0, 0).Format(time.DateOnly)
@@ -196,7 +209,14 @@ func addInvestments(ctx context.Context, database *sql.DB, now time.Time) error 
 		if l.finished {
 			synced = now.Add(-finishedLotAge)
 		}
-		if _, err := exec(lotSQL, l.id, l.item, l.ticker, l.ticker, lotSubtype, fakeBankName, issued, due,
+		lotDue := due
+		switch {
+		case l.noDue:
+			lotDue = ""
+		case l.dueDays > 0:
+			lotDue = today.AddDate(0, 0, l.dueDays).Format(time.DateOnly)
+		}
+		if _, err := exec(lotSQL, l.id, l.item, l.ticker, l.ticker, lotSubtype, fakeBankName, issued, lotDue,
 			original, l.balance, l.balance, 100.0, lotRateType, l.status, stamp(synced)); err != nil {
 			return err
 		}
