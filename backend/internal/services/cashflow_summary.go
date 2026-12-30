@@ -30,6 +30,12 @@ func (s *Service) CashflowSummary(ctx context.Context) (models.CashflowSummary, 
 	if err != nil {
 		return models.CashflowSummary{}, err
 	}
+	return s.summaryFrom(ctx, d, raw)
+}
+
+// summaryFrom builds the summary from one snapshot. The other loaders read on their own,
+// as before.
+func (s *Service) summaryFrom(ctx context.Context, d cashflowData, raw map[cashflowAccountMonth]cashflowSum) (models.CashflowSummary, error) {
 	rows := d.classifyAll()
 	if err := cashflowSummaryGate(rows, raw); err != nil {
 		return models.CashflowSummary{}, err

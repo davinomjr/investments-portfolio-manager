@@ -31,7 +31,11 @@ func (d cashflowData) averageWindow() []string {
 // spendingAverages averages spending over the last full months, up to cashflowAverageMonths.
 // A full month with no summary counts as zero spending.
 func (d cashflowData) spendingAverages(summaries map[string]cashflowMonthSummary) cashflowAverages {
-	months := d.averageWindow()
+	return spendingAveragesOver(d.averageWindow(), summaries)
+}
+
+// spendingAveragesOver applies the page's averaging rules to any list of months.
+func spendingAveragesOver(months []string, summaries map[string]cashflowMonthSummary) cashflowAverages {
 	n := len(months)
 	out := cashflowAverages{MonthsUsed: n, Months: months, CategoryCents: map[string]int64{}}
 	if n == 0 {
