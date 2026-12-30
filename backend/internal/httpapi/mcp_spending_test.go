@@ -169,8 +169,10 @@ func mcpPageCategoryMonth(t *testing.T, h http.Handler, cfg config.Config, month
 }
 
 func TestMCPSpendingByCategoryEqualsSummaryPage(t *testing.T) {
+	t.Parallel()
 	for _, scenario := range mcpFakeScenarios(t) {
 		t.Run(string(scenario), func(t *testing.T) {
+			t.Parallel()
 			h, cfg := mcpScenarioHandler(t, scenario)
 			tool, page := mcpSpendingAndPage(t, h, cfg)
 			// Without data the comparison would pass while looking at nothing.

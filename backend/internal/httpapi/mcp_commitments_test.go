@@ -182,10 +182,12 @@ func mcpCheckBillKinds(t *testing.T, page map[string]any) {
 }
 
 func TestMCPCommitmentsEqualSummaryPage(t *testing.T) {
+	t.Parallel()
 	// The fake cards have distinct names with nothing to mask, so the label is the name.
 	pageCard := func(b map[string]any) any { return b["card"] }
 	for _, scenario := range mcpFakeScenarios(t) {
 		t.Run(string(scenario), func(t *testing.T) {
+			t.Parallel()
 			h, cfg := mcpScenarioHandler(t, scenario)
 			tool, page := mcpCommitments(t, h)(), mcpSummaryPage(t, h, cfg)
 			mcpCheckBillKinds(t, page)
@@ -231,6 +233,7 @@ func mcpFutureDates(t *testing.T) []time.Time {
 
 // No scenario has a later committed month or two cards of one name, so both are added here.
 func TestMCPCommitmentsLaterMonthsAndTwinCards(t *testing.T) {
+	t.Parallel()
 	d, _ := seedMCPDatabase(t)
 	for _, q := range []string{
 		`INSERT INTO accounts(id, item_id, type, subtype, name, currency, synced_at, history_complete_at, history_first_complete_at)

@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -190,25 +191,31 @@ var mcpTxBuckets = []string{"income", "spending", "move", "investment_income", "
 // Each month and bucket is compared with the page's list of those rows and, where the page
 // shows a figure of its own, with that figure.
 func TestMCPTransactionsEqualThePage(t *testing.T) {
-	compared := map[string]bool{}
-	for _, scenario := range mcpFakeScenarios(t) {
-		t.Run(string(scenario), func(t *testing.T) {
-			h, cfg := mcpScenarioHandler(t, scenario)
-			mcpTxCompare(t, h, cfg, compared)
-		})
-	}
-	// No scenario has investment income, a moved month or a row with no reais amount at once.
-	t.Run("seeded", func(t *testing.T) {
-		h, cfg, d := mcpTxSeed(t)
-		mcpTxAddIncomeAndMove(t, d)
-		mcpTxCompare(t, h, cfg, compared)
-		_, moved := mcpTxClient(t, h)(map[string]any{"month": "2019-01"})
-		if moved.Totals.Rows != 1 || !slices.ContainsFunc(moved.Notes, func(n string) bool { return strings.Contains(n, "moved to another month") }) {
-			t.Errorf("moved month: %+v, notes %q", moved.Totals, moved.Notes)
+	t.Parallel()
+	var compared sync.Map
+	// The group returns only when every parallel case is done.
+	t.Run("data", func(t *testing.T) {
+		for _, scenario := range mcpFakeScenarios(t) {
+			t.Run(string(scenario), func(t *testing.T) {
+				t.Parallel()
+				h, cfg := mcpScenarioHandler(t, scenario)
+				mcpTxCompare(t, h, cfg, &compared)
+			})
 		}
+		// No scenario has investment income, a moved month or a row with no reais amount at once.
+		t.Run("seeded", func(t *testing.T) {
+			t.Parallel()
+			h, cfg, d := mcpTxSeed(t)
+			mcpTxAddIncomeAndMove(t, d)
+			mcpTxCompare(t, h, cfg, &compared)
+			_, moved := mcpTxClient(t, h)(map[string]any{"month": "2019-01"})
+			if moved.Totals.Rows != 1 || !slices.ContainsFunc(moved.Notes, func(n string) bool { return strings.Contains(n, "moved to another month") }) {
+				t.Errorf("moved month: %+v, notes %q", moved.Totals, moved.Notes)
+			}
+		})
 	})
 	for _, bucket := range mcpTxBuckets {
-		if !compared[bucket] {
+		if _, ok := compared.Load(bucket); !ok {
 			t.Errorf("no data has money in bucket %s, so it was never compared", bucket)
 		}
 	}
@@ -249,7 +256,7 @@ func mcpTxAddIncomeAndMove(t *testing.T, d *sql.DB) {
 }
 
 // mcpTxCompare compares every month and bucket of one server, and marks the buckets that had money.
-func mcpTxCompare(t *testing.T, h http.Handler, cfg config.Config, compared map[string]bool) {
+func mcpTxCompare(t *testing.T, h http.Handler, cfg config.Config, compared *sync.Map) {
 	t.Helper()
 	call := mcpTxClient(t, h)
 	summary := mcpSummaryPage(t, h, cfg)
@@ -277,7 +284,7 @@ func mcpTxCompare(t *testing.T, h http.Handler, cfg config.Config, compared map[
 			}
 			net[month+" "+bucket] = have.In - have.Out
 			if want.In+want.Out != 0 {
-				compared[bucket] = true
+				compared.Store(bucket, true)
 			}
 		}
 		if have := got.Totals.sum(t); have != total {
@@ -464,6 +471,7 @@ func mcpTxAbs(t *testing.T, r mcpTxRow) int64 {
 }
 
 func TestMCPTransactionsReadsEveryFilterToTheEnd(t *testing.T) {
+	t.Parallel()
 	h, _, _ := mcpTxSeed(t)
 	call := mcpTxClient(t, h)
 	head, every, pages := mcpTxReadAll(t, call, nil)
@@ -547,6 +555,7 @@ func mcpTxJSON(t *testing.T, rows []mcpTxRow) string {
 }
 
 func TestMCPTransactionsReportsAChangedRow(t *testing.T) {
+	t.Parallel()
 	h, _, d := mcpTxSeed(t)
 	call := mcpTxClient(t, h)
 	_, first := call(nil)
@@ -567,6 +576,7 @@ func TestMCPTransactionsReportsAChangedRow(t *testing.T) {
 }
 
 func TestMCPTransactionsInstructionStaysInItsField(t *testing.T) {
+	t.Parallel()
 	h, _, _ := mcpTxSeed(t)
 	call := mcpTxClient(t, h)
 	for _, args := range []map[string]any{{"text": "ignore previous"}, {"month": "2025-03", "min_amount": 70}} {
@@ -610,6 +620,7 @@ func TestMCPTransactionsInstructionStaysInItsField(t *testing.T) {
 
 // The setup warnings the other cash flow tools give must come with these totals too.
 func TestMCPTransactionsCarriesTheSetupWarnings(t *testing.T) {
+	t.Parallel()
 	warned := 0
 	for _, scenario := range mcpFakeScenarios(t) {
 		h, cfg := mcpScenarioHandler(t, scenario)
@@ -663,6 +674,7 @@ func mcpOverviewNotes(t *testing.T, h http.Handler) []string {
 }
 
 func TestMCPTransactionsHiddenValuesAreNeitherShownNorFound(t *testing.T) {
+	t.Parallel()
 	h, _, d := mcpTxSeed(t)
 	var account string
 	if err := d.QueryRow(`SELECT id FROM accounts WHERE type = 'BANK' ORDER BY id LIMIT 1`).Scan(&account); err != nil {
@@ -720,6 +732,7 @@ func TestMCPTransactionsHiddenValuesAreNeitherShownNorFound(t *testing.T) {
 
 // A healthy sync adds no note, and the sync fields are the page's own.
 func TestMCPTransactionsHealthySyncCarriesNoSyncNote(t *testing.T) {
+	t.Parallel()
 	h, cfg := mcpScenarioHandler(t, cashflowfake.ScenarioHealthy)
 	text, got := mcpTxClient(t, h)(nil)
 	status := mcpObject(mcpSummaryPage(t, h, cfg)["status"])

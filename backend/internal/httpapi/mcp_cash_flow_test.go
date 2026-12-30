@@ -93,10 +93,7 @@ func mcpScenarioHandler(t *testing.T, scenario cashflowfake.Scenario, omit ...st
 		t.Fatalf("today: %v", err)
 	}
 	path := filepath.Join(t.TempDir(), "scenario.db")
-	built, err := cashflowfake.Build(ctx, cashflowfake.Options{DBPath: path, Today: today})
-	if err != nil {
-		t.Fatalf("build: %v", err)
-	}
+	built := mcpBuildFake(t, path, today)
 	database, err := db.OpenSQLite(path)
 	if err != nil {
 		t.Fatalf("open: %v", err)
@@ -450,8 +447,10 @@ func mcpCheckHasData(t *testing.T, tool map[string]any) {
 }
 
 func TestMCPCashFlowOverviewEqualsSummaryPage(t *testing.T) {
+	t.Parallel()
 	for _, scenario := range mcpFakeScenarios(t) {
 		t.Run(string(scenario), func(t *testing.T) {
+			t.Parallel()
 			h, cfg := mcpScenarioHandler(t, scenario)
 			tool, page := mcpOverviewAndPage(t, h, cfg)
 			mcpCheckHasData(t, tool)
@@ -467,6 +466,7 @@ func TestMCPCashFlowOverviewEqualsSummaryPage(t *testing.T) {
 
 // Every scenario has all its figures, so the unknown ones need settings taken away.
 func TestMCPCashFlowOverviewKeepsPageNulls(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name  string
 		omit  string
@@ -478,6 +478,7 @@ func TestMCPCashFlowOverviewKeepsPageNulls(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			h, cfg := mcpScenarioHandler(t, cashflowfake.ScenarioHealthy, tt.omit)
 			tool, page := mcpOverviewAndPage(t, h, cfg)
 			for _, field := range tt.nulls {
