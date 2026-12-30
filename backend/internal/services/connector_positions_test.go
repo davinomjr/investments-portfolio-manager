@@ -459,3 +459,57 @@ func TestConnectorPositionMissingSyncsAreReadBeforePositions(t *testing.T) {
 		t.Fatal("the positions query was never seen")
 	}
 }
+
+func TestConnectorPositionDayChangeNeedsACurrentPrice(t *testing.T) {
+	cases := []struct {
+		name string
+		// synced is the price a sync writes over PETR4's stored one, keeping its previous close.
+		synced float64
+		last   float64
+	}{
+		{"stored price", 0, 25},
+		{"price replaced by a sync", 30, 30},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			petr := positionsQuoteBody("25", "20")
+			down := false
+			svc, _ := positionsService(t, map[string]func() (int, string){
+				"/chart/PETR4.SA": func() (int, string) {
+					if down {
+						return 500, ""
+					}
+					return petr()
+				},
+				"/chart/VALE3.SA": positionsQuoteBody("44", "40"),
+			})
+			clock := newConnectorClock(svc, connectorStart)
+			connectorInsertPosition(t, svc, connectorCostPosition{"PETR4", "stock", "pluggy", 1, 10, false})
+			connectorInsertPosition(t, svc, connectorCostPosition{"VALE3", "stock", "pluggy", 1, 10, false})
+			current, _ := readValued(t, svc)
+			if change := current["PETR4"].DayChangePct; change == nil || *change != 25 {
+				t.Fatalf("day change while current=%v want 25", change)
+			}
+
+			if c.synced > 0 {
+				holding := models.HoldingPayload{Ticker: "PETR4", AssetType: "stock", Quantity: 1, AveragePrice: 10, LastPrice: c.synced}
+				if err := svc.upsertHoldingsMode(context.Background(), []models.HoldingPayload{holding}, "pluggy", false); err != nil {
+					t.Fatal(err)
+				}
+			}
+			down = true
+			// Past the price cache.
+			clock.set(connectorStart.Add(2 * time.Minute))
+			got, _ := readValued(t, svc)
+
+			old := got["PETR4"]
+			if !old.PriceOld || old.LastPrice == nil || *old.LastPrice != c.last || old.DayChangePct != nil {
+				t.Errorf("old price: got %s want last %v, old, no day change", positionsShown(t, old), c.last)
+			}
+			fresh := got["VALE3"]
+			if fresh.PriceOld || fresh.DayChangePct == nil || *fresh.DayChangePct != 10 {
+				t.Errorf("current price: got %s want day change 10", positionsShown(t, fresh))
+			}
+		})
+	}
+}

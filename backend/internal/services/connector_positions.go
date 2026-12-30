@@ -63,8 +63,9 @@ func (s *Service) ValuedPositions(ctx context.Context) (models.ValuedPositions, 
 			}
 			s.datePrice(&p, quotes[page.Ticker])
 		}
-		// The table has no earlier price, so the page's change is not a real one.
-		if page.AssetType == connectorTreasuryType {
+		// The table has no earlier price, and a sync replaces a stored price but not its previous
+		// close, so in both cases the page's change may not be a real one.
+		if page.AssetType == connectorTreasuryType || p.PriceOld {
 			p.DayChangePct = nil
 		}
 		if p.MissingFromLatestSync, err = missingFromSync(syncs, page.Source, page.LastUpdated); err != nil {
