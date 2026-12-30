@@ -55,6 +55,9 @@ func isQuotableAssetType(t string) bool {
 // the last stored quote (or left missing) before the provider is tried again.
 const quoteFailureBackoff = 30 * time.Minute
 
+// yahooChartURL takes the symbol. The price and rate addresses are variables so a build can replace them with -ldflags -X.
+var yahooChartURL = "https://query1.finance.yahoo.com/v8/finance/chart/%s?interval=1d&range=1d"
+
 // yahooSymbolOverrides maps tickers that don't resolve under the default
 // suffix rule to the symbol Yahoo expects. European UCITS ETFs held via
 // IBKR are the main case (e.g., VUAA is listed on London as VUAA.L).
@@ -143,12 +146,12 @@ func (s *Service) recentlyFailed(ticker string) bool {
 	s.quotesMu.RLock()
 	defer s.quotesMu.RUnlock()
 	at, ok := s.quoteFailures[ticker]
-	return ok && time.Since(at) < quoteFailureBackoff
+	return ok && s.pluggyNow().Sub(at) < quoteFailureBackoff
 }
 
 func (s *Service) markQuoteFailed(ticker string) {
 	s.quotesMu.Lock()
-	s.quoteFailures[ticker] = time.Now()
+	s.quoteFailures[ticker] = s.pluggyNow()
 	s.quotesMu.Unlock()
 }
 
@@ -159,7 +162,7 @@ func (s *Service) lookupCachedQuote(ticker string) (Quote, bool) {
 	if !ok {
 		return Quote{}, false
 	}
-	if time.Since(entry.cachedAt) > s.Config.QuotesTTL {
+	if s.pluggyNow().Sub(entry.cachedAt) > s.Config.QuotesTTL {
 		return Quote{}, false
 	}
 	return entry.quote, true
@@ -188,7 +191,7 @@ func (s *Service) loadDBQuote(ctx context.Context, assetID int64, ticker string)
 
 func (s *Service) storeQuote(ctx context.Context, assetID int64, q Quote) {
 	s.quotesMu.Lock()
-	s.quotesCache[q.Ticker] = quoteCacheEntry{quote: q, cachedAt: time.Now()}
+	s.quotesCache[q.Ticker] = quoteCacheEntry{quote: q, cachedAt: s.pluggyNow()}
 	delete(s.quoteFailures, q.Ticker)
 	s.quotesMu.Unlock()
 
@@ -290,7 +293,7 @@ func (s *Service) fetchYahooQuote(ctx context.Context, ticker, currency, assetTy
 }
 
 func (s *Service) fetchYahooSymbol(ctx context.Context, ticker, symbol string) (Quote, error) {
-	url := fmt.Sprintf("https://query1.finance.yahoo.com/v8/finance/chart/%s?interval=1d&range=1d", symbol)
+	url := fmt.Sprintf(yahooChartURL, symbol)
 
 	reqCtx, cancel := context.WithTimeout(ctx, s.Config.QuotesHTTPTimeout)
 	defer cancel()
@@ -336,6 +339,6 @@ func (s *Service) fetchYahooSymbol(ctx context.Context, ticker, symbol string) (
 		LastPrice:     meta.RegularMarketPrice,
 		PreviousClose: prev,
 		Currency:      meta.Currency,
-		FetchedAt:     time.Now(),
+		FetchedAt:     s.pluggyNow(),
 	}, nil
 }
