@@ -6,11 +6,16 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strings"
 
 	"investments-portfolio-manager/backend/internal/models"
 )
 
 const connectorFixedIncomeType = "fixed_income"
+
+// Only the broker import writes these asset types. A source of ibkr is not enough: restoring
+// a removed dollar position sets it too, with the last price as the average.
+const connectorBrokerTypePrefix = "international_"
 
 const connectorLatestLotsSQL = `SELECT position_ticker, item_id, status, amount_original, amount, balance
 	FROM fixed_income_lots WHERE synced_at = (SELECT MAX(synced_at) FROM fixed_income_lots)`
@@ -46,7 +51,7 @@ func (s *Service) positionCosts(ctx context.Context, rows []positionRow) ([]posi
 		switch {
 		case p.AvgPriceManual:
 			reason = models.CostReal
-		case p.Source == connectorIBKRSource:
+		case p.Source == connectorIBKRSource && strings.HasPrefix(p.AssetType, connectorBrokerTypePrefix):
 			// The broker import stores a missing cost as 0.
 			if !(cost > 0) {
 				reason = models.CostMissingFromBroker

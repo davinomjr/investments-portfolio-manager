@@ -5,6 +5,7 @@ import (
 	"math"
 	"testing"
 
+	"investments-portfolio-manager/backend/internal/config"
 	"investments-portfolio-manager/backend/internal/models"
 )
 
@@ -229,7 +230,7 @@ func TestConnectorCostWithOutdatedLots(t *testing.T) {
 		{"Tesouro", connectorCostPosition{"CDB", "government_bond", "pluggy", 1, 1000, false}, "2041-03-15T09:59:59Z", 0, models.CostDepositsOutdated},
 		{"written as the sync started", connectorCostPosition{"CDB", "fixed_income", "pluggy", 1, 1000, false}, "2041-03-15T10:00:00Z", 1000, models.CostReal},
 		{"typed average", connectorCostPosition{"CDB", "fixed_income", "pluggy", 1, 1000, true}, connectorOlderSync, 1000, models.CostReal},
-		{"IBKR", connectorCostPosition{"CDB", "fixed_income", "ibkr", 1, 1000, false}, connectorOlderSync, 1000, models.CostReal},
+		{"IBKR", connectorCostPosition{"CDB", "international_bond", "ibkr", 1, 1000, false}, connectorOlderSync, 1000, models.CostReal},
 		{"stock keeps its own reason", connectorCostPosition{"CDB", "stock", "pluggy", 1, 1000, false}, connectorOlderSync, 0, models.CostNotReported},
 	}
 	for _, c := range cases {
@@ -283,4 +284,38 @@ func FuzzConnectorDepositsReason(f *testing.F) {
 			t.Errorf("real cost %v from deposits %v and %v, quantity %v", cost, first, second, quantity)
 		}
 	})
+}
+
+// Restoring gives every dollar position the broker's source, with the average from its snapshot.
+func TestConnectorCostAfterRestore(t *testing.T) {
+	cases := []struct {
+		name, assetType, source string
+		cost                    float64
+		reason                  models.CostReason
+	}{
+		{"stock the broker never sent", "stock", connectorPluggySource, 0, models.CostNotReported},
+		{"broker position", "international_stock", connectorIBKRSource, 300, models.CostReal},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			svc := newTestServiceWithConfig(t, config.Config{DefaultUserID: 1})
+			ctx := context.Background()
+			held := []models.HoldingPayload{{Ticker: "ACME", Quantity: 10, AveragePrice: 30, AssetType: c.assetType, Currency: "USD"}}
+			if err := svc.upsertHoldings(ctx, held, c.source); err != nil {
+				t.Fatal(err)
+			}
+			if err := svc.SnapshotPortfolio(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := svc.removePositionsByTickers(ctx, c.source, []string{"ACME"}); err != nil {
+				t.Fatal(err)
+			}
+			// Never unlocked: the background snapshot after a restore must not run against a closing database.
+			svc.snapshotMu.Lock()
+			if err := svc.RestorePosition(ctx, "ACME"); err != nil {
+				t.Fatal(err)
+			}
+			checkConnectorCost(t, svc, c.cost, c.reason)
+		})
+	}
 }
