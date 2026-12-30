@@ -80,4 +80,19 @@ type TransactionFilter struct {
 	MinCents                  int64
 	Text                      string
 	Page, PageSize            int
+	// All returns every matched row instead of one page.
+	All bool
+}
+
+// TransactionList is every matched row with the sync status, the setup warnings and
+// the names a filter can use: the categories and months that have rows, and the accounts that have a label.
+type TransactionList struct {
+	Transactions
+	Status     CashflowStatus
+	Warnings   []CashflowWarning
+	Categories []string
+	Months     []string
+	Accounts   []string
+	// IncompleteMonths are the past months of the filter's period that are not full, oldest first.
+	IncompleteMonths []string
 }

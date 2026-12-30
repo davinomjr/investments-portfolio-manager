@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"maps"
 	"slices"
 
 	"investments-portfolio-manager/backend/internal/models"
@@ -15,14 +16,94 @@ const (
 
 // Transactions returns one page of matched rows and the totals of every match.
 func (s *Service) Transactions(ctx context.Context, f models.TransactionFilter) (models.Transactions, error) {
-	if len(f.Text) > CashflowSearchMaxQueryBytes || !ValidCashflowSearchTerms(f.Text) {
-		return models.Transactions{}, models.ErrTextTooLong
+	if err := connectorCheckText(f.Text); err != nil {
+		return models.Transactions{}, err
 	}
 	d, err := s.loadCashflow(ctx)
 	if err != nil {
 		return models.Transactions{}, err
 	}
 	return connectorTransactions(d, d.classifyAll(), f, redact.Description), nil
+}
+
+// TransactionList returns every match, so the caller can cut its own pages from one read.
+// Status and warnings are the summary's, built from the same snapshot as the rows.
+func (s *Service) TransactionList(ctx context.Context, f models.TransactionFilter) (models.TransactionList, error) {
+	if err := connectorCheckText(f.Text); err != nil {
+		return models.TransactionList{}, err
+	}
+	d, raw, err := s.cashflowSnapshot(ctx)
+	if err != nil {
+		return models.TransactionList{}, err
+	}
+	summary, err := s.summaryFrom(ctx, d, raw)
+	if err != nil {
+		return models.TransactionList{}, err
+	}
+	f.All = true
+	rows := d.classifyAll()
+	categories, months, accounts := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	for _, r := range rows {
+		categories[r.Result.Category] = true
+		months[r.Result.EffectiveMonth] = true
+	}
+	for _, l := range cashflowAccountLabels(d) {
+		accounts[l.Label] = true
+	}
+	// An empty name cannot be sent as a filter.
+	names := func(set map[string]bool) []string {
+		delete(set, "")
+		return slices.Sorted(maps.Keys(set))
+	}
+	stored := names(months)
+	return models.TransactionList{
+		IncompleteMonths: d.connectorIncompleteMonths(f, stored),
+		Transactions:     connectorTransactions(d, rows, f, redact.Description),
+		Status:           summary.Status,
+		Warnings:         summary.Warnings,
+		Categories:       names(categories),
+		Months:           stored,
+		Accounts:         names(accounts),
+	}, nil
+}
+
+// connectorIncompleteMonths walks the months the period touches, up to last month. An open
+// start begins at the oldest month with rows; stored is sorted.
+func (d cashflowData) connectorIncompleteMonths(f models.TransactionFilter, stored []string) []string {
+	last := cashflowAddMonths(cashflowMonthOf(d.Today), -1)
+	start, end := f.Month, f.Month
+	if f.Month == "" {
+		start, end = cashflowMonthOf(f.From), cashflowMonthOf(f.To)
+		if end == "" {
+			end = last
+		}
+		if start == "" && len(stored) > 0 {
+			// A period that ends before the oldest rows still touches its last month.
+			start = min(stored[0], cashflowMonthOf(f.To))
+			if f.To == "" {
+				start = stored[0]
+			}
+		}
+	}
+	end = min(end, last)
+	// AddMonths keeps "" at "", so an empty bound would never end the loop.
+	if start == "" || end == "" {
+		return nil
+	}
+	var out []string
+	for m := start; m != "" && m <= end; m = cashflowAddMonths(m, 1) {
+		if !d.monthCoverage(m).Full {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+func connectorCheckText(text string) error {
+	if len(text) > CashflowSearchMaxQueryBytes || !ValidCashflowSearchTerms(text) {
+		return models.ErrTextTooLong
+	}
+	return nil
 }
 
 // connectorTransactions takes rows already classified on the stored text, so clean only
@@ -81,6 +162,9 @@ func connectorTransactions(d cashflowData, rows []cashflowClassified, f models.T
 	slices.SortFunc(leftOut, connectorNewestFirst)
 	out.Page, out.PageSize = cashflowPageBounds(f.Page, f.PageSize)
 	start, end := cashflowPageSpan(len(matched), out.Page, out.PageSize)
+	if f.All {
+		out.Page, out.PageSize, start, end = 1, len(matched), 0, len(matched)
+	}
 	for _, r := range matched[start:end] {
 		out.Rows = append(out.Rows, connectorRow(r, labels, clean))
 	}

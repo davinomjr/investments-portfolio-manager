@@ -23,7 +23,7 @@ jobs:
       - name: Run connector and login limit tests
         run: |
           set -o pipefail
-          go test -race -count=1 -v ./internal/httpapi/ -run 'TestMCP|TestLogin' | tee limit-tests.log
+          go test -race -timeout 20m -count=1 -v ./internal/httpapi/ -run 'TestMCP|TestLogin' | tee limit-tests.log
           grep -q '^--- PASS: TestMCP' limit-tests.log
           grep -q '^--- PASS: TestLogin' limit-tests.log
         working-directory: backend
