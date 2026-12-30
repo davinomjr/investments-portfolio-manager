@@ -30,7 +30,7 @@ const (
 	posNoteTypes    = "The split by asset type uses the types the app stores."
 	posNoteTreasury = "Tesouro positions have no day change, because the app keeps no earlier price for them."
 	posNoteUnpriced = "%d position(s) have no price: their value and profit are null, and they are left out of the value total, the weights and the profit."
-	posNoteCurrency = "Some positions are in a currency the app doesn't convert: their amounts are counted as if they were reais, so those figures, the totals and the weights are wrong."
+	posNoteCurrency = "Some positions are in a currency the app doesn't convert: their amounts are counted as if they were reais, so those amounts, and any total or weight that includes them, are wrong."
 	posNoteMissing  = "%d position(s) were not in the latest completed investment sync, and are marked missing_from_latest_sync. They are still counted in the totals but may already be sold."
 	posNoteOld      = "The day change is left out for prices marked old, because it could compare two different days."
 	posNoteShare    = "The share of the portfolio that the profit covers is left out, because it can't be given as 0 to 100%."
@@ -477,7 +477,7 @@ func TestMCPPositionsMarksReasonsAndNotes(t *testing.T) {
 		rows  want
 	}{
 		{"as it is", nil, usual, want{
-			"FAKN3":             {"value_brl": nil, "profit_brl": nil, "last_price": nil, "price_null_reason": "No price is stored for this position, so its value and profit are unknown."},
+			"FAKN3":             {"value_brl": nil, "profit_brl": nil, "last_price": nil, "price_null_reason": "No price is available for this position, so its value and profit are unknown."},
 			"FKBOND":            {"value_brl": nil},
 			"FAKS3":             {"cost_null_reason": "source_reports_no_cost", "price_old": false, "price_date_meaning": "recorded_by_app"},
 			"FAKT4":             {"cost_null_reason": nil, "average_price_typed": true},
@@ -495,6 +495,10 @@ func TestMCPPositionsMarksReasonsAndNotes(t *testing.T) {
 		{"unconverted currency", func(t *testing.T, d *sql.DB, _ *posPrices) {
 			posExec(t, d, `UPDATE assets SET currency = 'EUR' WHERE ticker = 'FKUS'`)
 		}, with(posNoteCurrency), want{"FKUS": {"currency": "EUR"}}},
+		// With no price it is in no total, which the note must not call wrong.
+		{"unpriced unconverted currency", func(t *testing.T, d *sql.DB, _ *posPrices) {
+			posExec(t, d, `UPDATE assets SET currency = 'EUR' WHERE ticker = 'FKBOND'`)
+		}, with(posNoteCurrency), want{"FKBOND": {"currency": "EUR", "value_brl": nil}}},
 		{"old stock price", func(_ *testing.T, _ *sql.DB, p *posPrices) { p.down = map[string]bool{"FAKS3.SA": true} },
 			with(posNoteOld), want{"FAKS3": {"price_old": true}, "FAKT4": {"price_old": false}}},
 		{"old import price", func(t *testing.T, d *sql.DB, _ *posPrices) {

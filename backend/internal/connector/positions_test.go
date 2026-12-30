@@ -167,6 +167,23 @@ func TestMCPPositionsNotes(t *testing.T) {
 	}
 }
 
+func TestMCPPositionsOutdatedDeposits(t *testing.T) {
+	tests := []struct {
+		assetType string
+		want      bool
+	}{{"stock", false}, {"fixed_income", true}, {"government_bond", true}}
+	for _, tt := range tests {
+		p := posStock("BBB")
+		p.AssetType = tt.assetType
+		list := posList(p)
+		list.Syncs.LotsMayBeOutdated = true
+		head, _ := buildPositions(list)
+		if head.InvestmentSync.DepositsOutdated != tt.want || slices.Contains(head.Notes, noteLotsOutdated) != tt.want {
+			t.Errorf("%s: field %v, notes %q, want %v", tt.assetType, head.InvestmentSync.DepositsOutdated, head.Notes, tt.want)
+		}
+	}
+}
+
 func TestMCPPositionsUnknownPriceDate(t *testing.T) {
 	p := posStock("BBB")
 	p.PriceDate, p.PriceDateMeaning = nil, ""

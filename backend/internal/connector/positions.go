@@ -22,12 +22,12 @@ const (
 	centsPerReal     = 100
 
 	priceDateUnknown = "unknown"
-	reasonNoPrice    = "No price is stored for this position, so its value and profit are unknown."
+	reasonNoPrice    = "No price is available for this position, so its value and profit are unknown."
 
 	noteStoredTypes       = "The split by asset type uses the types the app stores."
 	noteTreasuryDayChange = "Tesouro positions have no day change, because the app keeps no earlier price for them."
 	noteUnpriced          = "%d position(s) have no price: their value and profit are null, and they are left out of the value total, the weights and the profit."
-	noteNotConverted      = "Some positions are in a currency the app doesn't convert: their amounts are counted as if they were reais, so those figures, the totals and the weights are wrong."
+	noteNotConverted      = "Some positions are in a currency the app doesn't convert: their amounts are counted as if they were reais, so those amounts, and any total or weight that includes them, are wrong."
 	noteMissingFromSync   = "%d position(s) were not in the latest completed investment sync, and are marked missing_from_latest_sync. They are still counted in the totals but may already be sold."
 	noteOldDayChange      = "The day change is left out for prices marked old, because it could compare two different days."
 	noteProfitShare       = "The share of the portfolio that the profit covers is left out, because it can't be given as 0 to 100%."
@@ -38,7 +38,8 @@ const (
 		"per unit in the position's currency; percentages are percentages. null means unknown, never zero. " +
 		"cost_brl, average_price and the profit are null when the cost is not real, and cost_null_reason says why: " +
 		"source_reports_no_cost, broker_reports_no_cost, deposits_may_be_outdated, no_deposit_counts, " +
-		"deposit_without_amount or deposits_do_not_add_up. average_price_typed means the owner typed the average price. " +
+		"deposit_without_amount or deposits_do_not_add_up. broker_reports_no_cost also covers a broker cost of zero or " +
+		"below, as a short position has. average_price_typed means the owner typed the average price. " +
 		"A position with no price has null value and profit, and price_null_reason says so. price_date is the day " +
 		"price_date_meaning describes: the Tesouro price table's date, or the day the app recorded the price; unknown " +
 		"means no date is stored. price_old marks a price that may be out of date. dollar_rate is on dollar positions: " +
@@ -118,6 +119,8 @@ func buildPositions(list models.PositionList) (header, []row) {
 			WeightPercent: percentOf(t.Weight), UnpricedPositions: t.UnpricedPositions})
 	}
 	totals := list.Totals
+	// With no deposit-based position there is nothing outdated deposits could affect.
+	list.Syncs.LotsMayBeOutdated = list.Syncs.LotsMayBeOutdated && slices.ContainsFunc(list.Positions, fromDeposits)
 	syncs := &investmentSync{Pluggy: buildSourceSync(list.Syncs.Pluggy), DepositsOutdated: list.Syncs.LotsMayBeOutdated}
 	if list.Syncs.IBKR != nil {
 		ibkr := buildSourceSync(*list.Syncs.IBKR)
@@ -142,11 +145,10 @@ func buildPositions(list models.PositionList) (header, []row) {
 
 // positionNotes looks at every position, so each page carries the same notes.
 func positionNotes(list models.PositionList) []string {
-	var treasury, deposits, notConverted, oldPrice bool
+	var treasury, notConverted, oldPrice bool
 	for _, p := range list.Positions {
 		isTreasury := p.AssetType == typeTreasury
 		treasury = treasury || isTreasury
-		deposits = deposits || isTreasury || p.AssetType == typeFixedIncome
 		notConverted = notConverted || (p.Currency != currencyBRL && p.Currency != currencyUSD)
 		oldPrice = oldPrice || (!isTreasury && p.PriceOld)
 	}
@@ -169,10 +171,11 @@ func positionNotes(list models.PositionList) []string {
 	if list.Totals.PnLBRL != nil && list.Totals.ProfitShare == nil {
 		notes = append(notes, noteProfitShare)
 	}
-	syncs := list.Syncs
-	// With no deposit-based position there is nothing the warning is about.
-	syncs.LotsMayBeOutdated = syncs.LotsMayBeOutdated && deposits
-	return append(notes, investmentNotes(syncs)...)
+	return append(notes, investmentNotes(list.Syncs)...)
+}
+
+func fromDeposits(p models.ValuedPosition) bool {
+	return p.AssetType == typeTreasury || p.AssetType == typeFixedIncome
 }
 
 // positionRow names each field to send, so one added to the app's type is never sent by accident.
