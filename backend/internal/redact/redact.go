@@ -69,10 +69,21 @@ func Description(s string) Cleaned {
 // Matches reports whether one segment holds term, ignoring case and accents. A term that
 // folds to nothing matches nothing.
 func (c Cleaned) Matches(term string) bool {
-	want := textfold.Fold(term)
-	return want != "" && slices.ContainsFunc(c.Segments, func(seg string) bool {
-		return strings.Contains(textfold.Fold(seg), want)
-	})
+	return c.Matcher()(term)
+}
+
+// Matcher is Matches with the segments folded once, for checking many terms.
+func (c Cleaned) Matcher() func(term string) bool {
+	folded := make([]string, len(c.Segments))
+	for i, seg := range c.Segments {
+		folded[i] = textfold.Fold(seg)
+	}
+	return func(term string) bool {
+		want := textfold.Fold(term)
+		return want != "" && slices.ContainsFunc(folded, func(seg string) bool {
+			return strings.Contains(seg, want)
+		})
+	}
 }
 
 // cut keeps at most descriptionMax characters and marks what it shortened. A placeholder
