@@ -3,7 +3,10 @@ package connector
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
+	"strings"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -26,10 +29,11 @@ const (
 	badMonthAndDates = `argument "month" cannot be used together with from or to`
 	badDateOrder     = `argument "from" must not be after argument "to"`
 
-	noteMovedMonth      = "Some rows were moved to another month by the owner: each shows its own date, and a month or date filter uses the month and day it counts in."
-	noteUnknownCategory = "No row has this category; the categories with rows are in valid_names."
-	noteUnknownAccount  = "No account has this name; the account names are in valid_names."
-	noteEmptyMonth      = "There is no data for this month; the months with data are in valid_names."
+	noteIncompleteMonths = "The data for these past months is incomplete, so their rows and totals may be missing money: %s."
+	noteMovedMonth       = "Some rows were moved to another month by the owner: each shows its own date, and a month or date filter uses the month and day it counts in."
+	noteUnknownCategory  = "No row has this category; the categories with rows are in valid_names."
+	noteUnknownAccount   = "No account has this name; the account names are in valid_names."
+	noteEmptyMonth       = "There is no data for this month; the months with data are in valid_names."
 
 	descTransactions = "Lists transactions, newest first, with totals. Amounts are decimal numbers in reais: " +
 		"negative is money out, positive is money in, and null means unknown. " +
@@ -37,7 +41,8 @@ const (
 		"Every argument is optional and none has a default; filters combine. " +
 		"month (YYYY-MM) is the month a row counts in, which the owner can change. from and to (YYYY-MM-DD, " +
 		"both included) are the effective date, and cannot be used with month. With no month and no dates, " +
-		"every stored month is covered. period and date_used say what was applied; date is each row's own date. " +
+		"every stored month is covered. A note names the past months in the period whose data is incomplete. " +
+		"period and date_used say what was applied; date is each row's own date. " +
 		"category and account (an account or card) take a name exactly as rows show it. " +
 		"bucket is one of the listed values. " +
 		"min_amount, in reais, ignores the sign, so it finds money out and in; 0 is the same as leaving it out. " +
@@ -158,6 +163,9 @@ func buildTransactions(f models.TransactionFilter, list models.TransactionList) 
 	if list.MovedMonth {
 		extra = append(extra, noteMovedMonth)
 	}
+	if len(list.IncompleteMonths) > 0 {
+		extra = append(extra, fmt.Sprintf(noteIncompleteMonths, monthRuns(list.IncompleteMonths)))
+	}
 
 	sync := buildSync(list.Status)
 	return header{
@@ -170,6 +178,31 @@ func buildTransactions(f models.TransactionFilter, list models.TransactionList) 
 		// Amounts are signed cash effects here, so a negative one needs no note about money coming back.
 		Notes: resultNotes(models.CashflowSummary{Status: list.Status, Warnings: list.Warnings}, false, extra...),
 	}, rows
+}
+
+// monthRuns writes sorted months, joining consecutive ones so a long period stays short.
+func monthRuns(months []string) string {
+	next := func(month string) string {
+		t, err := time.Parse(monthLayout, month)
+		if err != nil {
+			return ""
+		}
+		return t.AddDate(0, 1, 0).Format(monthLayout)
+	}
+	var runs []string
+	for i := 0; i < len(months); {
+		j := i
+		for j+1 < len(months) && months[j+1] == next(months[j]) {
+			j++
+		}
+		run := months[i]
+		if j > i {
+			run += " to " + months[j]
+		}
+		runs = append(runs, run)
+		i = j + 1
+	}
+	return strings.Join(runs, ", ")
 }
 
 func money(m models.MoneyTotals) map[string]any {

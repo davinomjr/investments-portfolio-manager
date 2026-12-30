@@ -93,4 +93,6 @@ type TransactionList struct {
 	Categories []string
 	Months     []string
 	Accounts   []string
+	// IncompleteMonths are the past months of the filter's period that are not full, oldest first.
+	IncompleteMonths []string
 }

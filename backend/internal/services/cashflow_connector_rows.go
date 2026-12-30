@@ -55,14 +55,48 @@ func (s *Service) TransactionList(ctx context.Context, f models.TransactionFilte
 		delete(set, "")
 		return slices.Sorted(maps.Keys(set))
 	}
+	stored := names(months)
 	return models.TransactionList{
-		Transactions: connectorTransactions(d, rows, f, redact.Description),
-		Status:       summary.Status,
-		Warnings:     summary.Warnings,
-		Categories:   names(categories),
-		Months:       names(months),
-		Accounts:     names(accounts),
+		IncompleteMonths: d.connectorIncompleteMonths(f, stored),
+		Transactions:     connectorTransactions(d, rows, f, redact.Description),
+		Status:           summary.Status,
+		Warnings:         summary.Warnings,
+		Categories:       names(categories),
+		Months:           stored,
+		Accounts:         names(accounts),
 	}, nil
+}
+
+// connectorIncompleteMonths walks the months the period touches, up to last month. An open
+// start begins at the oldest month with rows; stored is sorted.
+func (d cashflowData) connectorIncompleteMonths(f models.TransactionFilter, stored []string) []string {
+	last := cashflowAddMonths(cashflowMonthOf(d.Today), -1)
+	start, end := f.Month, f.Month
+	if f.Month == "" {
+		start, end = cashflowMonthOf(f.From), cashflowMonthOf(f.To)
+		if end == "" {
+			end = last
+		}
+		if start == "" && len(stored) > 0 {
+			// A period that ends before the oldest rows still touches its last month.
+			start = min(stored[0], cashflowMonthOf(f.To))
+			if f.To == "" {
+				start = stored[0]
+			}
+		}
+	}
+	end = min(end, last)
+	// AddMonths keeps "" at "", so an empty bound would never end the loop.
+	if start == "" || end == "" {
+		return nil
+	}
+	var out []string
+	for m := start; m != "" && m <= end; m = cashflowAddMonths(m, 1) {
+		if !d.monthCoverage(m).Full {
+			out = append(out, m)
+		}
+	}
+	return out
 }
 
 func connectorCheckText(text string) error {
