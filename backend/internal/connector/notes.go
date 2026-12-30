@@ -23,6 +23,12 @@ const (
 	noteUnhealthy        = "%d connection(s) need attention; their data may be incomplete."
 	noteProvisionalRate  = "Some amounts were converted from dollars with a provisional exchange rate and may still change."
 	noteRulesNotImported = "The cash flow rules from the app's settings failed to import at startup and may not be applied, so figures may be wrong."
+	noteSourceFailed     = "The last %s sync failed. The data stops at %s and may be incomplete."
+	noteSourceStale      = "The %s data is stale. It stops at %s."
+	noteSourceNever      = "The %s sync has never completed, so its data may be missing or incomplete."
+	noteLotsOutdated     = "Fixed income and Tesouro deposits may be out of date, and the list of deposits may be incomplete."
+	sourcePluggy         = "Pluggy investment"
+	sourceIBKR           = "IBKR"
 	dateUnknown          = "an unknown date"
 	dateOnlyLayout       = "02 Jan 2006 (Brazil time)"
 )
@@ -113,6 +119,33 @@ func syncNotes(st models.CashflowStatus) []string {
 	}
 	if n := len(st.UnhealthyItems); n > 0 {
 		notes = append(notes, fmt.Sprintf(noteUnhealthy, n))
+	}
+	return notes
+}
+
+// investmentNotes gives the notes of the investment syncs. Healthy ones give none.
+func investmentNotes(st models.InvestmentSyncs) []string {
+	notes := sourceNotes(sourcePluggy, st.Pluggy)
+	if st.IBKR != nil {
+		notes = append(notes, sourceNotes(sourceIBKR, *st.IBKR)...)
+	}
+	if st.LotsMayBeOutdated {
+		notes = append(notes, noteLotsOutdated)
+	}
+	return notes
+}
+
+// sourceNotes says never completed instead of stale for a sync with no completed run.
+func sourceNotes(source string, st models.SyncState) []string {
+	var notes []string
+	if st.LastOutcome == models.SyncFailed {
+		notes = append(notes, fmt.Sprintf(noteSourceFailed, source, stopsAt(st.DataStopsAt)))
+	}
+	switch {
+	case st.LastCompletedAt == nil:
+		notes = append(notes, fmt.Sprintf(noteSourceNever, source))
+	case st.Stale:
+		notes = append(notes, fmt.Sprintf(noteSourceStale, source, stopsAt(st.DataStopsAt)))
 	}
 	return notes
 }
