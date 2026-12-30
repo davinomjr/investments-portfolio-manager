@@ -10,6 +10,8 @@ import (
 	"investments-portfolio-manager/backend/internal/models"
 )
 
+const connectorFixedIncomeType = "fixed_income"
+
 const connectorLatestLotsSQL = `SELECT position_ticker, item_id, status, amount_original, amount, balance
 	FROM fixed_income_lots WHERE synced_at = (SELECT MAX(synced_at) FROM fixed_income_lots)`
 
@@ -49,7 +51,7 @@ func (s *Service) positionCosts(ctx context.Context, rows []positionRow) ([]posi
 			if !(cost > 0) {
 				reason = models.CostMissingFromBroker
 			}
-		case p.AssetType != "fixed_income" && p.AssetType != "government_bond":
+		case p.AssetType != connectorFixedIncomeType && p.AssetType != "government_bond":
 			reason = models.CostNotReported
 		case syncs.LotsMayBeOutdated:
 			reason = models.CostDepositsOutdated
@@ -88,7 +90,7 @@ func depositsReason(quantity, cost float64, originals []float64) models.CostReas
 func (s *Service) countedDeposits(ctx context.Context, rows []positionRow) (map[string][]float64, error) {
 	fixedIncome := map[string]bool{}
 	for _, row := range rows {
-		fixedIncome[row.pos.Ticker] = row.pos.AssetType == "fixed_income"
+		fixedIncome[row.pos.Ticker] = row.pos.AssetType == connectorFixedIncomeType
 	}
 	items := s.positionItemIDs()
 

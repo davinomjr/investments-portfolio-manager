@@ -276,11 +276,6 @@ func FuzzConnectorDepositsReason(f *testing.F) {
 	f.Add(1.0, 1500.0, 1000.0, 0.0)
 	f.Add(0.77, 8999.99999976, 4000.0, 5000.0)
 	f.Fuzz(func(t *testing.T, quantity, cost, first, second float64) {
-		for _, v := range []float64{quantity, cost, first, second} {
-			if math.IsNaN(v) || math.Abs(v) > 1e12 {
-				t.Skip()
-			}
-		}
 		if depositsReason(quantity, cost, []float64{first, second}) != models.CostReal {
 			return
 		}
