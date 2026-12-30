@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"investments-portfolio-manager/backend/internal/models"
 )
 
 const (
@@ -34,9 +36,15 @@ type tool struct {
 	handler mcp.ToolHandler
 }
 
+// Reader is the read-only data a tool may use. It has no write methods.
+type Reader interface {
+	Cashflow(ctx context.Context) (models.Cashflow, error)
+}
+
 // New returns the connector's HTTP handler. The clock sets the date the
 // connection check reports, and each tools/call writes one line to logger.
-func New(now func() time.Time, logger *log.Logger) http.Handler {
+// No tool uses the reader yet.
+func New(now func() time.Time, logger *log.Logger, reader Reader) http.Handler {
 	return newHandler(logger, []tool{{
 		name:    toolCheckConnection,
 		desc:    "Checks that the connector works. Returns the status and today's date in Brazil time. Takes no arguments.",

@@ -74,7 +74,7 @@ func TestCheckConnectionReportsDateInBrazilTime(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			cs := connectTo(t, New(fixedClock(t, tt.now), log.New(&lockedBuffer{}, "", 0)))
+			cs := connectTo(t, New(fixedClock(t, tt.now), log.New(&lockedBuffer{}, "", 0), nil))
 			res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: toolCheckConnection})
 			if err != nil {
 				t.Fatalf("call: %v", err)
@@ -94,7 +94,7 @@ func TestCheckConnectionReportsDateInBrazilTime(t *testing.T) {
 }
 
 func TestEveryRegisteredToolIsReadOnly(t *testing.T) {
-	cs := connectTo(t, New(fixedClock(t, "2026-12-28T12:00:00Z"), log.New(&lockedBuffer{}, "", 0)))
+	cs := connectTo(t, New(fixedClock(t, "2026-12-28T12:00:00Z"), log.New(&lockedBuffer{}, "", 0), nil))
 	list, err := cs.ListTools(context.Background(), nil)
 	if err != nil {
 		t.Fatalf("list tools: %v", err)

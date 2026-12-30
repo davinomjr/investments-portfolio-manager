@@ -43,7 +43,7 @@ func newRouter(svc *services.Service, cfg config.Config, gate *loginGate) http.H
 	mux.HandleFunc("GET /health", server.handleHealth)
 	mux.HandleFunc("POST /auth/login", server.handleLogin)
 	mux.HandleFunc("POST /auth/logout", server.handleLogout)
-	mux.Handle("/mcp", newMCPHandler(cfg.MCPKeySHA256, log.Default()))
+	mux.Handle("/mcp", newMCPHandler(cfg.MCPKeySHA256, log.Default(), svc))
 
 	// Authenticated routes
 	authed := http.NewServeMux()
