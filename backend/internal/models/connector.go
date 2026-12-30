@@ -18,6 +18,10 @@ type Cashflow struct {
 	Summary       CashflowSummary `json:"summary"`
 	ReviewAverage *ReviewAverage  `json:"review_average"`
 	AccountLabels []AccountLabel  `json:"account_labels"`
+	// Each says that tool's amounts include one whose dollar rate may still change.
+	ProvisionalOverview    bool `json:"provisional_overview,omitempty"`
+	ProvisionalSpending    bool `json:"provisional_spending,omitempty"`
+	ProvisionalCommitments bool `json:"provisional_commitments,omitempty"`
 }
 
 // AccountLabel is a masked display name for an account id.
@@ -66,6 +70,8 @@ type Transactions struct {
 	Totals     TransactionTotals `json:"totals"`
 	LeftOut    []Transaction     `json:"left_out"`
 	MovedMonth bool              `json:"moved_month"`
+	// RateProvisional is true when any match, on any page, has a dollar rate that may still change.
+	RateProvisional bool `json:"rate_provisional,omitempty"`
 }
 
 // ErrTextTooLong is a bad argument: the words are never cut to fit.
@@ -88,11 +94,13 @@ type TransactionFilter struct {
 // the names a filter can use: the categories and months that have rows, and the accounts that have a label.
 type TransactionList struct {
 	Transactions
-	Status     CashflowStatus
-	Warnings   []CashflowWarning
-	Categories []string
-	Months     []string
-	Accounts   []string
+	Status   CashflowStatus
+	Warnings []CashflowWarning
+	// RulesImport reports the startup import of the rules.
+	RulesImport CashflowRulesImport
+	Categories  []string
+	Months      []string
+	Accounts    []string
 	// IncompleteMonths are the past months of the filter's period that are not full, oldest first.
 	IncompleteMonths []string
 }

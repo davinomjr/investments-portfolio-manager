@@ -70,9 +70,12 @@ func (s *Service) Cashflow(ctx context.Context) (models.Cashflow, error) {
 	}
 	rows := d.classifyAll()
 	summaries := cashflowMonthSummaries(rows)
-	return models.Cashflow{
+	review := d.reviewAverage(summaries)
+	out := models.Cashflow{
 		Summary:       summary,
-		ReviewAverage: d.reviewAverage(summaries),
+		ReviewAverage: review,
 		AccountLabels: cashflowAccountLabels(d),
-	}, nil
+	}
+	out.ProvisionalOverview, out.ProvisionalSpending, out.ProvisionalCommitments = d.connectorProvisional(rows, review)
+	return out, nil
 }

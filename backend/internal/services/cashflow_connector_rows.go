@@ -61,6 +61,7 @@ func (s *Service) TransactionList(ctx context.Context, f models.TransactionFilte
 		Transactions:     connectorTransactions(d, rows, f, redact.Description),
 		Status:           summary.Status,
 		Warnings:         summary.Warnings,
+		RulesImport:      summary.RulesImport,
 		Categories:       names(categories),
 		Months:           stored,
 		Accounts:         names(accounts),
@@ -147,6 +148,8 @@ func connectorTransactions(d cashflowData, rows []cashflowClassified, f models.T
 			}
 		}
 		matched = append(matched, r)
+		// Every match, not only the page: the totals cover them all.
+		out.RateProvisional = out.RateProvisional || cashflowRateProvisional(r)
 		if r.Result.Bucket == bucketCommitted {
 			connectorAddMoney(&totals.Committed, r.Result.Cents)
 			continue

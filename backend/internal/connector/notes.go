@@ -21,6 +21,8 @@ const (
 	noteSyncStale        = "The data is stale. It stops at %s."
 	noteSyncRunning      = "A sync is running. The data stops at %s and may change."
 	noteUnhealthy        = "%d connection(s) need attention; their data may be incomplete."
+	noteProvisionalRate  = "Some amounts were converted from dollars with a provisional exchange rate and may still change."
+	noteRulesNotImported = "The cash flow rules from the app's settings failed to import at startup and may not be applied, so figures may be wrong."
 	dateUnknown          = "an unknown date"
 	dateOnlyLayout       = "02 Jan 2006 (Brazil time)"
 )
@@ -50,8 +52,7 @@ var warningTexts = map[models.CashflowWarningCode]string{
 
 // summaryNotes returns the notes every cash flow result carries, then those the data adds. The
 // negative-category note needs a negative month, and the bill note needs a bill.
-func summaryNotes(s models.CashflowSummary) []string {
-	var extra []string
+func summaryNotes(s models.CashflowSummary, extra ...string) []string {
 	if len(s.Bills) > 0 {
 		extra = append(extra, noteBillsInstallment)
 	}
@@ -69,6 +70,9 @@ func resultNotes(s models.CashflowSummary, negative bool, extra ...string) []str
 		notes = append(notes, noteNegativeCategory)
 	}
 	notes = append(notes, extra...)
+	if s.RulesImport.Failed {
+		notes = append(notes, noteRulesNotImported)
+	}
 	notes = append(notes, syncNotes(s.Status)...)
 	return append(notes, warningNotes(s.Warnings)...)
 }
