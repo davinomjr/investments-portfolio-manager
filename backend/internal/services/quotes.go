@@ -21,6 +21,8 @@ type Quote struct {
 	Currency      string    `json:"currency"`
 	FetchedAt     time.Time `json:"fetched_at"`
 	Stale         bool      `json:"stale"`
+	// TableDate is the day of the Tesouro table the price was read from. A stored price has none.
+	TableDate time.Time `json:"-"`
 }
 
 type quoteCacheEntry struct {

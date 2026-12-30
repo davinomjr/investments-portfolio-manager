@@ -1,0 +1,126 @@
+package services
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"investments-portfolio-manager/backend/internal/models"
+)
+
+const connectorTreasuryType = "government_bond"
+
+// A Tesouro table older than this many calendar days makes its price old.
+const connectorTableMaxDays = 5
+
+// ValuedPositions is the positions page's valuation without the figures that would mislead.
+func (s *Service) ValuedPositions(ctx context.Context) (models.ValuedPositions, error) {
+	var none models.ValuedPositions
+	// Before the positions: a sync finishing in between would otherwise mark healthy ones.
+	syncs, err := s.InvestmentSyncs(ctx)
+	if err != nil {
+		return none, err
+	}
+	rows, err := s.readPositionRows(ctx)
+	if err != nil {
+		return none, fmt.Errorf("query positions: %w", err)
+	}
+	rate, quotes, err := s.sharedPositionPrices(ctx, rows)
+	if err != nil {
+		return none, err
+	}
+	costs, err := s.positionCosts(ctx, rows)
+	if err != nil {
+		return none, err
+	}
+
+	out := models.ValuedPositions{
+		Positions:  make([]models.ValuedPosition, 0, len(rows)),
+		DollarRate: models.UsedRate{Rate: rate.Rate, Source: string(rate.Source), Date: brazilDay(rate.FetchedAt), Old: rate.Old},
+	}
+	for i, page := range valuePositions(rows, rate.Rate, quotes) {
+		p := models.ValuedPosition{
+			Ticker:         page.Ticker,
+			CompanyName:    page.CompanyName,
+			AssetType:      page.AssetType,
+			Broker:         page.Broker,
+			Currency:       page.Currency,
+			Quantity:       page.Quantity,
+			AvgPriceManual: page.AvgPriceManual,
+			LastPrice:      page.LastPrice,
+			CostNullReason: costs[i].Reason,
+			DayChangePct:   page.DayChangePct,
+		}
+		realCost := costs[i].Reason == models.CostReal
+		if realCost {
+			p.AvgPrice, p.CostBRL = &page.AvgPrice, &page.CostBasisBRL
+		}
+		// The page values a position with no price at its cost.
+		if page.LastPrice != nil {
+			p.ValueBRL = &page.MarketValueBRL
+			if realCost {
+				p.PnLBRL, p.PnLPct = &page.PnLBRL, page.PnLPct
+			}
+			s.datePrice(&p, quotes[page.Ticker])
+		}
+		// The table has no earlier price, so the page's change is not a real one.
+		if page.AssetType == connectorTreasuryType {
+			p.DayChangePct = nil
+		}
+		if p.MissingFromLatestSync, err = missingFromSync(syncs, page.Source, page.LastUpdated); err != nil {
+			return none, err
+		}
+		out.Positions = append(out.Positions, p)
+	}
+	return out, nil
+}
+
+// datePrice says which day p's price is from and whether it is old.
+func (s *Service) datePrice(p *models.ValuedPosition, q Quote) {
+	p.PriceOld = q.Stale
+	if p.AssetType != connectorTreasuryType {
+		if p.PriceDate = brazilDay(q.FetchedAt); p.PriceDate != nil {
+			p.PriceDateMeaning = models.PriceDateRecorded
+		}
+		return
+	}
+	// Only a price read from the table has its date; an unknown age counts as old.
+	if q.TableDate.IsZero() {
+		p.PriceOld = true
+		return
+	}
+	// The table date is a calendar day at midnight UTC, so it is not moved to Brazil time.
+	day := q.TableDate.Format(cashflowDayLayout)
+	p.PriceDate, p.PriceDateMeaning = &day, models.PriceDateTable
+	oldest := s.pluggyNow().In(snapshotLocation).AddDate(0, 0, -connectorTableMaxDays).Format(cashflowDayLayout)
+	p.PriceOld = p.PriceOld || day < oldest
+}
+
+// brazilDay is nil for the zero time.
+func brazilDay(t time.Time) *string {
+	if t.IsZero() {
+		return nil
+	}
+	day := t.In(snapshotLocation).Format(cashflowDayLayout)
+	return &day
+}
+
+// missingFromSync reports whether a position was last written before the last completed sync of
+// its own source started.
+func missingFromSync(syncs models.InvestmentSyncs, source, lastUpdated string) (bool, error) {
+	var start *time.Time
+	switch {
+	case source == connectorPluggySource:
+		start = syncs.Pluggy.LastStartedAt
+	case source == connectorIBKRSource && syncs.IBKR != nil:
+		start = syncs.IBKR.LastStartedAt
+	}
+	if start == nil {
+		return false, nil
+	}
+	updated, err := time.Parse(time.RFC3339, lastUpdated)
+	if err != nil {
+		return false, fmt.Errorf("parse position time: %w", err)
+	}
+	return updated.Before(*start), nil
+}
