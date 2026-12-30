@@ -31,8 +31,8 @@ type Service struct {
 	Config config.Config
 	Client *http.Client
 
-	// now, when set, replaces the clock behind pluggyNow, which syncs, cash flow, prices, rates and history read.
-	// Nil means time.Now. Tests inject it.
+	// now, when set, replaces the clock behind pluggyNow; nil means time.Now. Tests inject it. Import stamps, job
+	// stamps, the sale lookback and the item health check time don't read it: they still use the real time.
 	now func() time.Time
 
 	// cashflowRuleFault, when set, runs before each write of a rule or category save and may fail it. Tests use it
