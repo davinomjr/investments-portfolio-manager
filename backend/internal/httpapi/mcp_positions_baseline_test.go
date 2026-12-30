@@ -65,7 +65,12 @@ func (p *positionsPrices) RoundTrip(r *http.Request) (*http.Response, error) {
 		p.t.Errorf("unexpected request to %s", r.URL.Host)
 		status = http.StatusNotFound
 	}
-	time.Sleep(p.delay)
+	// A request given up on gets no answer, as with a real service.
+	select {
+	case <-time.After(p.delay):
+	case <-r.Context().Done():
+		return nil, r.Context().Err()
+	}
 	if p.failing {
 		status, body = http.StatusServiceUnavailable, ""
 	}
@@ -264,11 +269,13 @@ func positionsWriteLine(t *testing.T, out *bytes.Buffer, row map[string]any) {
 // The pages and the daily snapshot must keep answering as recorded, whatever
 // the price services do.
 func TestMCPPositionsBaseline(t *testing.T) {
+	// Longer than a wait of 20 seconds, within the price timeout set above.
+	const slow = 25 * time.Second
 	cases := []positionsMode{
 		{name: "healthy"},
-		{name: "slow", delay: 100 * time.Millisecond},
+		{name: "slow", delay: slow},
 		{name: "failing", failing: true},
-		{name: "slow_then_failing", delay: 100 * time.Millisecond, failLater: true},
+		{name: "slow_then_failing", delay: slow, failLater: true},
 	}
 	recorded := map[string]json.RawMessage{}
 	if !*updatePositionsGolden {
