@@ -24,6 +24,10 @@ func TestConnectorDepositsMayBeMissing(t *testing.T) {
 		return connectorCostLot{"CDB", "item-a", "ACTIVE", original, connectorNum(100), connectorNum(110), connectorLatestSync}
 	}
 	fixed := position("CDB", "fixed_income", 100, false)
+	// With no original amount the import takes the balance, or the amount when the balance is not above zero.
+	noOriginal := func(amount, balance float64) connectorCostLot {
+		return connectorCostLot{"CDB", "item-a", "ACTIVE", nil, connectorNum(amount), connectorNum(balance), connectorLatestSync}
+	}
 	tests := []struct {
 		name      string
 		positions []connectorCostPosition
@@ -41,7 +45,16 @@ func TestConnectorDepositsMayBeMissing(t *testing.T) {
 			[]connectorCostLot{lot(connectorNum(100))}, false},
 		{"typed average with no lot", []connectorCostPosition{fixed, position("LCI", "fixed_income", 100, true)},
 			[]connectorCostLot{lot(connectorNum(100))}, true},
-		{"a lot with no original amount", []connectorCostPosition{fixed}, []connectorCostLot{lot(nil)}, false},
+		{"a lot with no original amount", []connectorCostPosition{fixed}, []connectorCostLot{noOriginal(90, 100)}, false},
+		{"no original amount and no balance", []connectorCostPosition{fixed}, []connectorCostLot{noOriginal(100, 0)}, false},
+		{"known and unknown that add up", []connectorCostPosition{position("CDB", "fixed_income", 200, false)},
+			[]connectorCostLot{lot(connectorNum(100)), noOriginal(90, 100)}, false},
+		{"only an unknown amount, one missing", []connectorCostPosition{position("CDB", "fixed_income", 150, false)},
+			[]connectorCostLot{noOriginal(100, 100)}, true},
+		{"known and unknown, one missing", []connectorCostPosition{position("CDB", "fixed_income", 9200, false)},
+			[]connectorCostLot{lot(connectorNum(100)), noOriginal(100, 100)}, true},
+		{"tesouro with no original amount is not added up", []connectorCostPosition{position("CDB", "government_bond", 150, false)},
+			[]connectorCostLot{noOriginal(100, 100)}, false},
 		{"a stock needs no lot", []connectorCostPosition{position("FAKE3", "stock", 10, false)}, nil, false},
 	}
 	for _, tt := range tests {

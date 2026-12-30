@@ -39,7 +39,7 @@ func (s *Service) positionCosts(ctx context.Context, rows []positionRow) ([]posi
 	if err != nil {
 		return nil, err
 	}
-	lots, err := s.countedDeposits(ctx, rows)
+	lots, err := s.countedDeposits(ctx, rows, false)
 	if err != nil {
 		return nil, err
 	}
@@ -92,7 +92,8 @@ func depositsReason(quantity, cost float64, originals []float64) models.CostReas
 
 // countedDeposits returns, by position ticker, the original amounts (0 when none was sent) of the
 // lots from the last sync that stored any, limited to those the import put into a position.
-func (s *Service) countedDeposits(ctx context.Context, rows []positionRow) (map[string][]float64, error) {
+// With asImported, a fixed income lot with none gets the figure the import used in its place.
+func (s *Service) countedDeposits(ctx context.Context, rows []positionRow, asImported bool) (map[string][]float64, error) {
 	fixedIncome := map[string]bool{}
 	for _, row := range rows {
 		fixedIncome[row.pos.Ticker] = row.pos.AssetType == connectorFixedIncomeType
@@ -118,7 +119,13 @@ func (s *Service) countedDeposits(ctx context.Context, rows []positionRow) (map[
 		if fixedIncome[ticker] && !(balance.Float64 > 0) && !(amount.Float64 > 0) {
 			continue
 		}
-		out[ticker] = append(out[ticker], original.Float64)
+		figure := original.Float64
+		if asImported && fixedIncome[ticker] && !(figure > 0) {
+			if figure = balance.Float64; !(figure > 0) {
+				figure = amount.Float64
+			}
+		}
+		out[ticker] = append(out[ticker], figure)
 	}
 	if err := found.Err(); err != nil {
 		return nil, fmt.Errorf("read latest lots: %w", err)

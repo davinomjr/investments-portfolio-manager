@@ -57,7 +57,7 @@ func (s *Service) DepositList(ctx context.Context) (models.DepositList, error) {
 // depositsMissing reports whether a position has no counted lot, or lots that don't add up to
 // it. A typed average is not the lots' sum, so it is only checked for having a lot.
 func (s *Service) depositsMissing(ctx context.Context, rows []positionRow) (bool, error) {
-	lots, err := s.countedDeposits(ctx, rows)
+	lots, err := s.countedDeposits(ctx, rows, true)
 	if err != nil {
 		return false, err
 	}

@@ -29,7 +29,19 @@ const (
 	lotsInsert   = `INSERT INTO fixed_income_lots(id, item_id, position_ticker, name, issuer, due_date, amount_original, amount, balance, status, synced_at) VALUES(?, ?, ?, ?, 'Fake Bank', '', ?, ?, ?, 'ACTIVE', ?)`
 	lotsPosition = `INSERT INTO positions(user_id, asset_id, quantity, avg_price, avg_price_manual, source, last_updated, hidden)
 		VALUES(1, ` + posTickerID + `, 1, ?, ?, 'pluggy', ?, 0)`
+	lotsJob         = `INSERT INTO import_jobs(source, status, detail, created_at, updated_at) VALUES('pluggy', ?, 'fake', ?, ?)`
+	lotsStampAll    = `UPDATE fixed_income_lots SET synced_at = ?`
+	lotsStampJobs   = `UPDATE import_jobs SET created_at = ?, updated_at = ? WHERE source = 'pluggy'`
+	lotsNoPositions = `DELETE FROM positions`
+	lotsNoLots      = `DELETE FROM fixed_income_lots`
+	lotsAsset       = `INSERT INTO assets(ticker, asset_type, currency) VALUES(?, ?, 'BRL')`
+	lotsLatestSync  = `SELECT MAX(synced_at) FROM fixed_income_lots`
+	lotsNewBalance  = `UPDATE fixed_income_lots SET balance = 2 WHERE name = 'Many 0899'`
 )
+
+// Every stored id that must never be in a result.
+var lotsIDQueries = []string{`SELECT id FROM fixed_income_lots`, `SELECT item_id FROM fixed_income_lots`,
+	`SELECT item_id FROM accounts`, `SELECT id FROM accounts`}
 
 type lotsResult struct {
 	text     string
@@ -166,17 +178,17 @@ func TestMCPLotsSyncNotes(t *testing.T) {
 	}
 	check("as built", false, false, false)
 
-	posExec(t, d, `UPDATE fixed_income_lots SET synced_at = ?`, stamp(time.Hour))
-	posExec(t, d, `INSERT INTO import_jobs(source, status, detail, created_at, updated_at) VALUES('pluggy', 'completed', 'fake', ?, ?)`, stamp(0), stamp(0))
+	posExec(t, d, lotsStampAll, stamp(time.Hour))
+	posExec(t, d, lotsJob, "completed", stamp(0), stamp(0))
 	check("lots not stored", true, false, false)
 
 	posLeaveOut(t, d)
 	check("healthy sync", false, false, false)
 
-	posExec(t, d, `INSERT INTO import_jobs(source, status, detail, created_at, updated_at) VALUES('pluggy', 'failed', 'fake', ?, ?)`, stamp(0), stamp(0))
+	posExec(t, d, lotsJob, "failed", stamp(0), stamp(0))
 	check("failed sync", false, true, false)
 
-	posExec(t, d, `UPDATE import_jobs SET created_at = ?, updated_at = ? WHERE source = 'pluggy'`, stamp(72*time.Hour), stamp(72*time.Hour))
+	posExec(t, d, lotsStampJobs, stamp(72*time.Hour), stamp(72*time.Hour))
 	check("stale sync", false, true, true)
 }
 
@@ -189,12 +201,14 @@ func TestMCPLotsMissingDepositsNote(t *testing.T) {
 	type lot struct {
 		ticker   string
 		original any
+		balance  float64
 	}
 	cdb := position{ticker: "OWNCDB", assetType: "fixed_income", avg: 100}
 	bond := position{ticker: "OWNTD", assetType: "government_bond", avg: 100}
 	mixed := position{ticker: "OWNCDB", assetType: "fixed_income", avg: 150}
 	typed := position{ticker: "OWNCDB", assetType: "fixed_income", avg: 150, typed: true}
-	cdbLot, bondLot := lot{"OWNCDB", 100.0}, lot{"OWNTD", 100.0}
+	cdbLot, bondLot := lot{"OWNCDB", 100.0, 110}, lot{"OWNTD", 100.0, 110}
+	noOriginal := lot{"OWNCDB", nil, 100}
 	tests := []struct {
 		name      string
 		positions []position
@@ -207,17 +221,20 @@ func TestMCPLotsMissingDepositsNote(t *testing.T) {
 		{"tesouro with no counted lot", []position{cdb, bond}, []lot{cdbLot}, true},
 		{"typed average with its lots", []position{typed}, []lot{cdbLot}, false},
 		{"typed average with no lot", []position{typed, bond}, []lot{bondLot}, true},
-		{"a lot with no original amount", []position{cdb}, []lot{{"OWNCDB", nil}}, false},
+		{"a lot with no original amount", []position{cdb}, []lot{noOriginal}, false},
+		{"only an unknown amount, one missing", []position{mixed}, []lot{noOriginal}, true},
+		{"known and unknown, one missing", []position{{ticker: "OWNCDB", assetType: "fixed_income", avg: 9200}},
+			[]lot{cdbLot, noOriginal}, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Only the rows below are stored: the scenario's own are removed.
 			d := posDatabase(t)
-			posExec(t, d, `DELETE FROM positions`)
-			posExec(t, d, `DELETE FROM fixed_income_lots`)
+			posExec(t, d, lotsNoPositions)
+			posExec(t, d, lotsNoLots)
 			at := time.Now().UTC().Format(time.RFC3339)
 			for _, p := range tt.positions {
-				posExec(t, d, `INSERT INTO assets(ticker, asset_type, currency) VALUES(?, ?, 'BRL')`, p.ticker, p.assetType)
+				posExec(t, d, lotsAsset, p.ticker, p.assetType)
 				var manual any
 				if p.typed {
 					manual = p.avg
@@ -225,7 +242,7 @@ func TestMCPLotsMissingDepositsNote(t *testing.T) {
 				posExec(t, d, lotsPosition, p.ticker, p.avg, manual, at)
 			}
 			for i, l := range tt.lots {
-				posExec(t, d, lotsInsert, fmt.Sprintf("own-lot-%d", i), lotsItem, l.ticker, l.ticker, l.original, 100.0, 110.0, at)
+				posExec(t, d, lotsInsert, fmt.Sprintf("own-lot-%d", i), lotsItem, l.ticker, l.ticker, l.original, l.balance, l.balance, at)
 			}
 			got := lotsRead(posStart(t, d, posPrices{}), nil)
 			if len(got.rows) != len(tt.lots) || got.outdated {
@@ -242,7 +259,7 @@ func TestMCPLotsMissingDepositsNote(t *testing.T) {
 func lotsMany(t *testing.T, d *sql.DB, n int) {
 	t.Helper()
 	var at string
-	if err := d.QueryRow(`SELECT MAX(synced_at) FROM fixed_income_lots`).Scan(&at); err != nil {
+	if err := d.QueryRow(lotsLatestSync).Scan(&at); err != nil {
 		t.Fatalf("latest sync: %v", err)
 	}
 	for i := range n {
@@ -258,8 +275,7 @@ func TestMCPLotsReadsToTheEndWithNoIDs(t *testing.T) {
 	lotsMany(t, d, n)
 
 	var ids []string
-	for _, query := range []string{`SELECT id FROM fixed_income_lots`, `SELECT item_id FROM fixed_income_lots`,
-		`SELECT item_id FROM accounts`, `SELECT id FROM accounts`} {
+	for _, query := range lotsIDQueries {
 		rows, err := d.Query(query)
 		if err != nil {
 			t.Fatalf("%s: %v", query, err)
@@ -323,7 +339,7 @@ func TestMCPLotsChangedBetweenPages(t *testing.T) {
 	if next == "" {
 		t.Fatal("first page has no next")
 	}
-	posExec(t, d, `UPDATE fixed_income_lots SET balance = 2 WHERE name = 'Many 0899'`)
+	posExec(t, d, lotsNewBalance)
 	got := lotsRead(s, map[string]any{"next": next})
 	if !got.changed || len(got.rows) != 0 {
 		t.Errorf("changed %v, %d rows", got.changed, len(got.rows))
