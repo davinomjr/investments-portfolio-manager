@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"math"
 	"slices"
 	"time"
 
@@ -121,7 +122,7 @@ func totalPositions(out *models.ValuedPositions) {
 			pct := pnl / cost * 100
 			out.Totals.PnLPct = &pct
 		}
-		out.Totals.ProfitShare = fractionOf(&covered, value)
+		out.Totals.ProfitShare = withinWhole(fractionOf(&covered, value))
 	}
 	for i := range out.Positions {
 		out.Positions[i].Weight = fractionOf(out.Positions[i].ValueBRL, value)
@@ -141,6 +142,27 @@ func fractionOf(part *float64, total float64) *float64 {
 	}
 	fraction := *part / total
 	return &fraction
+}
+
+// shareRounding is how far from 0 or 1 float addition alone can leave a share that is one of them.
+const shareRounding = 1e-9
+
+// withinWhole is nil for a share below 0 or above 1, which short positions can give and which
+// means nothing.
+func withinWhole(share *float64) *float64 {
+	if share == nil {
+		return nil
+	}
+	within := *share
+	switch {
+	case math.Abs(within) <= shareRounding:
+		within = 0
+	case math.Abs(within-1) <= shareRounding:
+		within = 1
+	case within < 0 || within > 1:
+		return nil
+	}
+	return &within
 }
 
 // datePrice says which day p's price is from and whether it is old.

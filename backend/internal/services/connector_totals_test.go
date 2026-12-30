@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"math"
 	"testing"
 
@@ -263,4 +264,87 @@ func TestConnectorTotalWithShortAndZeroValues(t *testing.T) {
 			}
 		})
 	}
+}
+
+// sharePosition is one unit, or quantity units, of a position in reais. Without a typed
+// average its cost is not real.
+type sharePosition struct {
+	ticker   string
+	quantity float64
+	price    string
+	real     bool
+}
+
+func TestConnectorTotalProfitShareIsNullPastTheWhole(t *testing.T) {
+	svc, _ := positionsService(t, map[string]func() (int, string){
+		"/chart/LONG3.SA": positionsQuoteBody("10", "0"),
+		"/chart/AAPL?":    positionsQuoteBody("5", "0"),
+	})
+	connectorInsertPosition(t, svc, connectorCostPosition{"LONG3", "stock", "pluggy", 10, 5, true})
+	connectorInsertPosition(t, svc, connectorCostPosition{"AAPL", "international_stock", "ibkr", -2, 0, false})
+	positionsExec(t, svc, `UPDATE assets SET currency = 'USD' WHERE ticker = 'AAPL'`)
+	got, all := readValued(t, svc)
+	if got["AAPL"].CostNullReason != models.CostMissingFromBroker {
+		t.Fatalf("reason=%q", got["AAPL"].CostNullReason)
+	}
+	// 100 of 47.5 would be 210%.
+	total := all.Totals
+	want := `[47.5,50,50,100,null]`
+	if s := totalsShown(t, total.ValueBRL, total.CostBRL, total.PnLBRL, total.PnLPct, total.ProfitShare); s != want {
+		t.Fatalf("got %s want %s", s, want)
+	}
+	if s, want := totalsShown(t, got["LONG3"].Weight, got["AAPL"].Weight), `[2.105263,-1.105263]`; s != want {
+		t.Fatalf("weights %s want %s", s, want)
+	}
+}
+
+func TestConnectorTotalProfitShareStaysWithinTheWhole(t *testing.T) {
+	null, zero, one := (*float64)(nil), connectorNum(0), connectorNum(1)
+	cases := []struct {
+		name string
+		// Read in this order.
+		positions []sharePosition
+		want      *float64
+	}{
+		{"below 0", []sharePosition{{"SHRT3", -2, "30", true}, {"HELD3", 10, "10", false}}, null},
+		{"just past 100%", []sharePosition{{"LONG3", 1000, "10", true}, {"SHRT3", -1, "0.01", false}}, null},
+		{"just below 0", []sharePosition{{"SHRT3", -1, "0.01", true}, {"HELD3", 1000, "10", false}}, null},
+		{"exactly 0%", []sharePosition{{"NONE3", 0, "10", true}, {"HELD3", 10, "10", false}}, zero},
+		{"every cost real", []sharePosition{{"AAAA3", 1, "0.1", true}, {"BBBB3", 1, "0.2", true}, {"CCCC3", 1, "0.3", true}}, one},
+		{"every cost real, other order", []sharePosition{{"CCCC3", 1, "0.3", true}, {"BBBB3", 1, "0.2", true}, {"AAAA3", 1, "0.1", true}}, one},
+		// In floating point, 0.1 + 0.4 - 0.4 is less than 0.1.
+		{"the rest cancels out", []sharePosition{{"LONG3", 1, "0.1", true}, {"HELD3", 1, "0.4", false}, {"SHRT3", -1, "0.4", false}}, one},
+		// And 0.1 + 0.2 - 0.3 is not 0.
+		{"the covered ones cancel out", []sharePosition{{"SHRT3", -1, "0.3", true}, {"AAAA3", 1, "0.1", true}, {"BBBB3", 1, "0.2", true}, {"HELD3", 1, "10", false}}, zero},
+		{"below 0 only by rounding", []sharePosition{{"SHRT3", -1, "0.8", true}, {"AAAA3", 1, "0.7", true}, {"BBBB3", 1, "0.1", true}, {"HELD3", 1, "10", false}}, zero},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			routes := map[string]func() (int, string){}
+			for _, p := range c.positions {
+				routes["/chart/"+p.ticker+".SA"] = positionsQuoteBody(p.price, "0")
+			}
+			svc, _ := positionsService(t, routes)
+			for i, p := range c.positions {
+				connectorInsertPosition(t, svc, connectorCostPosition{p.ticker, "stock", "pluggy", p.quantity, 5, p.real})
+				positionsExec(t, svc, `UPDATE positions SET last_updated = ? WHERE asset_id = (SELECT id FROM assets WHERE ticker = ?)`,
+					fmt.Sprintf("2041-03-15T11:00:%02dZ", 59-i), p.ticker)
+			}
+			_, all := readValued(t, svc)
+			got := all.Totals.ProfitShare
+			if (got == nil) != (c.want == nil) || got != nil && *got != *c.want {
+				t.Fatalf("share=%s want %s", exactly(t, got), exactly(t, c.want))
+			}
+		})
+	}
+}
+
+// exactly writes a figure with no rounding.
+func exactly(t *testing.T, figure *float64) string {
+	t.Helper()
+	data, err := json.Marshal(figure)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
 }

@@ -57,7 +57,7 @@ type PortfolioTotals struct {
 	CostBRL *float64 `json:"cost_brl"`
 	PnLBRL  *float64 `json:"pnl_brl"`
 	PnLPct  *float64 `json:"pnl_pct"`
-	// ProfitShare is the fraction of ValueBRL those positions make up.
+	// ProfitShare is the fraction of ValueBRL those positions make up, nil outside 0 to 1.
 	ProfitShare *float64 `json:"profit_share"`
 }
 
