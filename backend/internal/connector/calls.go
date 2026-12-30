@@ -9,6 +9,9 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
+// callTimeout bounds one tools/call. It is a variable so tests can shorten it.
+var callTimeout = 60 * time.Second
+
 // callOutcome is the closed set of results written to the log.
 type callOutcome string
 
@@ -19,7 +22,9 @@ const (
 	outcomeBadArguments  callOutcome = "bad_arguments"
 	outcomeUnknownTool   callOutcome = "unknown_tool"
 	outcomeInternalError callOutcome = "internal_error"
+	outcomeTimeout       callOutcome = "timeout"
 	textInternalError                = "the connector failed; try again later"
+	textTimeout                      = "the tool ran longer than 60 seconds and was stopped; try again later"
 	textUnknownTool                  = "unknown tool; the connector has no tool with that name"
 	logFormat                        = "mcp call tool=%s outcome=%s duration_ms=%d result_bytes=%d"
 )
@@ -81,7 +86,35 @@ func (c *calls) call(ctx context.Context, next mcp.MethodHandler, method string,
 		return failure(msg), nil
 	}
 
-	res, err = next(ctx, method, req)
+	ctx, cancel := context.WithTimeout(ctx, callTimeout)
+	defer cancel()
+	type answer struct {
+		res mcp.Result
+		err error
+	}
+	// The tool runs in its own goroutine so one that ignores its context cannot hold
+	// the request. Its panics are recovered there, because call's recover cannot see them.
+	done := make(chan answer, 1)
+	go func() {
+		var a answer
+		defer func() {
+			if recover() != nil {
+				a = answer{err: errors.New(textInternalError)}
+			}
+			done <- a
+		}()
+		a.res, a.err = next(ctx, method, req)
+	}()
+	select {
+	case a := <-done:
+		res, err = a.res, a.err
+	case <-ctx.Done():
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			outcome = outcomeTimeout
+			return failure(textTimeout), nil
+		}
+		return failure(textInternalError), nil
+	}
 	out, ok := res.(*mcp.CallToolResult)
 	if err != nil || !ok || out.IsError {
 		outcome = outcomeInternalError
