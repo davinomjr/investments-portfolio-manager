@@ -815,9 +815,7 @@ func seedMCPDatabase(t *testing.T) (*sql.DB, []string) {
 	if err != nil {
 		t.Fatalf("today: %v", err)
 	}
-	if _, err := cashflowfake.Build(ctx, cashflowfake.Options{DBPath: path, Today: today}); err != nil {
-		t.Fatalf("build fake database: %v", err)
-	}
+	mcpBuildFake(t, path, today)
 	d, err := db.OpenSQLite(path)
 	if err != nil {
 		t.Fatalf("open fake database: %v", err)
@@ -1020,6 +1018,7 @@ func mcpServiceConfig(t *testing.T, d *sql.DB, pluggyURL string) config.Config {
 // The checks only mean something if the app's reader loads the seeded rows: an id it
 // never loads can never show up in a result.
 func TestMCPSeededDatabaseIsRead(t *testing.T) {
+	t.Parallel()
 	d, markers := seedMCPDatabase(t)
 	res, err := services.New(d, mcpServiceConfig(t, d, "")).Cashflow(context.Background())
 	if err != nil {
