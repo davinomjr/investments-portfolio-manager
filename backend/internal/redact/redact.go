@@ -1,13 +1,17 @@
 // Package redact hides emails, random Pix keys and long digit runs in text an AI agent may
-// read. It depends on nothing else in the app.
+// read. It depends on no app data or services.
 package redact
 
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"unicode"
+	"unicode/utf8"
+
+	"investments-portfolio-manager/backend/internal/textfold"
 )
 
 const placeholder = "[hidden]"
@@ -16,13 +20,21 @@ const placeholder = "[hidden]"
 // last four digits can tell cards apart.
 const nameDigits = 5
 
+// descriptionDigits lets dates, amounts and order numbers in a description stay readable.
+const descriptionDigits = 11
+
+const (
+	descriptionMax = 300
+	cutMark        = "\u2026"
+)
+
 // A domain with '*' is a masked one, with or without a dot and a top-level part. Combining
 // marks belong to the address, so an accent stored as two characters is not split.
 var emailPattern = regexp.MustCompile(`[\p{L}\p{M}\p{N}._%+*'-]+@(?:[\p{L}\p{M}\p{N}.-]*\*[\p{L}\p{M}\p{N}.*-]*|[\p{L}\p{M}\p{N}-]+(?:\.[\p{L}\p{M}\p{N}-]+)*\.\p{L}{2,})`)
 
 // dashChars is shared by the key pattern and isRunSeparator, so a key typed with a
 // word processor's dash is hidden like any other.
-const dashChars = "-\u2010\u2011\u2012\u2013\u2014\u2015\u2212\uFE58\uFF0D"
+const dashChars = "-\u2010\u2011\u2012\u2013\u2014\u2015\u2212\uFE58\uFE63\uFF0D"
 
 var pixKeyPattern = regexp.MustCompile(`(?i)[0-9a-f]{8}[` + dashChars + `]?[0-9a-f]{4}[` + dashChars + `]?[0-9a-f]{4}[` + dashChars + `]?[0-9a-f]{4}[` + dashChars + `]?[0-9a-f]{12}`)
 
@@ -35,6 +47,53 @@ type Named struct {
 // Name cleans a name for display and hides every run of five or more digits.
 func Name(s string) string {
 	return clean(s, nameDigits)
+}
+
+// Cleaned is a description ready to show. Segments is the text that was really there,
+// without placeholders or the cut mark, so a search has nothing hidden to hit.
+type Cleaned struct {
+	Text     string
+	Segments []string
+}
+
+// Description cleans a description, hides runs of eleven or more digits and caps its length.
+// A placeholder already typed in the input is treated like one added here.
+func Description(s string) Cleaned {
+	text := cut(clean(s, descriptionDigits))
+	// A trailing mark is dropped even if typed, so cleaning twice gives the same segments.
+	segments := strings.Split(strings.TrimSuffix(text, cutMark), placeholder)
+	segments = slices.DeleteFunc(segments, func(seg string) bool { return seg == "" })
+	return Cleaned{Text: text, Segments: segments}
+}
+
+// Matches reports whether one segment holds term, ignoring case and accents. A term that
+// folds to nothing matches nothing.
+func (c Cleaned) Matches(term string) bool {
+	want := textfold.Fold(term)
+	return want != "" && slices.ContainsFunc(c.Segments, func(seg string) bool {
+		return strings.Contains(textfold.Fold(seg), want)
+	})
+}
+
+// cut keeps at most descriptionMax characters and marks what it shortened. A placeholder
+// is kept whole or dropped, or its remains would be searchable as real text.
+func cut(s string) string {
+	rs := []rune(s)
+	if len(rs) <= descriptionMax {
+		return s
+	}
+	end := len(string(rs[:descriptionMax]))
+	for from := 0; ; {
+		i := strings.Index(s[from:], placeholder)
+		if i < 0 || from+i >= end {
+			break
+		}
+		from += i + len(placeholder)
+		if from > end {
+			end = from - len(placeholder)
+		}
+	}
+	return s[:end] + cutMark
 }
 
 // Labels returns a display name for each id, cleaned with Name. Ids that share a cleaned
@@ -98,9 +157,61 @@ func clean(s string, minDigits int) string {
 		return r
 	}, s)
 	s = emailPattern.ReplaceAllString(s, placeholder)
-	s = pixKeyPattern.ReplaceAllString(s, placeholder)
+	s = hideKeys(s)
 	s = hideDigitRuns(s, minDigits)
 	return strings.TrimSpace(s)
+}
+
+// hideKeys replaces each key together with any digit run it only partly covers, or the
+// rest of a long run would be too short for the digit rule and stay visible.
+func hideKeys(s string) string {
+	var b strings.Builder
+	done := 0
+	for _, m := range pixKeyPattern.FindAllStringIndex(s, -1) {
+		start, end := m[0], m[1]
+		if first, _ := utf8.DecodeRuneInString(s[start:]); unicode.IsDigit(first) {
+			start = runStart(s, done, start)
+		}
+		if last, _ := utf8.DecodeLastRuneInString(s[:end]); unicode.IsDigit(last) {
+			end = runEnd(s, max(end, done))
+		}
+		if start >= done {
+			b.WriteString(s[done:start])
+			b.WriteString(placeholder)
+		}
+		done = max(done, end)
+	}
+	b.WriteString(s[done:])
+	return b.String()
+}
+
+// runStart returns where the digit run that continues at start begins, looking no further
+// back than floor. Text already replaced is not scanned again, so long input stays linear.
+func runStart(s string, floor, start int) int {
+	for i := start; i > floor; {
+		r, n := utf8.DecodeLastRuneInString(s[:i])
+		i -= n
+		if unicode.IsDigit(r) {
+			start = i
+		} else if !isRunSeparator(r) {
+			break
+		}
+	}
+	return start
+}
+
+// runEnd returns where the digit run that continues at end finishes.
+func runEnd(s string, end int) int {
+	for i := end; i < len(s); {
+		r, n := utf8.DecodeRuneInString(s[i:])
+		i += n
+		if unicode.IsDigit(r) {
+			end = i
+		} else if !isRunSeparator(r) {
+			break
+		}
+	}
+	return end
 }
 
 // isInvisible covers controls and format characters, plus the variation selectors and
@@ -128,7 +239,7 @@ func isRunSeparator(r rune) bool {
 	}
 	switch r {
 	case '.', '/',
-		'\u2024', '\u2044', '\u2215', '\uFE52', '\uFE63', '\uFF0E', '\uFF0F':
+		'\u2024', '\u2044', '\u2215', '\uFE52', '\uFF0E', '\uFF0F':
 		return true
 	}
 	return false
