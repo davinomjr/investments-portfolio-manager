@@ -10,8 +10,6 @@ import (
 	"investments-portfolio-manager/backend/internal/models"
 )
 
-const connectorWithdrawnStatus = "TOTAL_WITHDRAWAL"
-
 // One statement, so a sync that writes while we read can't make every lot look unseen.
 const connectorAllLotsSQL = `SELECT item_id, name, issuer, amount_original, balance, rate, rate_type,
 	fixed_annual_rate, issue_date, due_date, grace_period_date, taxes, taxes2, status, synced_at,
@@ -70,7 +68,7 @@ func connectorLotGroup(latest bool, status string, due *string) models.LotGroup 
 	switch {
 	case !latest:
 		return models.LotsNotInLatestSync
-	case strings.EqualFold(status, connectorWithdrawnStatus):
+	case strings.EqualFold(status, pluggyWithdrawnStatus):
 		return models.LotsWithdrawn
 	case !pluggyActive(status):
 		return models.LotsOtherStatus
@@ -88,7 +86,7 @@ func connectorLotStatus(stored string) *models.LotStatus {
 	switch {
 	case pluggyActive(stored):
 		word = models.LotActive
-	case strings.EqualFold(stored, connectorWithdrawnStatus):
+	case strings.EqualFold(stored, pluggyWithdrawnStatus):
 		word = models.LotWithdrawn
 	}
 	return &word

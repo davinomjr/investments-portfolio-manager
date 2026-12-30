@@ -252,3 +252,35 @@ func TestConnectorLotsAreInDueDateOrder(t *testing.T) {
 		connectorStored("B", func(l *connectorStoredLot) { l.due = "2042-01-01" }))
 	checkConnectorLotNames(t, connectorReadLots(t, svc), models.LotsActive, "B", "A")
 }
+
+func TestConnectorLotsNotSeenWinsOverStatusAndDueDate(t *testing.T) {
+	for _, tc := range []struct{ name, status, due string }{
+		{"withdrawn", "TOTAL_WITHDRAWAL", "2042-01-10"},
+		{"pending", "PENDING", "2042-01-10"},
+		{"empty status", "", "2042-01-10"},
+		{"no due date", "ACTIVE", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svc := connectorLotsService(t,
+				connectorStored("CDB", nil),
+				connectorStored("Old", func(l *connectorStoredLot) {
+					l.status, l.due, l.synced = tc.status, tc.due, "2041-03-14T10:01:00Z"
+				}))
+			lists := connectorReadLots(t, svc)
+			checkConnectorLotNames(t, lists, models.LotsNotInLatestSync, "Old")
+			checkConnectorLotNames(t, lists, models.LotsActive, "CDB")
+			checkConnectorLotNames(t, lists, models.LotsActiveNoDueDate)
+			checkConnectorLotNames(t, lists, models.LotsWithdrawn)
+			checkConnectorLotNames(t, lists, models.LotsOtherStatus)
+		})
+	}
+}
+
+func TestConnectorLotsWithdrawnInAnyCase(t *testing.T) {
+	svc := connectorLotsService(t, connectorStored("CDB", func(l *connectorStoredLot) { l.status = "total_withdrawal" }))
+	checkConnectorLotNames(t, connectorReadLots(t, svc), models.LotsWithdrawn, "CDB")
+	lot := connectorOneLot(t, func(l *connectorStoredLot) { l.status = "total_withdrawal" })
+	if lot.Status == nil || *lot.Status != models.LotWithdrawn {
+		t.Errorf("status: got %v want %q", lot.Status, models.LotWithdrawn)
+	}
+}
