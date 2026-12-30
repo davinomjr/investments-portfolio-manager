@@ -727,6 +727,8 @@ func TestMCPTransactionsHealthySyncCarriesNoSyncNote(t *testing.T) {
 		"The current month is partial: it stops today, so compare it only with the same part of earlier months.",
 		"Moves between own accounts are neither income nor spending.",
 	}
+	// The oldest month of history can be incomplete even when the sync is healthy.
+	got.Notes = slices.DeleteFunc(got.Notes, func(n string) bool { return strings.HasPrefix(n, mcpTxIncompleteNote) })
 	if !slices.Equal(got.Notes, want) {
 		t.Errorf("notes = %q, want %q", got.Notes, want)
 	}
