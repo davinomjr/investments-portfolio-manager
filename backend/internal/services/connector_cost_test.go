@@ -162,6 +162,7 @@ func TestConnectorPositionCost(t *testing.T) {
 		{"IBKR with a cost", ibkr(4, 50.5), nil, 202, models.CostReal},
 		{"IBKR cost of 0", ibkr(4, 0), nil, 0, models.CostMissingFromBroker},
 		{"IBKR cost below 0", ibkr(-4, 50), nil, 0, models.CostMissingFromBroker},
+		{"broker type from another source", connectorCostPosition{"VTX", "international_etf", "pluggy", 4, 50, false}, nil, 0, models.CostNotReported},
 		{"typed IBKR with no broker cost", connectorCostPosition{"VTX", "international_etf", "ibkr", 4, 12, true}, nil, 48, models.CostReal},
 
 		{"one deposit", cdb(1000), []connectorCostLot{deposit}, 1000, models.CostReal},
