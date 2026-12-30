@@ -3,6 +3,8 @@ package services
 import (
 	"context"
 	"fmt"
+	"maps"
+	"slices"
 	"time"
 
 	"investments-portfolio-manager/backend/internal/models"
@@ -73,7 +75,72 @@ func (s *Service) ValuedPositions(ctx context.Context) (models.ValuedPositions, 
 		}
 		out.Positions = append(out.Positions, p)
 	}
+	totalPositions(&out)
 	return out, nil
+}
+
+// totalPositions fills the totals, the split by type and each weight. It adds in row order
+// with the page's arithmetic, so that with every price present the figures are the page's.
+func totalPositions(out *models.ValuedPositions) {
+	var value, covered, cost float64
+	priced, withProfit := 0, 0
+	types := map[string]*models.AssetTypeTotal{}
+	for _, p := range out.Positions {
+		t := types[p.AssetType]
+		if t == nil {
+			t = &models.AssetTypeTotal{AssetType: p.AssetType}
+			types[p.AssetType] = t
+		}
+		if p.MissingFromLatestSync {
+			out.Totals.MissingFromLatestSync++
+		}
+		if p.ValueBRL == nil {
+			out.Totals.UnpricedPositions++
+			t.UnpricedPositions++
+			continue
+		}
+		priced++
+		value += *p.ValueBRL
+		if t.ValueBRL == nil {
+			t.ValueBRL = new(float64)
+		}
+		*t.ValueBRL += *p.ValueBRL
+		if p.PnLBRL != nil {
+			withProfit++
+			covered += *p.ValueBRL
+			cost += *p.CostBRL
+		}
+	}
+	if priced > 0 {
+		out.Totals.ValueBRL = &value
+	}
+	if withProfit > 0 {
+		pnl := covered - cost
+		out.Totals.CostBRL, out.Totals.PnLBRL = &cost, &pnl
+		if cost > 0 {
+			pct := pnl / cost * 100
+			out.Totals.PnLPct = &pct
+		}
+		out.Totals.ProfitShare = fractionOf(&covered, value)
+	}
+	for i := range out.Positions {
+		out.Positions[i].Weight = fractionOf(out.Positions[i].ValueBRL, value)
+	}
+	out.ByAssetType = make([]models.AssetTypeTotal, 0, len(types))
+	for _, name := range slices.Sorted(maps.Keys(types)) {
+		t := types[name]
+		t.Weight = fractionOf(t.ValueBRL, value)
+		out.ByAssetType = append(out.ByAssetType, *t)
+	}
+}
+
+// fractionOf is nil for an unknown part, and for a total that nothing can be a fraction of.
+func fractionOf(part *float64, total float64) *float64 {
+	if part == nil || !(total > 0) {
+		return nil
+	}
+	fraction := *part / total
+	return &fraction
 }
 
 // datePrice says which day p's price is from and whether it is old.
