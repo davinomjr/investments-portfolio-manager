@@ -55,7 +55,10 @@ func TestInvestmentsScenarioCases(t *testing.T) {
 		want        []string
 	}{
 		{"asset types", `SELECT DISTINCT a.asset_type FROM positions p JOIN assets a ON a.id = p.asset_id ORDER BY 1`,
-			[]string{"bdr", "etf", "etf_or_fii", "fii", "fixed_income", "fund", "government_bond", "international_bond", "international_etf", "international_stock", "other", "stock"}},
+			[]string{"bdr", "etf", "etf_or_fii", "fii", "fixed_income", "fund", "government_bond", "international_bond", "international_cash",
+				"international_etf", "international_future", "international_option", "international_stock", "international_warrant", "other", "stock"}},
+		{"positions written before their import started", `SELECT a.ticker FROM positions p JOIN assets a ON a.id = p.asset_id
+			JOIN import_jobs j ON j.source = p.source AND j.status = 'completed' WHERE p.last_updated < j.created_at ORDER BY 1`, nil},
 		{"completed imports", `SELECT source FROM import_jobs WHERE source IN ('pluggy','ibkr') AND status = 'completed' ORDER BY 1`, []string{"ibkr", "pluggy"}},
 		{"typed averages", `SELECT a.ticker FROM positions p JOIN assets a ON a.id = p.asset_id WHERE p.avg_price_manual IS NOT NULL ORDER BY 1`, []string{"FAKE11", "FAKT4"}},
 		{"no stored price", `SELECT a.ticker FROM positions p JOIN assets a ON a.id = p.asset_id LEFT JOIN asset_quotes q ON q.asset_id = a.id WHERE q.asset_id IS NULL ORDER BY 1`, []string{"FAKN3", "FKBOND"}},

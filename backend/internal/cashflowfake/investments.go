@@ -40,12 +40,42 @@ const (
 		amount_original, amount, balance, rate, rate_type, status, synced_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 )
 
+// holdingType is an asset type as the imports store it.
+type holdingType string
+
+const (
+	holdingStock          holdingType = "stock"
+	holdingFII            holdingType = "fii"
+	holdingETFOrFII       holdingType = "etf_or_fii"
+	holdingETF            holdingType = "etf"
+	holdingBDR            holdingType = "bdr"
+	holdingFund           holdingType = "fund"
+	holdingOther          holdingType = "other"
+	holdingTreasury       holdingType = "government_bond"
+	holdingFixedIncome    holdingType = "fixed_income"
+	holdingForeignStock   holdingType = "international_stock"
+	holdingForeignETF     holdingType = "international_etf"
+	holdingForeignBond    holdingType = "international_bond"
+	holdingForeignOption  holdingType = "international_option"
+	holdingForeignFuture  holdingType = "international_future"
+	holdingForeignCash    holdingType = "international_cash"
+	holdingForeignWarrant holdingType = "international_warrant"
+
+	// Tickers shared by a position and its deposits.
+	tickerTreasury   = "TDIPCA2035"
+	tickerCDB        = "CDBFAKEBANK"
+	tickerLCI        = "LCIFAKEBANK"
+	tickerNoOriginal = "CDBFAKENOORIGINAL"
+	tickerMixed      = "CDBFAKEMIXED"
+)
+
 // fakePosition is one holding. A zero last means no stored price, and a zero
 // typed means the average price was not entered by hand.
 type fakePosition struct {
-	ticker, name, assetType, currency, source, broker string
-	quantity, avg, typed, last, previous              float64
-	hidden                                            bool
+	ticker, name, currency, source, broker string
+	assetType                              holdingType
+	quantity, avg, typed, last, previous   float64
+	hidden                                 bool
 }
 
 // fakeLot is one deposit. A zero original is stored as absent.
@@ -58,41 +88,45 @@ type fakeLot struct {
 func fakePositions() []fakePosition {
 	treasuryAvg := math.Round((3000+4000.55)/2.37*avgPriceScale) / avgPriceScale
 	return []fakePosition{
-		{ticker: "FAKS3", name: "Fake Stock", assetType: "stock", currency: fakeCurrency, source: sourcePluggy, broker: fakeBroker, quantity: 100, avg: 31.10, last: 32.40, previous: 31.90},
-		{ticker: "FAKT4", name: "Fake Typed Stock", assetType: "stock", currency: fakeCurrency, source: sourcePluggy, quantity: 250, avg: 18.75, typed: 18.75, last: 21.30, previous: 21.00},
-		{ticker: "FAKN3", name: "Fake Unpriced Stock", assetType: "stock", currency: fakeCurrency, source: sourcePluggy, quantity: 40, avg: 12.00},
-		{ticker: "FAKF11", name: "Fake Property Fund", assetType: "fii", currency: fakeCurrency, source: sourcePluggy, quantity: 33, avg: 97.20, last: 101.15, previous: 100.80},
-		{ticker: "FAKM11", name: "Fake Mixed Fund", assetType: "etf_or_fii", currency: fakeCurrency, source: sourcePluggy, quantity: 12, avg: 88.00, last: 90.50, previous: 90.00},
-		{ticker: "FAKE11", name: "Fake Index ETF", assetType: "etf", currency: fakeCurrency, source: sourcePluggy, quantity: 57, avg: 110.40, typed: 110.40, last: 123.45, previous: 122.00},
-		{ticker: "FAKB34", name: "Fake Foreign Receipt", assetType: "bdr", currency: fakeCurrency, source: sourcePluggy, quantity: 21, avg: 54.30, last: 61.20, previous: 60.10, hidden: true},
-		{ticker: "FAKE FUND ALPHA", name: "Fake Fund Alpha", assetType: "fund", currency: fakeCurrency, source: sourcePluggy, quantity: 1500.5, avg: 1.85, last: 2.02},
-		{ticker: "FAKEOTHER", name: "Fake Other Holding", assetType: "other", currency: fakeCurrency, source: sourcePluggy, quantity: 3, avg: 400.00, last: 410.00, previous: 405.00},
-		{ticker: "TDIPCA2035", name: "Tesouro IPCA+ 2035", assetType: "government_bond", currency: fakeCurrency, source: sourcePluggy, quantity: 2.37, avg: treasuryAvg, last: 3150.00, previous: 3150.00},
-		{ticker: "CDBFAKEBANK", name: "CDB Fake Bank", assetType: "fixed_income", currency: fakeCurrency, source: sourcePluggy, quantity: 1, avg: 8000.00, last: 8900.00},
-		{ticker: "LCIFAKEBANK", name: "LCI Fake Bank", assetType: "fixed_income", currency: fakeCurrency, source: sourcePluggy, quantity: 1, avg: 1200.00, last: 1260.00},
+		{ticker: "FAKS3", name: "Fake Stock", assetType: holdingStock, currency: fakeCurrency, source: sourcePluggy, broker: fakeBroker, quantity: 100, avg: 31.10, last: 32.40, previous: 31.90},
+		{ticker: "FAKT4", name: "Fake Typed Stock", assetType: holdingStock, currency: fakeCurrency, source: sourcePluggy, quantity: 250, avg: 18.75, typed: 18.75, last: 21.30, previous: 21.00},
+		{ticker: "FAKN3", name: "Fake Unpriced Stock", assetType: holdingStock, currency: fakeCurrency, source: sourcePluggy, quantity: 40, avg: 12.00},
+		{ticker: "FAKF11", name: "Fake Property Fund", assetType: holdingFII, currency: fakeCurrency, source: sourcePluggy, quantity: 33, avg: 97.20, last: 101.15, previous: 100.80},
+		{ticker: "FAKM11", name: "Fake Mixed Fund", assetType: holdingETFOrFII, currency: fakeCurrency, source: sourcePluggy, quantity: 12, avg: 88.00, last: 90.50, previous: 90.00},
+		{ticker: "FAKE11", name: "Fake Index ETF", assetType: holdingETF, currency: fakeCurrency, source: sourcePluggy, quantity: 57, avg: 110.40, typed: 110.40, last: 123.45, previous: 122.00},
+		{ticker: "FAKB34", name: "Fake Foreign Receipt", assetType: holdingBDR, currency: fakeCurrency, source: sourcePluggy, quantity: 21, avg: 54.30, last: 61.20, previous: 60.10, hidden: true},
+		{ticker: "FAKE FUND ALPHA", name: "Fake Fund Alpha", assetType: holdingFund, currency: fakeCurrency, source: sourcePluggy, quantity: 1500.5, avg: 1.85, last: 2.02},
+		{ticker: "FAKEOTHER", name: "Fake Other Holding", assetType: holdingOther, currency: fakeCurrency, source: sourcePluggy, quantity: 3, avg: 400.00, last: 410.00, previous: 405.00},
+		{ticker: tickerTreasury, name: "Tesouro IPCA+ 2035", assetType: holdingTreasury, currency: fakeCurrency, source: sourcePluggy, quantity: 2.37, avg: treasuryAvg, last: 3150.00, previous: 3150.00},
+		{ticker: tickerCDB, name: "CDB Fake Bank", assetType: holdingFixedIncome, currency: fakeCurrency, source: sourcePluggy, quantity: 1, avg: 8000.00, last: 8900.00},
+		{ticker: tickerLCI, name: "LCI Fake Bank", assetType: holdingFixedIncome, currency: fakeCurrency, source: sourcePluggy, quantity: 1, avg: 1200.00, last: 1260.00},
 		// The import uses the current balance as cost when there is no original amount.
-		{ticker: "CDBFAKENOORIGINAL", name: "CDB Fake No Original", assetType: "fixed_income", currency: fakeCurrency, source: sourcePluggy, quantity: 1, avg: 2100.00, last: 2100.00},
+		{ticker: tickerNoOriginal, name: "CDB Fake No Original", assetType: holdingFixedIncome, currency: fakeCurrency, source: sourcePluggy, quantity: 1, avg: 2100.00, last: 2100.00},
 		// 500 of the cost comes from an investment with no id, which has no lot.
-		{ticker: "CDBFAKEMIXED", name: "CDB Fake Mixed", assetType: "fixed_income", currency: fakeCurrency, source: sourcePluggy, quantity: 1, avg: 1500.00, last: 1620.00},
-		{ticker: "FKUS", name: "Fake US Company", assetType: "international_stock", currency: fakeDollarCurrency, source: sourceIBKR, broker: fakeBroker, quantity: 15, avg: 180.25, last: 201.50, previous: 199.00},
-		{ticker: "FKIE", name: "Fake World ETF", assetType: "international_etf", currency: fakeDollarCurrency, source: sourceIBKR, broker: fakeBroker, quantity: 8.5, avg: 95.60, last: 104.20, previous: 103.00},
-		{ticker: "FKBOND", name: "Fake Dollar Bond", assetType: "international_bond", currency: fakeDollarCurrency, source: sourceIBKR, broker: fakeBroker, quantity: 10, avg: 98.00},
+		{ticker: tickerMixed, name: "CDB Fake Mixed", assetType: holdingFixedIncome, currency: fakeCurrency, source: sourcePluggy, quantity: 1, avg: 1500.00, last: 1620.00},
+		{ticker: "FKUS", name: "Fake US Company", assetType: holdingForeignStock, currency: fakeDollarCurrency, source: sourceIBKR, broker: fakeBroker, quantity: 15, avg: 180.25, last: 201.50, previous: 199.00},
+		{ticker: "FKIE", name: "Fake World ETF", assetType: holdingForeignETF, currency: fakeDollarCurrency, source: sourceIBKR, broker: fakeBroker, quantity: 8.5, avg: 95.60, last: 104.20, previous: 103.00},
+		{ticker: "FKBOND", name: "Fake Dollar Bond", assetType: holdingForeignBond, currency: fakeDollarCurrency, source: sourceIBKR, broker: fakeBroker, quantity: 10, avg: 98.00},
+		{ticker: "FKOPT", name: "Fake Call Option", assetType: holdingForeignOption, currency: fakeDollarCurrency, source: sourceIBKR, broker: fakeBroker, quantity: 2, avg: 4.10, last: 5.30, previous: 5.00},
+		{ticker: "FKFUT", name: "Fake Future", assetType: holdingForeignFuture, currency: fakeDollarCurrency, source: sourceIBKR, broker: fakeBroker, quantity: 1, avg: 310.00, last: 322.00, previous: 320.00},
+		{ticker: "FKCASH", name: "Fake Cash Balance", assetType: holdingForeignCash, currency: fakeDollarCurrency, source: sourceIBKR, broker: fakeBroker, quantity: 725.40, avg: 1.00, last: 1.00, previous: 1.00},
+		{ticker: "FKWAR", name: "Fake Warrant", assetType: holdingForeignWarrant, currency: fakeDollarCurrency, source: sourceIBKR, broker: fakeBroker, quantity: 30, avg: 2.20, last: 2.75, previous: 2.60},
 	}
 }
 
 func fakeLots() []fakeLot {
 	return []fakeLot{
-		{id: "fake-lot-td-1", item: fakeItemBank, ticker: "TDIPCA2035", status: lotStatusActive, original: 3000.00, balance: 3300.00},
-		{id: "fake-lot-td-2", item: fakeItemBank, ticker: "TDIPCA2035", status: lotStatusActive, original: 4000.55, balance: 4165.50},
-		{id: "fake-lot-cdb-1", item: fakeItemBank, ticker: "CDBFAKEBANK", status: lotStatusActive, original: 5000.00, balance: 5600.00},
-		{id: "fake-lot-cdb-2", item: fakeItemCard, ticker: "CDBFAKEBANK", status: lotStatusActive, original: 3000.00, balance: 3300.00},
+		{id: "fake-lot-td-1", item: fakeItemBank, ticker: tickerTreasury, status: lotStatusActive, original: 3000.00, balance: 3300.00},
+		{id: "fake-lot-td-2", item: fakeItemBank, ticker: tickerTreasury, status: lotStatusActive, original: 4000.55, balance: 4165.50},
+		{id: "fake-lot-cdb-1", item: fakeItemBank, ticker: tickerCDB, status: lotStatusActive, original: 5000.00, balance: 5600.00},
+		{id: "fake-lot-cdb-2", item: fakeItemCard, ticker: tickerCDB, status: lotStatusActive, original: 3000.00, balance: 3300.00},
 		// These three are not part of the position.
-		{id: "fake-lot-cdb-unlinked", item: fakeItemUnlinked, ticker: "CDBFAKEBANK", status: lotStatusActive, original: 700.00, balance: 710.00},
-		{id: "fake-lot-cdb-skipped", item: fakeItemProvider, ticker: "CDBFAKEBANK", status: lotStatusActive, original: 900.00, balance: 910.00},
-		{id: "fake-lot-cdb-finished", item: fakeItemBank, ticker: "CDBFAKEBANK", status: lotStatusActive, original: 1100.00, balance: 1150.00, finished: true},
-		{id: "fake-lot-lci-empty-status", item: fakeItemBank, ticker: "LCIFAKEBANK", original: 1200.00, balance: 1260.00},
-		{id: "fake-lot-no-original", item: fakeItemBank, ticker: "CDBFAKENOORIGINAL", status: lotStatusActive, balance: 2100.00},
-		{id: "fake-lot-mixed", item: fakeItemBank, ticker: "CDBFAKEMIXED", status: lotStatusActive, original: 1000.00, balance: 1080.00},
+		{id: "fake-lot-cdb-unlinked", item: fakeItemUnlinked, ticker: tickerCDB, status: lotStatusActive, original: 700.00, balance: 710.00},
+		{id: "fake-lot-cdb-skipped", item: fakeItemProvider, ticker: tickerCDB, status: lotStatusActive, original: 900.00, balance: 910.00},
+		{id: "fake-lot-cdb-finished", item: fakeItemBank, ticker: tickerCDB, status: lotStatusActive, original: 1100.00, balance: 1150.00, finished: true},
+		{id: "fake-lot-lci-empty-status", item: fakeItemBank, ticker: tickerLCI, original: 1200.00, balance: 1260.00},
+		{id: "fake-lot-no-original", item: fakeItemBank, ticker: tickerNoOriginal, status: lotStatusActive, balance: 2100.00},
+		{id: "fake-lot-mixed", item: fakeItemBank, ticker: tickerMixed, status: lotStatusActive, original: 1000.00, balance: 1080.00},
 	}
 }
 

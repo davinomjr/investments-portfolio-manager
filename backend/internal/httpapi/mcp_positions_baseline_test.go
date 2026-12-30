@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"investments-portfolio-manager/backend/internal/auth"
@@ -35,11 +36,12 @@ type positionsPrices struct {
 	rate, tesouro string
 }
 
-func (p positionsPrices) RoundTrip(r *http.Request) (*http.Response, error) {
+func (p *positionsPrices) RoundTrip(r *http.Request) (*http.Response, error) {
 	stocks := map[string][2]string{
 		"FAKS3.SA": {"35.15", "34.00"}, "FAKT4.SA": {"22.05", "22.50"}, "FAKF11.SA": {"103.40", "102.10"},
 		"FAKM11.SA": {"91.75", "91.00"}, "FAKE11.SA": {"128.90", "127.30"}, "FAKB34.SA": {"63.05", "62.00"},
 		"FAKEOTHER.SA": {"415.00", "412.00"}, "FKUS": {"210.40", "207.10"}, "FKIE": {"108.30", "107.00"},
+		"FKOPT": {"6.15", "5.90"}, "FKFUT": {"331.00", "328.00"}, "FKCASH": {"1.00", "1.00"}, "FKWAR": {"3.05", "2.90"},
 	}
 	var body string
 	status := http.StatusOK
@@ -70,11 +72,23 @@ func (p positionsPrices) RoundTrip(r *http.Request) (*http.Response, error) {
 	return &http.Response{StatusCode: status, Status: http.StatusText(status), Body: io.NopCloser(strings.NewReader(body)), Header: http.Header{}, Request: r}, nil
 }
 
-// positionsRecord serves the scenario with fixed prices and returns what the
-// two pages answer and the day's snapshot rows.
-func positionsRecord(t *testing.T, scenario cashflowfake.Scenario, delay time.Duration, failing bool) string {
+// positionsMode is how the price services behave. With failLater they answer
+// first, and fail once the app has to fetch again.
+type positionsMode struct {
+	name               string
+	delay              time.Duration
+	failing, failLater bool
+}
+
+// Longer than every price, rate and table cache the app keeps.
+const positionsCacheAge = 25 * time.Hour
+
+type positionsAnswer func(t *testing.T, svc *services.Service, get func(route string, into any))
+
+// positionsServe runs one request on its own database and its own service, so
+// nothing an earlier request fetched or stored can answer it.
+func positionsServe(t *testing.T, scenario cashflowfake.Scenario, mode positionsMode, answer positionsAnswer) {
 	t.Helper()
-	ctx := context.Background()
 	today, err := cashflowfake.ParseToday("")
 	if err != nil {
 		t.Fatalf("today: %v", err)
@@ -85,67 +99,95 @@ func positionsRecord(t *testing.T, scenario cashflowfake.Scenario, delay time.Du
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
-	t.Cleanup(func() { database.Close() })
-	if err := cashflowfake.Apply(ctx, database, scenario, today); err != nil {
+	err = cashflowfake.Apply(context.Background(), database, scenario, today)
+	database.Close()
+	if err != nil {
 		t.Fatalf("apply: %v", err)
 	}
-	cfg := config.Config{
-		DefaultUserID: 1, AuthJWTSecret: "fake-positions-secret", AuthJWTExpiry: time.Hour,
-		QuotesEnabled: true, QuotesTTL: time.Hour, QuotesHTTPTimeout: 30 * time.Second, QuotesConcurrency: 32,
-		TesouroDiretoTTL: 24 * time.Hour, DataCacheDir: t.TempDir(),
-	}
-	svc := services.New(database, cfg)
-	svc.Client = &http.Client{Transport: positionsPrices{
-		t: t, delay: delay, failing: failing,
-		rate:    `{"USDBRL":{"bid":"5.25"},"rates":{"BRL":5.25}}`,
-		tesouro: "Tipo Titulo;Data Vencimento;Data Base;Taxa Compra;Taxa Venda;PU Compra;PU Venda\nTesouro IPCA+;15/05/2035;02/01/2026;6,10;6,20;3215,00;3210,50\n",
-	}}
-	// The Tesouro table loads in the background, so without this a working
-	// service would answer differently depending on timing.
-	if !failing {
-		svc.WarmTesouroDireto()
-		table := filepath.Join(cfg.DataCacheDir, "td-snapshot.json")
-		for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(5 * time.Millisecond) {
-			if _, err := os.Stat(table); err == nil {
-				break
-			}
-			if time.Now().After(deadline) {
-				t.Fatal("the Tesouro table never loaded")
-			}
-		}
-	}
+	start := time.Now().Round(0)
 
-	h := New(svc, cfg)
-	token, err := auth.GenerateToken(cfg.AuthJWTSecret, cfg.DefaultUserID, cfg.AuthJWTExpiry)
-	if err != nil {
-		t.Fatalf("token: %v", err)
-	}
-	get := func(route string, into any) {
-		rec := serve(h, http.MethodGet, route, "", &http.Cookie{Name: "auth_token", Value: token}, "")
-		if rec.Code != http.StatusOK {
-			t.Fatalf("%s: status %d", route, rec.Code)
+	// The clock here is fake: waiting costs nothing, and caches expire on demand.
+	synctest.Test(t, func(t *testing.T) {
+		time.Sleep(time.Until(start))
+		database, err := db.OpenSQLite(path)
+		if err != nil {
+			t.Fatalf("open: %v", err)
 		}
-		if err := json.Unmarshal(rec.Body.Bytes(), into); err != nil {
-			t.Fatalf("%s: %v", route, err)
+		defer database.Close()
+		cfg := config.Config{
+			DefaultUserID: 1, AuthJWTSecret: "fake-positions-secret", AuthJWTExpiry: time.Hour,
+			QuotesEnabled: true, QuotesTTL: time.Hour, QuotesHTTPTimeout: 30 * time.Second, QuotesConcurrency: 32,
+			TesouroDiretoTTL: 24 * time.Hour, DataCacheDir: t.TempDir(),
 		}
-	}
-	var positions []map[string]any
-	get("/positions", &positions)
+		prices := &positionsPrices{
+			t: t, delay: mode.delay, failing: mode.failing,
+			rate:    `{"USDBRL":{"bid":"5.25"},"rates":{"BRL":5.25}}`,
+			tesouro: "Tipo Titulo;Data Vencimento;Data Base;Taxa Compra;Taxa Venda;PU Compra;PU Venda\nTesouro IPCA+;15/05/2035;02/01/2026;6,10;6,20;3215,00;3210,50\n",
+		}
+		svc := services.New(database, cfg)
+		svc.Client = &http.Client{Transport: prices}
+		// As at startup, the Tesouro table loads before the first request.
+		svc.WarmTesouroDireto()
+		time.Sleep(time.Minute)
+
+		h := New(svc, cfg)
+		get := func(route string, into any) {
+			token, err := auth.GenerateToken(cfg.AuthJWTSecret, cfg.DefaultUserID, cfg.AuthJWTExpiry)
+			if err != nil {
+				t.Fatalf("token: %v", err)
+			}
+			rec := serve(h, http.MethodGet, route, "", &http.Cookie{Name: "auth_token", Value: token}, "")
+			if rec.Code != http.StatusOK {
+				t.Fatalf("%s: status %d", route, rec.Code)
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), into); err != nil {
+				t.Fatalf("%s: %v", route, err)
+			}
+		}
+		if mode.failLater {
+			answer(t, svc, get)
+			time.Sleep(positionsCacheAge)
+			prices.failing = true
+		}
+		answer(t, svc, get)
+		// A table refresh may still be running.
+		time.Sleep(time.Minute)
+	})
+}
+
+// positionsRecord returns what the two pages and the day's snapshot answer for
+// the scenario with fixed prices.
+func positionsRecord(t *testing.T, scenario cashflowfake.Scenario, mode positionsMode) string {
+	t.Helper()
+	var positions, allocations, snapshot []map[string]any
 	var portfolio map[string]any
-	get("/portfolio", &portfolio)
-	if err := svc.SnapshotPortfolio(ctx); err != nil {
-		t.Fatalf("snapshot: %v", err)
-	}
+	positionsServe(t, scenario, mode, func(t *testing.T, _ *services.Service, get func(string, any)) {
+		positions = nil
+		get("/positions", &positions)
+	})
+	positionsServe(t, scenario, mode, func(t *testing.T, _ *services.Service, get func(string, any)) {
+		portfolio = nil
+		get("/portfolio", &portfolio)
+	})
+	positionsServe(t, scenario, mode, func(t *testing.T, svc *services.Service, _ func(string, any)) {
+		if err := svc.SnapshotPortfolio(context.Background()); err != nil {
+			t.Fatalf("snapshot: %v", err)
+		}
+		snapshot = positionsSnapshot(t, svc)
+	})
 
 	for _, p := range positions {
 		delete(p, "last_updated")
 		delete(p, "quote_fetched_at")
 	}
-	var allocations []map[string]any
 	for _, a := range mcpList(portfolio["allocations"]) {
 		allocations = append(allocations, mcpObject(a))
 	}
 	delete(portfolio, "allocations")
+	// The table has no order of its own; the pages' order is part of what they answer.
+	slices.SortFunc(snapshot, func(a, b map[string]any) int {
+		return strings.Compare(a["ticker"].(string), b["ticker"].(string))
+	})
 
 	var out bytes.Buffer
 	out.WriteString("{\n    \"positions\": [")
@@ -155,18 +197,20 @@ func positionsRecord(t *testing.T, scenario cashflowfake.Scenario, delay time.Du
 	out.WriteString(",\n    \"allocations\": [")
 	positionsWriteRows(t, &out, allocations)
 	out.WriteString("],\n    \"snapshot\": [")
-	positionsWriteRows(t, &out, positionsSnapshot(t, svc))
+	positionsWriteRows(t, &out, snapshot)
 	out.WriteString("]\n  }")
 	return out.String()
 }
 
+const positionsSnapshotSQL = `SELECT json_object('ticker', ticker, 'asset_type', asset_type, 'currency', currency,
+		'quantity', quantity, 'avg_price', avg_price, 'last_price', last_price, 'cost_basis_brl', cost_basis_brl,
+		'market_value_brl', market_value_brl, 'quote_status', quote_status)
+	FROM position_snapshots WHERE snapshot_date = (SELECT MAX(snapshot_date) FROM position_snapshots)`
+
 // positionsSnapshot reads the latest day's rows, without the day and capture time.
 func positionsSnapshot(t *testing.T, svc *services.Service) []map[string]any {
 	t.Helper()
-	rows, err := svc.DB.Query(`SELECT json_object('ticker', ticker, 'asset_type', asset_type, 'currency', currency,
-			'quantity', quantity, 'avg_price', avg_price, 'last_price', last_price, 'cost_basis_brl', cost_basis_brl,
-			'market_value_brl', market_value_brl, 'quote_status', quote_status)
-		FROM position_snapshots WHERE snapshot_date = (SELECT MAX(snapshot_date) FROM position_snapshots)`)
+	rows, err := svc.DB.Query(positionsSnapshotSQL)
 	if err != nil {
 		t.Fatalf("snapshot rows: %v", err)
 	}
@@ -189,12 +233,9 @@ func positionsSnapshot(t *testing.T, svc *services.Service) []map[string]any {
 	return out
 }
 
-// positionsWriteRows writes one row per line in ticker order.
+// positionsWriteRows writes one row per line, in the order given.
 func positionsWriteRows(t *testing.T, out *bytes.Buffer, rows []map[string]any) {
 	t.Helper()
-	slices.SortFunc(rows, func(a, b map[string]any) int {
-		return strings.Compare(a["ticker"].(string), b["ticker"].(string))
-	})
 	for i, row := range rows {
 		if i > 0 {
 			out.WriteByte(',')
@@ -223,15 +264,11 @@ func positionsWriteLine(t *testing.T, out *bytes.Buffer, row map[string]any) {
 // The pages and the daily snapshot must keep answering as recorded, whatever
 // the price services do.
 func TestMCPPositionsBaseline(t *testing.T) {
-	cases := []struct {
-		name    string
-		delay   time.Duration
-		failing bool
-	}{
-		{"healthy", 0, false},
-		{"slow", 100 * time.Millisecond, false},
-		{"failing", 0, true},
-		{"slow_then_failing", 100 * time.Millisecond, true},
+	cases := []positionsMode{
+		{name: "healthy"},
+		{name: "slow", delay: 100 * time.Millisecond},
+		{name: "failing", failing: true},
+		{name: "slow_then_failing", delay: 100 * time.Millisecond, failLater: true},
 	}
 	recorded := map[string]json.RawMessage{}
 	if !*updatePositionsGolden {
@@ -246,7 +283,7 @@ func TestMCPPositionsBaseline(t *testing.T) {
 	var written []string
 	for _, tt := range cases {
 		t.Run(tt.name, func(t *testing.T) {
-			got := positionsRecord(t, cashflowfake.ScenarioInvestments, tt.delay, tt.failing)
+			got := positionsRecord(t, cashflowfake.ScenarioInvestments, tt)
 			if *updatePositionsGolden {
 				written = append(written, `  "`+tt.name+`": `+got)
 				return
