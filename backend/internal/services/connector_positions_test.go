@@ -466,9 +466,11 @@ func TestConnectorPositionDayChangeNeedsACurrentPrice(t *testing.T) {
 		// synced is the price a sync writes over PETR4's stored one, keeping its previous close.
 		synced float64
 		last   float64
+		// pageChange is the day change the page gives for the old price.
+		pageChange float64
 	}{
-		{"stored price", 0, 25},
-		{"price replaced by a sync", 30, 30},
+		{"stored price", 0, 25, 25},
+		{"price replaced by a sync", 30, 30, 50},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -484,7 +486,7 @@ func TestConnectorPositionDayChangeNeedsACurrentPrice(t *testing.T) {
 				"/chart/VALE3.SA": positionsQuoteBody("44", "40"),
 			})
 			clock := newConnectorClock(svc, connectorStart)
-			connectorInsertPosition(t, svc, connectorCostPosition{"PETR4", "stock", "pluggy", 1, 10, false})
+			connectorInsertPosition(t, svc, connectorCostPosition{"PETR4", "stock", "pluggy", 1, 10, true})
 			connectorInsertPosition(t, svc, connectorCostPosition{"VALE3", "stock", "pluggy", 1, 10, false})
 			current, _ := readValued(t, svc)
 			if change := current["PETR4"].DayChangePct; change == nil || *change != 25 {
@@ -502,7 +504,26 @@ func TestConnectorPositionDayChangeNeedsACurrentPrice(t *testing.T) {
 			clock.set(connectorStart.Add(2 * time.Minute))
 			got, _ := readValued(t, svc)
 
+			page, err := svc.GetPositions(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			var shown models.PositionResponse
+			for _, p := range page {
+				if p.Ticker == "PETR4" {
+					shown = p
+				}
+			}
+			// Without a change on the page, a null one would prove nothing.
+			if shown.DayChangePct == nil || *shown.DayChangePct != c.pageChange {
+				t.Fatalf("page day change=%v want %v", shown.DayChangePct, c.pageChange)
+			}
+
 			old := got["PETR4"]
+			if old.ValueBRL == nil || old.PnLBRL == nil || old.LastPrice == nil ||
+				*old.LastPrice != *shown.LastPrice || *old.ValueBRL != shown.MarketValueBRL || *old.PnLBRL != shown.PnLBRL {
+				t.Fatalf("old price: got %s page %+v", positionsShown(t, old), shown)
+			}
 			if !old.PriceOld || old.LastPrice == nil || *old.LastPrice != c.last || old.DayChangePct != nil {
 				t.Errorf("old price: got %s want last %v, old, no day change", positionsShown(t, old), c.last)
 			}
