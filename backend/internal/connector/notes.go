@@ -22,7 +22,7 @@ const (
 	noteSyncRunning      = "A sync is running. The data stops at %s and may change."
 	noteUnhealthy        = "%d connection(s) need attention; their data may be incomplete."
 	noteProvisionalRate  = "Some amounts were converted from dollars with a provisional exchange rate and may still change."
-	noteRulesNotImported = "The app's cash flow rules failed to import at startup and are not applied, so figures may be wrong."
+	noteRulesNotImported = "The cash flow rules from the app's settings failed to import at startup and may not be applied, so figures may be wrong."
 	dateUnknown          = "an unknown date"
 	dateOnlyLayout       = "02 Jan 2006 (Brazil time)"
 )

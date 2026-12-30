@@ -18,7 +18,7 @@ import (
 
 const (
 	provNote      = "Some amounts were converted from dollars with a provisional exchange rate and may still change."
-	provRulesNote = "The app's cash flow rules failed to import at startup and are not applied, so figures may be wrong."
+	provRulesNote = "The cash flow rules from the app's settings failed to import at startup and may not be applied, so figures may be wrong."
 	provItem      = "fake-item-dollar"
 	provAccount   = "fake-acc-dollar"
 )
@@ -73,7 +73,7 @@ func provFixture(t *testing.T, date, rateDay, status, kind, desc string) *Servic
 }
 
 // Today is 2026-12-21 and the full months are September to November.
-func TestMCPProvisionalRateNote(t *testing.T) {
+func TestConnectorProvisionalRateNote(t *testing.T) {
 	const posted, pending = txStatusPosted, txStatusPending
 	const plain, broker = "fake dollar row", "broker fake"
 	tests := []struct {
@@ -105,7 +105,7 @@ func TestMCPProvisionalRateNote(t *testing.T) {
 	}
 }
 
-func TestMCPProvisionalRateNoteFollowsTheFilter(t *testing.T) {
+func TestConnectorProvisionalRateNoteFollowsTheFilter(t *testing.T) {
 	cs := provSession(t, provFixture(t, "2026-12-10", "2026-12-09", txStatusPosted, kindSpending, "fake dollar row"))
 	tests := []struct {
 		name string
@@ -125,7 +125,7 @@ func TestMCPProvisionalRateNoteFollowsTheFilter(t *testing.T) {
 	}
 }
 
-func TestMCPRulesImportFailedNote(t *testing.T) {
+func TestConnectorRulesImportFailedNote(t *testing.T) {
 	for _, tt := range []struct {
 		name    string
 		failure error
@@ -195,5 +195,15 @@ func TestConnectorProvisionalOldAverages(t *testing.T) {
 				t.Errorf("got %v %v %v, want %v %v %v", o, s, c, tt.overview, tt.spending, tt.commitments)
 			}
 		})
+	}
+}
+
+func TestConnectorProvisionalUnreadableToday(t *testing.T) {
+	rows := []cashflowClassified{{
+		Input:  cashflowInput{Row: cashflowRow{Conversion: &cashflowConversion{HasRate: true, Provisional: true}}},
+		Result: cashflowResult{Bucket: bucketCommitted, EffectiveMonth: "2026-12"},
+	}}
+	if o, s, c := (cashflowData{}).connectorProvisional(rows, nil); o || s || c {
+		t.Errorf("got %v %v %v, want none without a current month", o, s, c)
 	}
 }
