@@ -2,7 +2,7 @@
 
 | Method | Path | Description |
 |--------|------|-------------|
-| `ANY` | `/mcp` | MCP connector. Needs `Authorization: Bearer <key>`; 404 while `MCP_KEY_SHA256` is unset; POST only. Its tools take no arguments: `check_connection`, and `get_cash_flow_overview` (this month so far, 12 months, both spending averages, reserve and sync status) |
+| `ANY` | `/mcp` | MCP connector. Needs `Authorization: Bearer <key>`; 404 while `MCP_KEY_SHA256` is unset; POST only. Its tools take no arguments: `check_connection`, `get_cash_flow_overview` (this month so far, 12 months, both spending averages, reserve and sync status) and `get_spending_by_category` (each category over the last 6 full months, both spending averages and this month so far) |
 | `POST` | `/auth/login` | Password login (204 with `auth_token` and `device_token`, both `HttpOnly`, `SameSite=Strict`, `Path=/`; 401 wrong password; 400 unreadable body or empty password; 413 over 4 KiB; neither 400 nor 413 is counted). Wrong passwords are counted per device (a valid `device_token` is a known device, anything else shares the unknown counter): attempts 1 to 5 have no wait, then 30, 60, 120, 240, 480 and 900 seconds. While a wait runs, every attempt gets 429 with `Retry-After` in whole seconds and `{"detail": "too many login attempts"}`, without checking the password. A correct password clears the device's count |
 | `GET` | `/portfolio` | Aggregated portfolio summary |
 | `GET` | `/positions` | All current positions |
