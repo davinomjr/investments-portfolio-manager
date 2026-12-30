@@ -2,7 +2,6 @@ package connector
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"log"
 	"time"
@@ -29,14 +28,14 @@ const (
 // that reaches it is replaced with fixed text. Errors the SDK raises before it
 // (bad params, unknown methods, mismatched headers) are not covered here.
 type calls struct {
-	logger  *log.Logger
-	argsErr map[string]string // tool name to its fixed argument sentence
+	logger *log.Logger
+	decls  map[string][]argument // tool name to its declared arguments
 }
 
 func newCalls(logger *log.Logger, tools []tool) *calls {
-	c := &calls{logger: logger, argsErr: make(map[string]string, len(tools))}
+	c := &calls{logger: logger, decls: make(map[string][]argument, len(tools))}
 	for _, t := range tools {
-		c.argsErr[t.name] = t.argsText
+		c.decls[t.name] = t.args
 	}
 	return c
 }
@@ -71,15 +70,15 @@ func (c *calls) call(ctx context.Context, next mcp.MethodHandler, method string,
 		outcome = outcomeUnknownTool
 		return failure(textUnknownTool), nil
 	}
-	argsText, known := c.argsErr[params.Name]
+	decl, known := c.decls[params.Name]
 	if !known {
 		outcome = outcomeUnknownTool
 		return failure(textUnknownTool), nil
 	}
 	name = params.Name
-	if !noArguments(params.Arguments) {
+	if _, msg := parseArgs(params.Name, decl, params.Arguments); msg != "" {
 		outcome = outcomeBadArguments
-		return failure(argsText), nil
+		return failure(msg), nil
 	}
 
 	res, err = next(ctx, method, req)
@@ -90,18 +89,6 @@ func (c *calls) call(ctx context.Context, next mcp.MethodHandler, method string,
 	}
 	outcome = outcomeOK
 	return res, nil
-}
-
-// noArguments accepts an absent, null or empty object; any other content is refused.
-func noArguments(raw json.RawMessage) bool {
-	if len(raw) == 0 || string(raw) == "null" {
-		return true
-	}
-	var args map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &args); err != nil {
-		return false
-	}
-	return len(args) == 0
 }
 
 func failure(text string) *mcp.CallToolResult {

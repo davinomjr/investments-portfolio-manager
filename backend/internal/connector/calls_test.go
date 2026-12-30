@@ -19,6 +19,7 @@ const (
 	panicToolName       = "panic_tool"
 	errorResultToolName = "error_result_tool"
 	logPattern          = `^mcp call tool=([a-z_]+) outcome=([a-z_]+) duration_ms=[0-9]+ result_bytes=[0-9]+$`
+	argsNoneText        = "check_connection takes no arguments"
 	unknownName         = "unknown"
 )
 
@@ -28,31 +29,31 @@ var logLine = regexp.MustCompile(logPattern)
 func testTools(now func() time.Time) []tool {
 	return []tool{
 		{
-			name:     toolCheckConnection,
-			desc:     "Checks the connection.",
-			argsText: argsNoneText,
-			handler:  checkConnection(now),
+			name:    toolCheckConnection,
+			desc:    "Checks the connection.",
+			args:    nil,
+			handler: checkConnection(now),
 		},
 		{
-			name:     failToolName,
-			desc:     "Always returns an error.",
-			argsText: failToolName + " takes no arguments",
+			name: failToolName,
+			desc: "Always returns an error.",
+			args: nil,
 			handler: func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 				return nil, errors.New(marker + " failed")
 			},
 		},
 		{
-			name:     panicToolName,
-			desc:     "Always panics.",
-			argsText: panicToolName + " takes no arguments",
+			name: panicToolName,
+			desc: "Always panics.",
+			args: nil,
 			handler: func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 				panic(marker)
 			},
 		},
 		{
-			name:     errorResultToolName,
-			desc:     "Returns an error result.",
-			argsText: errorResultToolName + " takes no arguments",
+			name: errorResultToolName,
+			desc: "Returns an error result.",
+			args: nil,
 			handler: func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 				return failure(marker), nil
 			},
@@ -169,8 +170,8 @@ func TestNoArgumentsAcceptsOnlyAbsentOrEmpty(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := noArguments(tt.raw); got != tt.want {
-				t.Errorf("noArguments(%s) = %v, want %v", tt.raw, got, tt.want)
+			if _, msg := parseArgs(toolCheckConnection, nil, tt.raw); (msg == "") != tt.want {
+				t.Errorf("parseArgs(%s) refused with %q, want accepted = %v", tt.raw, msg, tt.want)
 			}
 		})
 	}
