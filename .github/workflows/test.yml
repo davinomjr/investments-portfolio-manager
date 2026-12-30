@@ -28,6 +28,13 @@ jobs:
           grep -q '^--- PASS: TestLogin' limit-tests.log
         working-directory: backend
 
+      - name: Run shared price fetch tests
+        run: |
+          set -o pipefail
+          go test -race -timeout 20m -count=1 -v ./internal/services/ -run TestConnector | tee connector-tests.log
+          grep -q '^--- PASS: TestConnector' connector-tests.log
+        working-directory: backend
+
   frontend:
     runs-on: ubuntu-latest
 

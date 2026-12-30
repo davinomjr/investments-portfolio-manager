@@ -53,6 +53,14 @@ type Service struct {
 	fxFailedAt  time.Time
 	fxFetchMu   sync.Mutex // one FX fetch at a time
 
+	// How long a shared price read waits, and how long the fetch behind it may run.
+	priceWait       time.Duration
+	priceFetchLimit time.Duration
+
+	sharedMu     sync.Mutex
+	priceFlights map[string]*priceFlight // ticker → the shared fetch that is getting it
+	rateFlight   chan struct{}           // closed when the shared rate fetch ends; nil when none runs
+
 	quotesMu      sync.RWMutex
 	quotesCache   map[string]quoteCacheEntry
 	quoteFailures map[string]time.Time // ticker → last failed fetch
@@ -76,12 +84,15 @@ type Service struct {
 
 func New(db *sql.DB, cfg config.Config) *Service {
 	return &Service{
-		DB:            db,
-		Config:        cfg,
-		Client:        &http.Client{Timeout: 60 * time.Second},
-		quotesCache:   map[string]quoteCacheEntry{},
-		quoteFailures: map[string]time.Time{},
-		yahooResolved: map[string]string{},
+		DB:              db,
+		Config:          cfg,
+		Client:          &http.Client{Timeout: 60 * time.Second},
+		priceWait:       defaultPriceWait,
+		priceFetchLimit: defaultPriceFetchLimit,
+		priceFlights:    map[string]*priceFlight{},
+		quotesCache:     map[string]quoteCacheEntry{},
+		quoteFailures:   map[string]time.Time{},
+		yahooResolved:   map[string]string{},
 	}
 }
 
@@ -231,19 +242,29 @@ func (s *Service) readPositionRows(ctx context.Context) ([]positionRow, error) {
 // positionPrices returns the dollar rate and the prices by ticker. A ticker
 // with no price has no entry.
 func (s *Service) positionPrices(ctx context.Context, rowsData []positionRow) (float64, map[string]Quote) {
-	requests := make([]quoteRequest, 0)
-	for _, rd := range rowsData {
-		if isQuotableAssetType(rd.pos.AssetType) {
-			requests = append(requests, quoteRequest{AssetID: rd.assetID, Ticker: rd.pos.Ticker, Currency: rd.pos.Currency, AssetType: rd.pos.AssetType})
-		}
-	}
-
+	requests := positionQuoteRequests(rowsData)
 	usdToBRL := s.getUSDToBRL(ctx)
 	fetchStart := time.Now()
 	quotes := s.FetchQuotes(ctx, requests)
 	if d := time.Since(fetchStart); d > 200*time.Millisecond {
 		log.Printf("quote fan-out: %d requests, %d resolved, %v", len(requests), len(quotes), d.Round(time.Millisecond))
 	}
+	return usdToBRL, s.addImportPrices(ctx, rowsData, quotes)
+}
+
+// positionQuoteRequests lists the positions a price provider is asked about.
+func positionQuoteRequests(rowsData []positionRow) []quoteRequest {
+	requests := make([]quoteRequest, 0)
+	for _, rd := range rowsData {
+		if isQuotableAssetType(rd.pos.AssetType) {
+			requests = append(requests, quoteRequest{AssetID: rd.assetID, Ticker: rd.pos.Ticker, Currency: rd.pos.Currency, AssetType: rd.pos.AssetType})
+		}
+	}
+	return requests
+}
+
+// addImportPrices adds the stored prices of the unquoted assets to quotes, which may be nil.
+func (s *Service) addImportPrices(ctx context.Context, rowsData []positionRow, quotes map[string]Quote) map[string]Quote {
 	// Assets without a market quote (fixed income, funds) are valued at the
 	// price their import last reported, if any.
 	for _, rd := range rowsData {
@@ -258,7 +279,7 @@ func (s *Service) positionPrices(ctx context.Context, rowsData []positionRow) (f
 			quotes[rd.pos.Ticker] = q
 		}
 	}
-	return usdToBRL, quotes
+	return quotes
 }
 
 // valuePositions fills in cost basis, market value and P&L. A position with
