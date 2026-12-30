@@ -185,6 +185,23 @@ func (s *Service) GetPositions(ctx context.Context) ([]models.PositionResponse, 
 // value (using real-time quotes when available), and P&L fields populated.
 // Returns positions ordered by most-recently-updated first.
 func (s *Service) loadEnrichedPositions(ctx context.Context) ([]models.PositionResponse, error) {
+	rows, err := s.readPositionRows(ctx)
+	if err != nil {
+		return nil, err
+	}
+	usdToBRL, quotes := s.positionPrices(ctx, rows)
+	return valuePositions(rows, usdToBRL, quotes), nil
+}
+
+// positionRow is a stored position before it is valued, with the asset its
+// stored price is kept under.
+type positionRow struct {
+	assetID int64
+	pos     models.PositionResponse
+}
+
+// readPositionRows returns the stored positions, most recently updated first.
+func (s *Service) readPositionRows(ctx context.Context) ([]positionRow, error) {
 	rows, err := s.DB.QueryContext(ctx, `
 		SELECT a.id, a.ticker, COALESCE(am.company_name,''), a.asset_type, p.quantity, p.avg_price, p.avg_price_manual IS NOT NULL, a.currency, COALESCE(p.broker,''), p.source, p.last_updated, p.hidden
 		FROM positions p
@@ -196,24 +213,28 @@ func (s *Service) loadEnrichedPositions(ctx context.Context) ([]models.PositionR
 	}
 	defer rows.Close()
 
-	type rowData struct {
-		assetID int64
-		pos     models.PositionResponse
-	}
-	rowsData := make([]rowData, 0)
-	requests := make([]quoteRequest, 0)
+	rowsData := make([]positionRow, 0)
 	for rows.Next() {
-		var rd rowData
+		var rd positionRow
 		if err := rows.Scan(&rd.assetID, &rd.pos.Ticker, &rd.pos.CompanyName, &rd.pos.AssetType, &rd.pos.Quantity, &rd.pos.AvgPrice, &rd.pos.AvgPriceManual, &rd.pos.Currency, &rd.pos.Broker, &rd.pos.Source, &rd.pos.LastUpdated, &rd.pos.Hidden); err != nil {
 			return nil, err
 		}
 		rowsData = append(rowsData, rd)
-		if isQuotableAssetType(rd.pos.AssetType) {
-			requests = append(requests, quoteRequest{AssetID: rd.assetID, Ticker: rd.pos.Ticker, Currency: rd.pos.Currency, AssetType: rd.pos.AssetType})
-		}
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
+	}
+	return rowsData, nil
+}
+
+// positionPrices returns the dollar rate and the prices by ticker. A ticker
+// with no price has no entry.
+func (s *Service) positionPrices(ctx context.Context, rowsData []positionRow) (float64, map[string]Quote) {
+	requests := make([]quoteRequest, 0)
+	for _, rd := range rowsData {
+		if isQuotableAssetType(rd.pos.AssetType) {
+			requests = append(requests, quoteRequest{AssetID: rd.assetID, Ticker: rd.pos.Ticker, Currency: rd.pos.Currency, AssetType: rd.pos.AssetType})
+		}
 	}
 
 	usdToBRL := s.getUSDToBRL(ctx)
@@ -236,7 +257,12 @@ func (s *Service) loadEnrichedPositions(ctx context.Context) ([]models.PositionR
 			quotes[rd.pos.Ticker] = q
 		}
 	}
+	return usdToBRL, quotes
+}
 
+// valuePositions fills in cost basis, market value and P&L. A position with
+// no price is valued at its cost.
+func valuePositions(rowsData []positionRow, usdToBRL float64, quotes map[string]Quote) []models.PositionResponse {
 	out := make([]models.PositionResponse, 0, len(rowsData))
 	for _, rd := range rowsData {
 		item := rd.pos
@@ -272,7 +298,7 @@ func (s *Service) loadEnrichedPositions(ctx context.Context) ([]models.PositionR
 		}
 		out = append(out, item)
 	}
-	return out, nil
+	return out
 }
 
 func (s *Service) SetPositionsVisibility(ctx context.Context, visible bool) error {
