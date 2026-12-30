@@ -88,6 +88,9 @@ func buildCommitments(data models.Cashflow) (header, []row) {
 	}
 
 	var extra []string
+	if data.ProvisionalCommitments {
+		extra = append(extra, noteProvisionalRate)
+	}
 	if len(s.Bills) > 0 {
 		extra = append(extra, noteBillsInstallment)
 	}

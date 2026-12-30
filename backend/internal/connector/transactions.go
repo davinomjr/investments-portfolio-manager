@@ -160,6 +160,9 @@ func buildTransactions(f models.TransactionFilter, list models.TransactionList) 
 	unknown(f.Category, "categories", list.Categories, noteUnknownCategory)
 	unknown(f.Account, "accounts", list.Accounts, noteUnknownAccount)
 	unknown(f.Month, "months", list.Months, noteEmptyMonth)
+	if list.RateProvisional {
+		extra = append(extra, noteProvisionalRate)
+	}
 	if list.MovedMonth {
 		extra = append(extra, noteMovedMonth)
 	}
@@ -176,7 +179,7 @@ func buildTransactions(f models.TransactionFilter, list models.TransactionList) 
 		Totals:     totals,
 		ValidNames: valid,
 		// Amounts are signed cash effects here, so a negative one needs no note about money coming back.
-		Notes: resultNotes(models.CashflowSummary{Status: list.Status, Warnings: list.Warnings}, false, extra...),
+		Notes: resultNotes(models.CashflowSummary{Status: list.Status, Warnings: list.Warnings, RulesImport: list.RulesImport}, false, extra...),
 	}, rows
 }
 

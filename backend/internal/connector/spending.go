@@ -67,13 +67,17 @@ func spendingByCategoryTool(reader Reader) tool {
 func buildSpending(data models.Cashflow) spendingResult {
 	s := data.Summary
 	categories, negative := buildSpendingCategories(data)
+	var extra []string
+	if data.ProvisionalSpending {
+		extra = append(extra, noteProvisionalRate)
+	}
 	out := spendingResult{
 		Currency:    currencyBRL,
 		ThisMonth:   spendingThisMonth{Month: s.ThisMonth.Month, ThroughDay: s.ThisMonth.Day},
 		PageAverage: spendingPageAverage{MonthsUsed: s.Categories.MonthsUsed, Months: s.Categories.Months},
 		Categories:  categories,
 		Sync:        buildSync(s.Status),
-		Notes:       resultNotes(s, negative),
+		Notes:       resultNotes(s, negative, extra...),
 	}
 	if r := data.ReviewAverage; r != nil {
 		out.ReviewAverage = &spendingReviewScope{

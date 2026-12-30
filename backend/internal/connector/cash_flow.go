@@ -145,6 +145,10 @@ func cashFlowTool(reader Reader, name, desc string, build func(models.Cashflow) 
 
 func buildOverview(data models.Cashflow) cashFlowOverview {
 	s := data.Summary
+	var extra []string
+	if data.ProvisionalOverview {
+		extra = append(extra, noteProvisionalRate)
+	}
 	return cashFlowOverview{
 		Currency:  currencyBRL,
 		ThisMonth: buildThisMonth(s.ThisMonth),
@@ -166,7 +170,7 @@ func buildOverview(data models.Cashflow) cashFlowOverview {
 			CoverageMonths:   s.Liquidity.CoverageMonths,
 		},
 		Sync:  buildSync(s.Status),
-		Notes: summaryNotes(s),
+		Notes: summaryNotes(s, extra...),
 	}
 }
 
