@@ -12,7 +12,7 @@ const (
 	rateSourceEstimate rateSource = "fixed_estimate"
 )
 
-// dollarRate is the USD→BRL rate the pages value with, and how far it can be trusted.
+// dollarRate is the last USD→BRL rate fetched, or the fixed estimate, and how far it can be trusted.
 type dollarRate struct {
 	Rate   float64
 	Source rateSource
