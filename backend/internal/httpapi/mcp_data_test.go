@@ -466,6 +466,16 @@ func connectorHandler(env mcpEnv) http.Handler {
 	return limitMCP(connector.New(time.Now, env.logger, env.svc), time.Now)
 }
 
+func mcpPositionsSpec() mcpToolSpec {
+	return mcpToolSpec{name: "get_positions",
+		argSets:   []map[string]any{nil, {}, {"next": "0-a-b"}},
+		errorSets: []map[string]any{{"next": mcpMarker("accounts", "id") + " x"}},
+		args:      map[string]string{"next": ""},
+		// Tickers and the names of products and brokers are returned as stored.
+		markers: []string{mcpMarker("assets", "ticker"), mcpMarker("asset_metadata", "company_name"),
+			mcpMarker("positions", "broker")}}
+}
+
 func TestMCPChecksPassOnConnectionHandler(t *testing.T) {
 	specs := []mcpToolSpec{
 		{name: "check_connection", argSets: []map[string]any{nil, {}}},
@@ -486,6 +496,7 @@ func TestMCPChecksPassOnConnectionHandler(t *testing.T) {
 				mcpMarker("accounts", "name"),
 			}},
 		mcpTransactionsSpec(t),
+		mcpPositionsSpec(),
 	}
 	if problems := runMCPChecks(newMCPTarget(t, connectorHandler, specs...)); len(problems) > 0 {
 		t.Fatalf("problems: %v", problems)

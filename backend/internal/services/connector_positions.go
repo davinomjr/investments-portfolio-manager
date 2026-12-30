@@ -16,6 +16,20 @@ const connectorTreasuryType = "government_bond"
 // A Tesouro table older than this many calendar days makes its price old.
 const connectorTableMaxDays = 5
 
+// PositionList reads the sync state and then the valued positions.
+func (s *Service) PositionList(ctx context.Context) (models.PositionList, error) {
+	// Before the positions, so the sync state never claims to be newer than they are.
+	syncs, err := s.InvestmentSyncs(ctx)
+	if err != nil {
+		return models.PositionList{}, err
+	}
+	valued, err := s.ValuedPositions(ctx)
+	if err != nil {
+		return models.PositionList{}, err
+	}
+	return models.PositionList{Syncs: syncs, ValuedPositions: valued}, nil
+}
+
 // ValuedPositions is the positions page's valuation without the figures that would mislead.
 func (s *Service) ValuedPositions(ctx context.Context) (models.ValuedPositions, error) {
 	var none models.ValuedPositions
