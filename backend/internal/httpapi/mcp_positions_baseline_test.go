@@ -65,11 +65,14 @@ func (p *positionsPrices) RoundTrip(r *http.Request) (*http.Response, error) {
 		p.t.Errorf("unexpected request to %s", r.URL.Host)
 		status = http.StatusNotFound
 	}
-	// A request given up on gets no answer, as with a real service.
-	select {
-	case <-time.After(p.delay):
-	case <-r.Context().Done():
-		return nil, r.Context().Err()
+	// A request given up on gets no answer, as with a real service. The wait is a
+	// context deadline: waiting on a timer channel inside synctest crashes the
+	// runtime under the race detector.
+	wait, done := context.WithTimeout(r.Context(), p.delay)
+	defer done()
+	<-wait.Done()
+	if err := r.Context().Err(); err != nil {
+		return nil, err
 	}
 	if p.failing {
 		status, body = http.StatusServiceUnavailable, ""
