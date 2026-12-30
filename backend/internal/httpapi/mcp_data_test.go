@@ -28,6 +28,7 @@ import (
 	"investments-portfolio-manager/backend/internal/connector"
 	"investments-portfolio-manager/backend/internal/db"
 	"investments-portfolio-manager/backend/internal/services"
+	"investments-portfolio-manager/backend/internal/testfixture"
 )
 
 // mcpFakeMarkers are planted in fake data. Each must reach a result or the log
@@ -395,8 +396,14 @@ func connectorHandler(env mcpEnv) http.Handler {
 }
 
 func TestMCPChecksPassOnConnectionHandler(t *testing.T) {
-	spec := mcpToolSpec{name: "check_connection", argSets: []map[string]any{nil, {}}}
-	if problems := runMCPChecks(newMCPTarget(t, connectorHandler, spec)); len(problems) > 0 {
+	specs := []mcpToolSpec{
+		{name: "check_connection", argSets: []map[string]any{nil, {}}},
+		{name: "get_cash_flow_overview", argSets: []map[string]any{nil, {}}, markers: []string{
+			// Category names, which the owner types, are returned as they are.
+			mcpMarker("cashflow_categories", "name"),
+		}},
+	}
+	if problems := runMCPChecks(newMCPTarget(t, connectorHandler, specs...)); len(problems) > 0 {
 		t.Fatalf("problems: %v", problems)
 	}
 }
@@ -803,6 +810,7 @@ func seedMCPDatabase(t *testing.T) (*sql.DB, []string) {
 		t.Fatalf("open fake database: %v", err)
 	}
 	t.Cleanup(func() { d.Close() })
+	mcpAddSpendingToday(t, d, today)
 	tables, err := tableNames(d)
 	if err != nil {
 		t.Fatalf("tables: %v", err)
@@ -858,6 +866,20 @@ func seedMCPDatabase(t *testing.T) (*sql.DB, []string) {
 		}
 	}
 	return d, markers
+}
+
+// mcpAddSpendingToday gives the current month a categorised row. The fake data has no
+// spending through day 2, so on those days a result would list no category.
+func mcpAddSpendingToday(t *testing.T, d *sql.DB, today time.Time) {
+	t.Helper()
+	err := testfixture.InsertTransaction(t, d, testfixture.Row{
+		ID: "fake-tx-spent-today", AccountID: "fake-acc-bank", Date: today.Format(time.DateOnly),
+		Description: testfixture.Description("groceries today"), Amount: -12.34, Type: "DEBIT", Status: "POSTED",
+		PluggyCategoryID: "10000000",
+	})
+	if err != nil {
+		t.Fatalf("add spending today: %v", err)
+	}
 }
 
 // mcpMarker ends in a fixed word, so no marker is a prefix of another.
