@@ -8,9 +8,10 @@ import (
 
 // Whenever a provisional row changes a figure, the flag of the tool that sends it is set.
 func FuzzConnectorProvisionalCoversFigures(f *testing.F) {
-	for _, offset := range []int{-9, 0, 7, 20, 75, 200, 330, 420, 700} {
+	for _, offset := range []int{-9, 0, 7, 20, 75, 200, 330, 420, 500, 700} {
 		for bucket := range 6 {
 			f.Add(offset, uint8(bucket), uint8(bucket), int64(-1234), true)
+			f.Add(offset, uint8(bucket), uint8(bucket), int64(-1234), false)
 		}
 	}
 	f.Fuzz(func(t *testing.T, daysAgo int, bucket, sub uint8, cents int64, oldGap bool) {
