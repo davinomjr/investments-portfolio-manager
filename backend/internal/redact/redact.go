@@ -318,8 +318,8 @@ func hidePhones(s string) string {
 			b.WriteString(placeholder)
 		}
 		done = max(done, oEnd)
-		// The search resumes after this number, so a number joined to it by a separator is found.
-		pos = end
+		// The search resumes after the prefix, so a number that starts inside the digits is found.
+		pos = from + m[4]
 	}
 	b.WriteString(s[done:])
 	return b.String()

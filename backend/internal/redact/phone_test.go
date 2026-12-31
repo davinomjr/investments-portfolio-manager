@@ -221,3 +221,48 @@ func TestPhoneCleaningTwiceGivesTheSameTextWithDigitRuns(t *testing.T) {
 		t.Errorf("not stable: %q then %q", once, again)
 	}
 }
+
+func TestPhoneOrderNumberBeforeAPhoneNumber(t *testing.T) {
+	tests := []struct {
+		in, want, name string
+	}{
+		{"pedido 5512345678 (11) 90000-0000", "pedido [hidden]", "pedido [hidden]"},
+		{"pedido 5512345678 55 11 90000-0000", "pedido [hidden]", "pedido [hidden]"},
+		{"pedido 5512345678 03/12 (11) 90000-0000", "pedido [hidden]", "pedido [hidden]"},
+		{"(11) 1234-567 55 11 90000-0000", "[hidden]", ""},
+	}
+	for _, tt := range tests {
+		if got := Description(tt.in).Text; got != tt.want {
+			t.Errorf("Description(%q) = %q, want %q", tt.in, got, tt.want)
+		}
+		if tt.name != "" {
+			if got := Name(tt.in); got != tt.name {
+				t.Errorf("Name(%q) = %q, want %q", tt.in, got, tt.name)
+			}
+		}
+	}
+}
+
+// A 55 order number in front of any hidden shape: the output ends with the placeholder, so
+// no digit of the number follows it.
+func TestPhoneOrderNumberInFrontOfEveryShape(t *testing.T) {
+	orders := []string{"pedido 5512345678", "5512345678", "pedido 55 12 345678", "pedido 551234567890 "}
+	for _, order := range orders {
+		for _, h := range testfixture.PhoneHidden {
+			for _, sep := range []string{" ", ", "} {
+				in := order + sep + h.Text
+				if got := Description(in).Text; !strings.HasSuffix(got, "[hidden]") {
+					t.Errorf("Description(%q) = %q, want it to end with [hidden]", in, got)
+				}
+			}
+		}
+	}
+}
+
+func TestPhoneNearMissStaysAfterAnOrderNumber(t *testing.T) {
+	for _, in := range []string{"pedido 5512345678", "pedido 5512345678 03/12", "(11) 1234-567", "(11) 1234-567 fim"} {
+		if got := Description(in).Text; got != in {
+			t.Errorf("Description(%q) = %q, want it unchanged", in, got)
+		}
+	}
+}
