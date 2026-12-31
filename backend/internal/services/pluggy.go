@@ -206,6 +206,8 @@ func (s *Service) fetchPluggyInvestments(ctx context.Context) ([]PluggyInvestmen
 	return all, nil
 }
 
+const pluggyWithdrawnStatus = "TOTAL_WITHDRAWAL"
+
 // pluggyActive reports whether an investment status means it is still held. None sent counts as held.
 func pluggyActive(status string) bool {
 	return status == "" || strings.EqualFold(status, "ACTIVE")
@@ -357,7 +359,7 @@ func pluggyTickerAndName(inv PluggyInvestment, assetType string) (ticker, displa
 func pluggyWithdrawn(investments []PluggyInvestment) map[string][]string {
 	out := map[string][]string{}
 	for _, inv := range investments {
-		if !strings.EqualFold(inv.Status, "TOTAL_WITHDRAWAL") {
+		if !strings.EqualFold(inv.Status, pluggyWithdrawnStatus) {
 			continue
 		}
 		assetType := pluggyAssetType(inv.Type, inv.Subtype)
