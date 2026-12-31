@@ -161,18 +161,18 @@ func TestConnectorDocsListEveryTool(t *testing.T) {
 	}
 }
 
-// TestConnectorDocsMonthlyReviewStopsAtLastDay fails when the review text does not check data_stops_at
-// against the last day of the reviewed month in the same sentence.
+// stopsAtRule are the phrases one line of the review must hold together: the field and the table it
+// comes from, the day it is checked against, and the instruction itself.
+var stopsAtRule = []string{"`data_stops_at` in `sync`", "the last day of the reviewed month", "may be missing its last days"}
+
+// TestConnectorDocsMonthlyReviewStopsAtLastDay fails unless one line of the review names data_stops_at
+// in sync, checks it against the last day of the reviewed month, and says the month may be incomplete.
 func TestConnectorDocsMonthlyReviewStopsAtLastDay(t *testing.T) {
-	var lines []string
 	for line := range strings.SplitSeq(readDoc(t, monthlyReviewDoc), "\n") {
-		if strings.Contains(line, "`data_stops_at`") {
-			lines = append(lines, line)
+		if slices.ContainsFunc(stopsAtRule, func(p string) bool { return !strings.Contains(line, p) }) {
+			continue
 		}
+		return
 	}
-	if !slices.ContainsFunc(lines, func(line string) bool {
-		return strings.Contains(line, "the last day of the reviewed month")
-	}) {
-		t.Fatalf("no line names data_stops_at with the last day of the reviewed month; lines naming it: %q", lines)
-	}
+	t.Fatalf("no line of the review holds all of %q", stopsAtRule)
 }

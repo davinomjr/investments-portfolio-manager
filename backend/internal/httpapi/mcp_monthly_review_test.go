@@ -29,7 +29,13 @@ const (
 
 var (
 	mcpReviewBacktick = regexp.MustCompile("`([^`\n]+)`")
-	mcpReviewName     = regexp.MustCompile("^[a-z][a-z0-9_]*$")
+	mcpReviewName     = regexp.MustCompile(`^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$`)
+)
+
+const (
+	// Its first bank account that is not the provider's, which the fixture rewrites to a marker.
+	mcpReviewAccountSQL  = `SELECT id FROM accounts WHERE type = 'BANK' AND item_id <> (SELECT item_id FROM cashflow_provider_activation) ORDER BY id LIMIT 1`
+	mcpReviewCategorySQL = `SELECT pluggy_category_id FROM cashflow_category_map WHERE class = 'income' LIMIT 1`
 )
 
 // mcpReviewSession connects to h the way an AI agent does, with the key.
@@ -135,11 +141,10 @@ const mcpReviewedIncome = 1000.0
 func mcpAddReviewedIncome(t *testing.T, d *sql.DB, today time.Time) time.Time {
 	t.Helper()
 	var account, category string
-	if err := d.QueryRow(`SELECT id FROM accounts WHERE type = 'BANK'
-		AND item_id <> (SELECT item_id FROM cashflow_provider_activation) ORDER BY id LIMIT 1`).Scan(&account); err != nil {
+	if err := d.QueryRow(mcpReviewAccountSQL).Scan(&account); err != nil {
 		t.Fatalf("bank account: %v", err)
 	}
-	if err := d.QueryRow(`SELECT pluggy_category_id FROM cashflow_category_map WHERE class = 'income' LIMIT 1`).Scan(&category); err != nil {
+	if err := d.QueryRow(mcpReviewCategorySQL).Scan(&category); err != nil {
 		t.Fatalf("income category: %v", err)
 	}
 	day := time.Date(today.Year(), today.Month(), 15, 0, 0, 0, 0, today.Location()).AddDate(0, -1, 0)
@@ -208,38 +213,48 @@ func TestMCPMonthlyReviewSavingsRateHasValue(t *testing.T) {
 	}
 }
 
-// mcpReviewKeys adds every name a result can show: keys at any depth, section names, and the
-// tools the server registers.
-func mcpReviewKeys(v any, into map[string]bool) {
+// mcpReviewKeys records what a result shows: every key by its own name and by its dotted path from
+// the top of the result, and each section's name. Arrays add no path segment.
+func mcpReviewKeys(v any, path string, names, paths map[string]bool) {
 	switch x := v.(type) {
 	case map[string]any:
 		for k, child := range x {
-			into[k] = true
+			p := k
+			if path != "" {
+				p = path + "." + k
+			}
+			names[k] = true
+			paths[p] = true
 			if k == "sections" {
 				for _, s := range mcpList(child) {
 					if name, ok := mcpObject(s)["name"].(string); ok {
-						into[name] = true
+						names[name] = true
 					}
 				}
 			}
-			mcpReviewKeys(child, into)
+			mcpReviewKeys(child, p, names, paths)
 		}
 	case []any:
 		for _, child := range x {
-			mcpReviewKeys(child, into)
+			mcpReviewKeys(child, path, names, paths)
 		}
 	}
 }
 
-// mcpReviewMissing returns each backticked name in the review text that no result shows.
-func mcpReviewMissing(doc string, known map[string]bool) []string {
+// mcpReviewMissing returns each backticked name in the review text that no result shows. A dotted name
+// must be a path that exists, so a misspelt last part fails even when each part exists somewhere.
+func mcpReviewMissing(doc string, names, paths map[string]bool) []string {
 	var missing []string
 	for _, m := range mcpReviewBacktick.FindAllStringSubmatch(doc, -1) {
 		name := m[1]
 		if !mcpReviewName.MatchString(name) {
 			continue
 		}
-		if !known[name] && !slices.Contains(strings.Fields(mcpReviewConditional), name) {
+		known := names[name]
+		if strings.Contains(name, ".") {
+			known = paths[name]
+		}
+		if !known && !slices.Contains(strings.Fields(mcpReviewConditional), name) {
 			missing = append(missing, name)
 		}
 	}
@@ -256,23 +271,23 @@ func TestMCPMonthlyReviewNamesAreReal(t *testing.T) {
 	cfg.MCPKeySHA256 = mcpTestHash(mcpTestKey)
 	cs := mcpReviewSession(t, New(services.New(d, cfg), cfg))
 
-	known := map[string]bool{}
+	names, paths := map[string]bool{}, map[string]bool{}
 	tools, err := cs.ListTools(context.Background(), &mcp.ListToolsParams{})
 	if err != nil {
 		t.Fatalf("list tools: %v", err)
 	}
 	for _, tool := range tools.Tools {
-		known[tool.Name] = true
+		names[tool.Name] = true
 	}
 	for _, name := range []string{"get_cash_flow_overview", "get_spending_by_category", "get_commitments", "get_fixed_income_lots"} {
-		mcpReviewKeys(mcpReviewRead(t, cs, name), known)
+		mcpReviewKeys(mcpReviewRead(t, cs, name), "", names, paths)
 	}
 
 	doc, err := os.ReadFile(mcpReviewDoc)
 	if err != nil {
 		t.Fatalf("read review: %v", err)
 	}
-	if missing := mcpReviewMissing(string(doc), known); len(missing) > 0 {
+	if missing := mcpReviewMissing(string(doc), names, paths); len(missing) > 0 {
 		t.Errorf("names in the review that no result shows: %q", missing)
 	}
 }

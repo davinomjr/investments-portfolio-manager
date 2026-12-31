@@ -31,8 +31,6 @@ The connector at `/mcp` is off until this variable holds the SHA-256 of a key, a
 - Put the hash in `MCP_KEY_SHA256` in Railway. Changing or removing it needs a redeploy, and the change takes effect when the redeploy finishes.
 - Replace the key every 6 months, or at once after a suspected leak.
 - In claude.ai, the connector may need to be removed and added again after a key change. If its form does not add `Bearer ` for you, type `Bearer ` before the key.
-- The tool, `check_connection`, takes no arguments and returns the status and today's date in Brazil time.
-
 ### MCP tools
 
 Every tool is read-only. Each section lists the tool's arguments; a default of `none` means the argument has none, so leave it out for the first page. `next` is the value a result gives when more rows follow: pass it back with the same other arguments.
