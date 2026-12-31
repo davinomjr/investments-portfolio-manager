@@ -21,12 +21,13 @@
     "@types/react": "19.0.10",
     "@types/react-dom": "19.0.4",
     "autoprefixer": "10.4.20",
-    "postcss": "8.5.3",
+    "postcss": "8.5.35",
     "tailwindcss": "3.4.17",
     "typescript": "5.8.2",
     "vitest": "5.1.2"
   },
   "overrides": {
-    "sharp": "^0.35.6"
+    "sharp": "^0.35.6",
+    "postcss": "$postcss"
   }
 }
