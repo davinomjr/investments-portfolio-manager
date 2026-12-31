@@ -21,6 +21,12 @@ const (
 	quickToolName = "quick_tool"
 	quickText     = "quick"
 	placeWait     = 5 * time.Second
+	// wantPeak is the number of calls the spec allows at once. It is a literal, so a
+	// changed maxRunningCalls fails the tests instead of moving with them.
+	wantPeak = 2
+	// gaugeHold keeps each counted tool running after it is counted as full, so a
+	// wrong limit has time to show more calls at once.
+	gaugeHold = 50 * time.Millisecond
 )
 
 // gate holds a tool until the test opens it. reset starts a new round.
@@ -75,7 +81,7 @@ func (g *gauge) hold() {
 	if g.running > g.peak {
 		g.peak = g.running
 	}
-	if g.running == maxRunningCalls {
+	if g.running == wantPeak {
 		g.once.Do(func() { close(g.full) })
 	}
 	g.mu.Unlock()
@@ -83,6 +89,7 @@ func (g *gauge) hold() {
 	case <-g.full:
 	case <-time.After(placeWait):
 	}
+	time.Sleep(gaugeHold)
 	g.mu.Lock()
 	g.running--
 	g.mu.Unlock()
@@ -240,38 +247,6 @@ func (bs *blockedServer) call(t *testing.T, name string) (string, bool) {
 	return answerText(res), res.IsError
 }
 
-func TestMCPEightCallsRunTwoAtATime(t *testing.T) {
-	g := newGauge()
-	tools := []tool{{
-		name: gaugeToolName,
-		desc: "Holds its place until two calls run together.",
-		handler: func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-			g.hold()
-			return textResult(quickText), nil
-		},
-	}}
-	cs := connectTo(t, newHandler(log.New(&lockedBuffer{}, "", 0), tools))
-	var wg sync.WaitGroup
-	for i := 0; i < 8; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: gaugeToolName})
-			if err != nil {
-				t.Errorf("call: %v", err)
-				return
-			}
-			if res.IsError || answerText(res) != quickText {
-				t.Errorf("answer = %q (error %v), want %q", answerText(res), res.IsError, quickText)
-			}
-		}()
-	}
-	wg.Wait()
-	if entered, peak := g.counts(); entered != 8 || peak != maxRunningCalls {
-		t.Errorf("ran %d calls with a peak of %d at once, want 8 calls and a peak of %d", entered, peak, maxRunningCalls)
-	}
-}
-
 func TestMCPEightDataCallsThroughNewRunTwoAtATime(t *testing.T) {
 	names := []string{
 		toolCashFlowOverview, toolSpendingByCategory, toolCommitments, toolTransactions,
@@ -289,14 +264,14 @@ func TestMCPEightDataCallsThroughNewRunTwoAtATime(t *testing.T) {
 				t.Errorf("call %s: %v", name, err)
 				return
 			}
-			if res.IsError {
-				t.Errorf("call %s answered an error: %q", name, answerText(res))
+			if res.IsError || answerText(res) == "" {
+				t.Errorf("call %s answer = %q (error %v), want a result", name, answerText(res), res.IsError)
 			}
 		}()
 	}
 	wg.Wait()
-	if entered, peak := g.counts(); entered != len(names) || peak != maxRunningCalls {
-		t.Errorf("reader ran %d times with a peak of %d at once, want %d and %d", entered, peak, len(names), maxRunningCalls)
+	if entered, peak := g.counts(); entered != len(names) || peak != wantPeak {
+		t.Errorf("reader ran %d times with a peak of %d at once, want %d and %d", entered, peak, len(names), wantPeak)
 	}
 }
 
@@ -327,7 +302,8 @@ func TestMCPStuckToolKeepsItsPlace(t *testing.T) {
 
 func TestMCPCallWaitsForPlaceThenTimesOut(t *testing.T) {
 	setCallTimeout(t, 200*time.Millisecond)
-	bs := newBlockedServer(t, &lockedBuffer{})
+	logs := &lockedBuffer{}
+	bs := newBlockedServer(t, logs)
 	holders := bs.holdAll(t)
 
 	start := time.Now()
@@ -346,23 +322,8 @@ func TestMCPCallWaitsForPlaceThenTimesOut(t *testing.T) {
 	bs.gate.open()
 	waitWithin(t, &bs.returned)
 	waitWithin(t, holders)
-	if text, _ := bs.call(t, quickToolName); text != quickText {
-		t.Errorf("after a place was free, quick answer = %q, want %q", text, quickText)
-	}
-}
 
-func TestMCPTimedOutCallWritesOneLine(t *testing.T) {
-	setCallTimeout(t, 200*time.Millisecond)
-	logs := &lockedBuffer{}
-	bs := newBlockedServer(t, logs)
-	holders := bs.holdAll(t)
-	if text, isErr := bs.call(t, quickToolName); !isErr || text != textTimeout {
-		t.Errorf("answer = %q (error %v), want the time-limit text", text, isErr)
-	}
-	bs.gate.open()
-	waitWithin(t, &bs.returned)
-	waitWithin(t, holders)
-
+	// Each call writes one line: the two holders and the waiting call, which is the only quick line.
 	lines := strings.Split(strings.TrimSuffix(logs.String(), "\n"), "\n")
 	if len(lines) != maxRunningCalls+1 {
 		t.Fatalf("got %d log lines, want %d: %q", len(lines), maxRunningCalls+1, logs.String())
@@ -378,11 +339,14 @@ func TestMCPTimedOutCallWritesOneLine(t *testing.T) {
 		}
 		quick++
 		if callOutcome(m[2]) != outcomeTimeout {
-			t.Errorf("outcome = %q, want %q", m[2], outcomeTimeout)
+			t.Errorf("waiting call outcome = %q, want %q", m[2], outcomeTimeout)
 		}
 	}
 	if quick != 1 {
 		t.Errorf("got %d log lines for the waiting call, want 1", quick)
+	}
+	if text, _ := bs.call(t, quickToolName); text != quickText {
+		t.Errorf("after a place was free, quick answer = %q, want %q", text, quickText)
 	}
 }
 
@@ -421,6 +385,8 @@ func TestMCPRefusedCallsAnswerWhileBothPlacesAreTaken(t *testing.T) {
 // placeRig runs calls through the middleware without HTTP, so a test controls the caller's context.
 type placeRig struct {
 	h       mcp.MethodHandler
+	c       *calls
+	runs    atomic.Int32
 	entered chan struct{}
 	gate    *gate
 }
@@ -430,6 +396,7 @@ func newPlaceRig(t *testing.T) *placeRig {
 	rig := &placeRig{entered: make(chan struct{}, 8), gate: newGate()}
 	stubs := map[string]func(context.Context) (mcp.Result, error){
 		quickToolName: func(context.Context) (mcp.Result, error) {
+			rig.runs.Add(1)
 			return textResult(quickText), nil
 		},
 		holdToolName: func(context.Context) (mcp.Result, error) {
@@ -448,7 +415,8 @@ func newPlaceRig(t *testing.T) *placeRig {
 	for name := range stubs {
 		tools = append(tools, tool{name: name})
 	}
-	c := newCalls(log.New(&lockedBuffer{}, "", 0), tools)
+	rig.c = newCalls(log.New(&lockedBuffer{}, "", 0), tools)
+	c := rig.c
 	rig.h = c.middleware(func(ctx context.Context, _ string, req mcp.Request) (mcp.Result, error) {
 		return stubs[req.GetParams().(*mcp.CallToolParamsRaw).Name](ctx)
 	})
@@ -497,10 +465,25 @@ func TestMCPPlaceComesBackAfterEachOutcome(t *testing.T) {
 			rig.gate.reset()
 			holders := rig.holdAll(t)
 			gone, cancel := context.WithCancel(bg)
+			type answer struct {
+				res *mcp.CallToolResult
+				err error
+			}
+			got := make(chan answer, 1)
+			go func() {
+				res, err := rig.call(gone, quickToolName)
+				got <- answer{res, err}
+			}()
+			time.Sleep(20 * time.Millisecond)
 			cancel()
-			res, err := rig.call(gone, quickToolName)
-			if err != nil || !res.IsError || answerText(res) != textInternalError {
-				t.Errorf("answer = %q (error %v), want %q", answerText(res), err, textInternalError)
+			var a answer
+			select {
+			case a = <-got:
+			case <-time.After(placeWait):
+				t.Fatal("the caller did not return after it left")
+			}
+			if a.err != nil || !a.res.IsError || answerText(a.res) != textInternalError {
+				t.Errorf("answer = %q (error %v), want %q", answerText(a.res), a.err, textInternalError)
 			}
 			rig.gate.open()
 			waitWithin(t, holders)
@@ -530,5 +513,30 @@ func TestMCPPlaceComesBackAfterEachOutcome(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A call whose deadline has passed can still win a place in the first select, so the
+// second check is what stops its tool. Repeated calls make a missing check show up.
+func TestMCPCallPastItsDeadlineNeverStarts(t *testing.T) {
+	rig := newPlaceRig(t)
+	past, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+	defer cancel()
+	for i := 0; i < 100; i++ {
+		res, err := rig.call(past, quickToolName)
+		if err != nil || !res.IsError || answerText(res) != textTimeout {
+			t.Fatalf("call %d answered %q (error %v), want the time-limit text", i, answerText(res), err)
+		}
+	}
+	// Every tool that started holds a place until it returns, so empty places mean nothing is still running.
+	deadline := time.Now().Add(placeWait)
+	for len(rig.c.places) != 0 && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	if n := rig.runs.Load(); n != 0 {
+		t.Errorf("quick tool ran %d times for calls already past their deadline, want 0", n)
+	}
+	if held := len(rig.c.places); held != 0 {
+		t.Errorf("%d places still held after the calls returned, want 0", held)
 	}
 }
