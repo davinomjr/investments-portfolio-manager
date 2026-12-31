@@ -32,3 +32,62 @@ The connector at `/mcp` is off until this variable holds the SHA-256 of a key, a
 - Replace the key every 6 months, or at once after a suspected leak.
 - In claude.ai, the connector may need to be removed and added again after a key change. If its form does not add `Bearer ` for you, type `Bearer ` before the key.
 - The tool, `check_connection`, takes no arguments and returns the status and today's date in Brazil time.
+
+### MCP tools
+
+Every tool is read-only. Each section lists the tool's arguments; a default of `none` means the argument has none, so leave it out for the first page. `next` is the value a result gives when more rows follow: pass it back with the same other arguments.
+
+#### `check_connection`
+
+Takes no arguments. Returns the status and today's date in Brazil time.
+
+#### `get_cash_flow_overview`
+
+Takes no arguments. Returns this month so far, the last 12 months (income by source, spending, surplus, savings rate, invested, liquidity), the page's average spending and the review average spending with the months each uses, the emergency reserve, and the sync status with the date the data stops at. A month with `full` false is incomplete.
+
+#### `get_spending_by_category`
+
+Takes no arguments. Returns each of the last 6 full months by category, the page's average, the review average and this month so far.
+
+#### `get_commitments`
+
+| Argument | Default | Meaning |
+|---|---|---|
+| `next` | none | The `next` value of an earlier result, to get the following rows. |
+
+#### `list_transactions`
+
+Every argument is optional and filters combine. A result lists transactions, newest first, with totals.
+
+| Argument | Default | Meaning |
+|---|---|---|
+| `month` | none; with no `month`, `from` or `to`, every stored month is covered | The month a row counts in (`YYYY-MM`). Cannot be used with `from` or `to`. |
+| `from` | none | The first effective date to include (`YYYY-MM-DD`, included). |
+| `to` | none | The last effective date to include (`YYYY-MM-DD`, included). |
+| `category` | none | A category name, exactly as the rows show it. |
+| `bucket` | none | One of `income`, `spending`, `move`, `investment_income`, `not_counted_yet`, `committed`. |
+| `account` | none | An account or card name, exactly as the rows show it. |
+| `min_amount` | none | A minimum in reais that ignores the sign, so it finds money out and in. `0` is the same as leaving it out. |
+| `text` | none | Words that every row must match, by part of a word, ignoring case and accents. At most 20 words and 200 bytes. |
+| `next` | none | The `next` value of an earlier result, to get the following rows. |
+
+#### `get_positions`
+
+| Argument | Default | Meaning |
+|---|---|---|
+| `next` | none | The `next` value of an earlier result, to get the following rows. |
+
+#### `get_fixed_income_lots`
+
+| Argument | Default | Meaning |
+|---|---|---|
+| `next` | none | The `next` value of an earlier result, to get the following rows. |
+
+#### `get_portfolio_history`
+
+| Argument | Default | Meaning |
+|---|---|---|
+| `from` | the first day of the month 11 months before the month of `to` | The first day to include (`YYYY-MM-DD`, included). |
+| `to` | today in Brazil time | The last day to include (`YYYY-MM-DD`, included). |
+| `interval` | `monthly` | `monthly` gives the last stored day of each month in the range; `daily` gives every stored day. |
+| `next` | none | The `next` value of an earlier result, to get the following rows. |
