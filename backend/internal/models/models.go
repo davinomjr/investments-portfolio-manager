@@ -145,4 +145,6 @@ type RemovedPosition struct {
 	AvgPrice    float64 `json:"avg_price"`
 	MarketValue float64 `json:"market_value_brl"`
 	LastSeen    string  `json:"last_seen"`
+	// The site sends this type as it is, so the price status stays out of its answer.
+	QuoteStatus string `json:"-"`
 }
