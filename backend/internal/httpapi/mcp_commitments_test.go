@@ -287,6 +287,7 @@ func TestMCPCommitmentsSharedChecksWithCommittedRows(t *testing.T) {
 		mcpTransactionsSpec(t),
 		mcpPositionsSpec(),
 		mcpLotsSpec(),
+		mcpHistorySpec(),
 	)
 	mcpAddCommitted(t, tg.db, mcpFutureDates(t))
 	if problems := runMCPChecks(tg); len(problems) > 0 {

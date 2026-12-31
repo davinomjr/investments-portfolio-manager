@@ -42,6 +42,7 @@ type Reader interface {
 	TransactionList(ctx context.Context, f models.TransactionFilter) (models.TransactionList, error)
 	PositionList(ctx context.Context) (models.PositionList, error)
 	DepositList(ctx context.Context) (models.DepositList, error)
+	HistoryList(ctx context.Context, q models.HistoryQuery) (models.HistoryList, error)
 }
 
 // New returns the connector's HTTP handler. The clock sets the date the
@@ -52,7 +53,7 @@ func New(now func() time.Time, logger *log.Logger, reader Reader) http.Handler {
 		desc:    "Checks that the connector works. Returns the status and today's date in Brazil time. Takes no arguments.",
 		handler: checkConnection(now),
 	}, cashFlowOverviewTool(reader), spendingByCategoryTool(reader), commitmentsTool(reader),
-		transactionsTool(reader), positionsTool(reader), lotsTool(reader)})
+		transactionsTool(reader), positionsTool(reader), lotsTool(reader), historyTool(reader)})
 }
 
 func newHandler(logger *log.Logger, tools []tool) http.Handler {
