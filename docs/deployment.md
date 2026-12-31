@@ -43,6 +43,10 @@ NODE_ENV=production
 
 **`NEXT_PUBLIC_*` vars are baked in at build time.** The `frontend/Dockerfile` declares `ARG NEXT_PUBLIC_BASE_PATH` so Railway passes it during `npm run build`. After changing any `NEXT_PUBLIC_*` var, trigger a full redeploy — a restart alone is not enough.
 
+### Backend connection limits
+
+The backend closes a connection whose headers are not complete after 10 seconds, or whose request is not complete after 30 seconds from its start. An answer may take up to 120 seconds, and an idle connection is closed after 120. These are set in `newServer` in `backend/cmd/api/main.go`. The frontend's own limits are a separate setting.
+
 ### SQLite persistence
 
 A Railway Volume is mounted at `/data` on the backend service. Without it, the database is wiped on every redeploy.

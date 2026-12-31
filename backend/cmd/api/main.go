@@ -63,10 +63,7 @@ func main() {
 	service := buildService(database, cfg, cashflowRuleFailure)
 	service.WarmTesouroDireto()
 	service.StartSyncScheduler(ctx)
-	server := &http.Server{
-		Addr:    cfg.Addr,
-		Handler: httpapi.New(service, cfg),
-	}
+	server := newServer(cfg.Addr, httpapi.New(service, cfg))
 
 	serverErr := make(chan error, 1)
 	go func() {
@@ -100,6 +97,27 @@ const (
 	cashflowRulesSkippedLog   = "cashflow rules skipped: %d"
 	cashflowRulesCheckFailed  = "cashflow rules check failed: %v"
 )
+
+// Limits on how long a connection may take. Header and body limits count from the start of the request,
+// so a sender that trickles bytes cannot extend them. The answer limit stays above the connector's 60-second call limit.
+const (
+	headerLimit  = 10 * time.Second
+	requestLimit = 30 * time.Second
+	answerLimit  = 120 * time.Second
+	idleLimit    = 120 * time.Second
+)
+
+// newServer returns the backend's HTTP server with the connection limits above.
+func newServer(addr string, handler http.Handler) *http.Server {
+	return &http.Server{
+		Addr:              addr,
+		Handler:           handler,
+		ReadHeaderTimeout: headerLimit,
+		ReadTimeout:       requestLimit,
+		WriteTimeout:      answerLimit,
+		IdleTimeout:       idleLimit,
+	}
+}
 
 // buildService wires the service the handlers use, with the startup import failure for the banner.
 func buildService(database *sql.DB, cfg config.Config, failure error) *services.Service {
