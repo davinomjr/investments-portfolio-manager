@@ -2,6 +2,9 @@ package httpapi
 
 import (
 	"context"
+	"database/sql"
+	"encoding/json"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -15,6 +18,7 @@ import (
 
 	"investments-portfolio-manager/backend/internal/cashflowfake"
 	"investments-portfolio-manager/backend/internal/services"
+	"investments-portfolio-manager/backend/internal/testfixture"
 )
 
 const (
@@ -123,28 +127,85 @@ func TestMCPMonthlyReviewFieldsHaveValues(t *testing.T) {
 	}
 }
 
-// The reviewed month's savings rate must be a number. This fails on the investments fixture, whose
-// months have no income, so the rate is null: the fixture needs income for this check to pass.
+// mcpReviewedIncome is the one income credit the savings rate test adds to the reviewed month.
+const mcpReviewedIncome = 1000.0
+
+// mcpAddReviewedIncome adds one income credit to a bank account that is not the provider's, on the 15th of
+// the previous calendar month, and returns that month's first day.
+func mcpAddReviewedIncome(t *testing.T, d *sql.DB, today time.Time) time.Time {
+	t.Helper()
+	var account, category string
+	if err := d.QueryRow(`SELECT id FROM accounts WHERE type = 'BANK'
+		AND item_id <> (SELECT item_id FROM cashflow_provider_activation) ORDER BY id LIMIT 1`).Scan(&account); err != nil {
+		t.Fatalf("bank account: %v", err)
+	}
+	if err := d.QueryRow(`SELECT pluggy_category_id FROM cashflow_category_map WHERE class = 'income' LIMIT 1`).Scan(&category); err != nil {
+		t.Fatalf("income category: %v", err)
+	}
+	day := time.Date(today.Year(), today.Month(), 15, 0, 0, 0, 0, today.Location()).AddDate(0, -1, 0)
+	if err := testfixture.InsertTransaction(t, d, testfixture.Row{
+		ID: "fake-tx-reviewed-income", AccountID: account, Date: day.Format(time.DateOnly),
+		Description: testfixture.Description("income for the review"), Amount: mcpReviewedIncome, Type: "CREDIT",
+		Status: "POSTED", PluggyCategoryID: category,
+	}); err != nil {
+		t.Fatalf("add income: %v", err)
+	}
+	return day
+}
+
+// mcpReviewNumber reads a number the result sends as written, and fails when it is missing or null.
+func mcpReviewNumber(t *testing.T, v any) float64 {
+	t.Helper()
+	n, ok := v.(json.Number)
+	if !ok {
+		t.Fatalf("want a number, got %v", v)
+	}
+	f, err := n.Float64()
+	if err != nil {
+		t.Fatalf("number %v: %v", n, err)
+	}
+	return f
+}
+
+// The reviewed month's savings rate is the surplus over its income, and the surplus is the income less
+// the spending the same result reports. The income is the credit this test adds, so the rate is a real
+// number on every calendar date, whatever the fixture spends in that month.
 func TestMCPMonthlyReviewSavingsRateHasValue(t *testing.T) {
 	t.Parallel()
 	d, _ := seedMCPDatabase(t)
+	today, err := cashflowfake.ParseToday("")
+	if err != nil {
+		t.Fatalf("today: %v", err)
+	}
 	mcpAddCommitted(t, d, mcpFutureDates(t))
+	reviewed := mcpAddReviewedIncome(t, d, today).Format("2006-01")
 	cfg := mcpServiceConfig(t, d, "")
 	cfg.DefaultUserID, cfg.AuthJWTSecret, cfg.AuthJWTExpiry = 1, "fake-jwt-secret", time.Hour
 	cfg.MCPKeySHA256 = mcpTestHash(mcpTestKey)
 	cs := mcpReviewSession(t, New(services.New(d, cfg), cfg))
 
 	overview := mcpReviewRead(t, cs, "get_cash_flow_overview")
-	reviewed, _ := mcpObject(overview["review_average_spending"])["reviewed_month"].(string)
-	if reviewed == "" {
-		t.Fatal("no reviewed month")
+	if got, _ := mcpObject(overview["review_average_spending"])["reviewed_month"].(string); got != reviewed {
+		t.Fatalf("reviewed month %q, want %q", got, reviewed)
 	}
+	var month map[string]any
 	for _, m := range mcpList(overview["months"]) {
-		if mcpObject(m)["month"] == reviewed && mcpObject(m)["savings_rate_percent"] != nil {
-			return
+		if mcpObject(m)["month"] == reviewed {
+			month = mcpObject(m)
 		}
 	}
-	t.Errorf("reviewed month %q has no savings rate", reviewed)
+	if month == nil {
+		t.Fatalf("no row for %s", reviewed)
+	}
+	income := mcpReviewNumber(t, month["income"])
+	spending := mcpReviewNumber(t, month["spending"])
+	rate := mcpReviewNumber(t, month["savings_rate_percent"])
+	if income != mcpReviewedIncome {
+		t.Errorf("income %v, want %v", income, mcpReviewedIncome)
+	}
+	if want := (income - spending) / income * 100; math.Abs(rate-want) > 1e-9 {
+		t.Errorf("savings rate %v, want %v", rate, want)
+	}
 }
 
 // mcpReviewKeys adds every name a result can show: keys at any depth, section names, and the
