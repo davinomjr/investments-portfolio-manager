@@ -21,7 +21,7 @@ type Config struct {
 	AuthPassword       string
 	AuthJWTSecret      string
 	AuthJWTExpiry      time.Duration
-	InsecureCookies    bool // Secure cookies unless AUTH_COOKIE_SECURE is a clear "false" or "0"; a typo keeps them Secure
+	InsecureCookies    bool // true only when AUTH_COOKIE_SECURE is a clear no; a typo keeps the cookies Secure
 	IBKRFlexToken      string
 	IBKRFlexQueryID    string
 	PluggyClientID     string

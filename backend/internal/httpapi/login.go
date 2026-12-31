@@ -103,8 +103,8 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// authCookie is the only place the session and device cookies get their attributes. A browser refuses to
-// replace a Secure cookie with one that is not Secure, so logout's clearing cookie must come from here too.
+// authCookie is the only place the session and device cookies get their attributes. Over plain HTTP a browser
+// refuses to replace a Secure cookie with one that is not, so logout's clearing cookie comes from here too.
 func (s *Server) authCookie(name, value string, maxAge int) *http.Cookie {
 	return &http.Cookie{
 		Name:     name,
