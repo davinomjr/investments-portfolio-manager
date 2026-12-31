@@ -31,6 +31,8 @@ const (
 	ScenarioIncome Scenario = "income"
 	// ScenarioInvestments adds positions, deposits and investment imports, with the provider account on.
 	ScenarioInvestments Scenario = "investments"
+	// ScenarioHistory is the investments data with past snapshots and a second removed position.
+	ScenarioHistory Scenario = "history"
 )
 
 const (
@@ -86,7 +88,7 @@ func ParseScenario(s string) (Scenario, error) {
 	sc := Scenario(s)
 	switch sc {
 	case ScenarioHealthy, ScenarioFailed, ScenarioRunning, ScenarioStale, ScenarioUnhealthy,
-		ScenarioItemOnly, ScenarioPartialAccounts, ScenarioDueNow, ScenarioReview, ScenarioRules, ScenarioInvested, ScenarioIncome, ScenarioInvestments,
+		ScenarioItemOnly, ScenarioPartialAccounts, ScenarioDueNow, ScenarioReview, ScenarioRules, ScenarioInvested, ScenarioIncome, ScenarioInvestments, ScenarioHistory,
 		ScenarioProviderOff, ScenarioProviderNotReady, ScenarioProviderReady, ScenarioProviderMissingRate, ScenarioProviderWarned:
 		return sc, nil
 	}
@@ -139,6 +141,11 @@ func Apply(ctx context.Context, database *sql.DB, scenario Scenario, now time.Ti
 		return addIncome(ctx, database, now)
 	case ScenarioInvestments:
 		return addInvestments(ctx, database, now)
+	case ScenarioHistory:
+		if err := addInvestments(ctx, database, now); err != nil {
+			return err
+		}
+		return addSnapshots(ctx, database, now)
 	case ScenarioProviderOff:
 		return nil
 	case ScenarioProviderNotReady, ScenarioProviderReady, ScenarioProviderMissingRate, ScenarioProviderWarned:

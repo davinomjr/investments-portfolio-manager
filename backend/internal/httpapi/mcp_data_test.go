@@ -485,6 +485,15 @@ func mcpLotsSpec() mcpToolSpec {
 		markers: []string{mcpMarker("fixed_income_lots", "name"), mcpMarker("fixed_income_lots", "issuer")}}
 }
 
+func mcpHistorySpec() mcpToolSpec {
+	return mcpToolSpec{name: "get_portfolio_history",
+		argSets:   []map[string]any{nil, {}, {"interval": "daily"}, {"from": "2000-01-01", "to": "2100-12-31"}, {"next": "0-a-b"}},
+		errorSets: []map[string]any{{"next": mcpMarker("accounts", "id") + " x"}},
+		args:      map[string]string{"from": "", "to": "", "interval": "monthly", "next": ""},
+		// Tickers and names are returned as stored.
+		markers: []string{mcpMarker("assets", "ticker")}}
+}
+
 func TestMCPChecksPassOnConnectionHandler(t *testing.T) {
 	specs := []mcpToolSpec{
 		{name: "check_connection", argSets: []map[string]any{nil, {}}},
@@ -507,6 +516,7 @@ func TestMCPChecksPassOnConnectionHandler(t *testing.T) {
 		mcpTransactionsSpec(t),
 		mcpPositionsSpec(),
 		mcpLotsSpec(),
+		mcpHistorySpec(),
 	}
 	if problems := runMCPChecks(newMCPTarget(t, connectorHandler, specs...)); len(problems) > 0 {
 		t.Fatalf("problems: %v", problems)

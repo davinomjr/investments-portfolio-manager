@@ -42,6 +42,13 @@ const (
 	assetQuoteSQL = `INSERT INTO asset_quotes(asset_id, last_price, previous_close, currency, fetched_at) VALUES(?, ?, ?, ?, ?)`
 	lotSQL        = `INSERT INTO fixed_income_lots(id, item_id, position_ticker, name, subtype, issuer, issue_date, due_date,
 		amount_original, amount, balance, rate, rate_type, status, synced_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+
+	// How many of the latest past month-ends also hold positions of several types.
+	olderSnapshotMonths = 3
+	// Sold this many days ago, so it is still listed as recently removed.
+	removedSnapshotAge = 3
+	removedTicker      = "FAKEGONE3"
+	quoteStatusNoPrice = "missing"
 )
 
 // holdingType is an asset type as the imports store it.
@@ -222,4 +229,48 @@ func addInvestments(ctx context.Context, database *sql.DB, now time.Time) error 
 		}
 	}
 	return nil
+}
+
+// pastValue is one position as a daily snapshot keeps it.
+type pastValue struct {
+	ticker, currency string
+	assetType        holdingType
+	price, valueBRL  float64
+	noPrice          bool
+}
+
+// addSnapshots adds past values of held positions on days that already have a snapshot, so no
+// month's latest day changes, and one position that was stored without a price and is gone now.
+func addSnapshots(ctx context.Context, database *sql.DB, now time.Time) error {
+	past := []pastValue{
+		{ticker: "FAKS3", assetType: holdingStock, currency: fakeCurrency, price: 30.10, valueBRL: 3010},
+		{ticker: "FAKF11", assetType: holdingFII, currency: fakeCurrency, price: 99.00, valueBRL: 3267},
+		{ticker: tickerTreasury, assetType: holdingTreasury, currency: fakeCurrency, price: 3000, valueBRL: 7110},
+		{ticker: "FKUS", assetType: holdingForeignStock, currency: fakeDollarCurrency, price: 190, valueBRL: 14250},
+		{ticker: "FAKN3", assetType: holdingStock, currency: fakeCurrency, price: 12, valueBRL: 480, noPrice: true},
+	}
+	insert := func(day time.Time, v pastValue) error {
+		last, status := any(v.price), fakeQuoteStatus
+		if v.noPrice {
+			last, status = nil, quoteStatusNoPrice
+		}
+		if _, err := database.ExecContext(ctx, liquiditySnapshotSQL, day.Format(time.DateOnly), v.ticker, v.assetType,
+			v.currency, v.price, last, v.valueBRL, v.valueBRL, status, day.Format(time.RFC3339)); err != nil {
+			return fmt.Errorf("cashflowfake: insert past snapshot: %w", err)
+		}
+		return nil
+	}
+	today := now.In(brt)
+	days := liquiditySnapshotDays(today)
+	// The last day is today, which the imports own.
+	days = days[:len(days)-1]
+	for _, day := range days[len(days)-olderSnapshotMonths:] {
+		for _, v := range past {
+			if err := insert(day, v); err != nil {
+				return err
+			}
+		}
+	}
+	return insert(today.AddDate(0, 0, -removedSnapshotAge), pastValue{ticker: removedTicker, assetType: holdingStock,
+		currency: fakeCurrency, price: 25, valueBRL: 250, noPrice: true})
 }
