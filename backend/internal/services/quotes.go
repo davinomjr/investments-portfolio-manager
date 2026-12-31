@@ -226,8 +226,9 @@ func yahooSymbol(ticker, currency string) string {
 
 // yahooSymbolCandidates lists the symbols to try for a ticker, in order.
 // International funds held via IBKR are often UCITS listed only on a European
-// exchange (VUAA → VUAA.L). USD positions also try Amsterdam and Switzerland;
-// other currencies skip them because those listings quote in EUR or CHF.
+// exchange (VUAA → VUAA.L). USD positions also try Amsterdam and Switzerland.
+// Other currencies skip them: non-USD positions are valued at face value as
+// reais, so a EUR or CHF listing would be counted as reais.
 func yahooSymbolCandidates(ticker, currency, assetType string) []string {
 	primary := yahooSymbol(ticker, currency)
 	if _, overridden := yahooSymbolOverrides[ticker]; overridden || primary != ticker {
@@ -277,10 +278,18 @@ func (s *Service) fetchYahooQuote(ctx context.Context, ticker, currency, assetTy
 	var lastErr error
 	for i, symbol := range candidates {
 		q, err := s.fetchYahooSymbol(ctx, ticker, symbol)
-		if err == nil && i > 0 && q.Currency != currency {
+		if err == nil && (known || i > 0) && q.Currency != currency {
 			// An alternate listing quoted in another currency would misprice
 			// the holding. The match is exact: GBp (pence) is not GBP.
 			err = fmt.Errorf("%w: %s quoted in %s, position in %s", errYahooNotFound, symbol, q.Currency, currency)
+			if known {
+				// Forget the remembered listing so the next lookup tries all of them.
+				s.quotesMu.Lock()
+				if s.yahooResolved[ticker] == symbol {
+					delete(s.yahooResolved, ticker)
+				}
+				s.quotesMu.Unlock()
+			}
 		}
 		if err == nil {
 			if !known && i > 0 {

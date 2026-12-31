@@ -122,4 +122,56 @@ func TestYahooFallbackListings(t *testing.T) {
 			t.Fatalf("EUR position must not request .AS or .SW: %v", ft.hits)
 		}
 	})
+
+	t.Run("remembered listing answering in another currency gives no price", func(t *testing.T) {
+		ft := zzzqListings(map[string]func() (int, string){
+			"/chart/ZZZQ?":    zzzqNotListed,
+			"/chart/ZZZQ.L?":  zzzqNotListed,
+			"/chart/ZZZQ.AS?": zzzqNotListed,
+			"/chart/ZZZQ.SW?": zzzqSequence(zzzqQuote("USD", 20), zzzqQuote("CHF", 20)),
+		})
+		svc := newQuoteTestService(t, ft)
+		if q, err := svc.fetchYahooQuote(ctx, "ZZZQ", "USD", "international_etf"); err != nil || q.LastPrice != 20 {
+			t.Fatalf("first lookup got %+v, %v; want price 20 from .SW", q, err)
+		}
+		if q, err := svc.fetchYahooQuote(ctx, "ZZZQ", "USD", "international_etf"); err == nil {
+			t.Fatalf("second lookup got %+v; a CHF answer from the remembered .SW must not price a USD position", q)
+		}
+	})
+
+	t.Run("later lookup after a rejected remembered listing tries all listings again", func(t *testing.T) {
+		ft := zzzqListings(map[string]func() (int, string){
+			"/chart/ZZZQ?":    zzzqNotListed,
+			"/chart/ZZZQ.L?":  zzzqNotListed,
+			"/chart/ZZZQ.AS?": zzzqSequence(zzzqQuote("USD", 10), zzzqQuote("CHF", 10), zzzqQuote("CHF", 10)),
+			"/chart/ZZZQ.SW?": zzzqQuote("USD", 30),
+		})
+		svc := newQuoteTestService(t, ft)
+		if q, err := svc.fetchYahooQuote(ctx, "ZZZQ", "USD", "international_etf"); err != nil || q.LastPrice != 10 {
+			t.Fatalf("first lookup got %+v, %v; want price 10 from .AS", q, err)
+		}
+		if _, err := svc.fetchYahooQuote(ctx, "ZZZQ", "USD", "international_etf"); err == nil {
+			t.Fatal("second lookup must not price a USD position from a CHF .AS answer")
+		}
+		q, err := svc.fetchYahooQuote(ctx, "ZZZQ", "USD", "international_etf")
+		if err != nil || q.LastPrice != 30 || q.Currency != "USD" {
+			t.Fatalf("third lookup got %+v, %v; want price 30 from .SW after forgetting .AS: %v", q, err, ft.hits)
+		}
+		if ft.count("/chart/ZZZQ.SW?") == 0 {
+			t.Fatalf(".SW must be tried again once the remembered .AS is forgotten: %v", ft.hits)
+		}
+	})
+}
+
+// zzzqSequence answers with each response in turn, then repeats the last one.
+func zzzqSequence(responses ...func() (int, string)) func() (int, string) {
+	n := 0
+	return func() (int, string) {
+		r := responses[len(responses)-1]
+		if n < len(responses) {
+			r = responses[n]
+		}
+		n++
+		return r()
+	}
 }
