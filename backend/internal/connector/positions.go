@@ -121,14 +121,9 @@ func buildPositions(list models.PositionList) (header, []row) {
 	totals := list.Totals
 	// With no deposit-based position there is nothing outdated deposits could affect.
 	list.Syncs.LotsMayBeOutdated = list.Syncs.LotsMayBeOutdated && slices.ContainsFunc(list.Positions, fromDeposits)
-	syncs := &investmentSync{Pluggy: buildSourceSync(list.Syncs.Pluggy), DepositsOutdated: list.Syncs.LotsMayBeOutdated}
-	if list.Syncs.IBKR != nil {
-		ibkr := buildSourceSync(*list.Syncs.IBKR)
-		syncs.IBKR = &ibkr
-	}
 	return header{
 		Currency:       currencyBRL,
-		InvestmentSync: syncs,
+		InvestmentSync: buildInvestmentSync(list.Syncs),
 		Totals: map[string]any{
 			"value_brl":                floatReais(totals.ValueBRL),
 			"cost_brl":                 floatReais(totals.CostBRL),
@@ -218,6 +213,15 @@ func positionRow(p models.ValuedPosition, rate models.UsedRate) row {
 		live = append(slices.Clip(live), "cost_brl")
 	}
 	return row{section: sectionPositions, fields: fields, live: live}
+}
+
+func buildInvestmentSync(st models.InvestmentSyncs) *investmentSync {
+	out := &investmentSync{Pluggy: buildSourceSync(st.Pluggy), DepositsOutdated: st.LotsMayBeOutdated}
+	if st.IBKR != nil {
+		ibkr := buildSourceSync(*st.IBKR)
+		out.IBKR = &ibkr
+	}
+	return out
 }
 
 func buildSourceSync(st models.SyncState) sourceSync {

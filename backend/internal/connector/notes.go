@@ -27,6 +27,7 @@ const (
 	noteSourceStale      = "The %s data is stale. It stops at %s."
 	noteSourceNever      = "The %s sync has never completed, so its data may be missing or incomplete."
 	noteLotsOutdated     = "Fixed income and Tesouro deposits may be out of date, and the list of deposits may be incomplete."
+	noteDepositsMissing  = "Some deposits may be missing from the list: a fixed income or Tesouro position has no deposit that counts for it, or its deposits don't add up to it."
 	sourcePluggy         = "Pluggy investment"
 	sourceIBKR           = "IBKR"
 	dateUnknown          = "an unknown date"

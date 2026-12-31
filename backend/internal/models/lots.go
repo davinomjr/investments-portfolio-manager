@@ -49,3 +49,11 @@ type LotList struct {
 	Group LotGroup         `json:"group"`
 	Lots  []FixedIncomeLot `json:"lots"`
 }
+
+// DepositList is every group of deposits with what is known about its completeness.
+type DepositList struct {
+	Syncs  InvestmentSyncs
+	Groups []LotList
+	// SomeMayBeMissing is left false while the lots may be out of date.
+	SomeMayBeMissing bool
+}

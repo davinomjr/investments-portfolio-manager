@@ -476,6 +476,15 @@ func mcpPositionsSpec() mcpToolSpec {
 			mcpMarker("positions", "broker")}}
 }
 
+func mcpLotsSpec() mcpToolSpec {
+	return mcpToolSpec{name: "get_fixed_income_lots",
+		argSets:   []map[string]any{nil, {}, {"next": "0-a-b"}},
+		errorSets: []map[string]any{{"next": mcpMarker("accounts", "id") + " x"}},
+		args:      map[string]string{"next": ""},
+		// The names of products and issuers are returned, masked.
+		markers: []string{mcpMarker("fixed_income_lots", "name"), mcpMarker("fixed_income_lots", "issuer")}}
+}
+
 func TestMCPChecksPassOnConnectionHandler(t *testing.T) {
 	specs := []mcpToolSpec{
 		{name: "check_connection", argSets: []map[string]any{nil, {}}},
@@ -497,6 +506,7 @@ func TestMCPChecksPassOnConnectionHandler(t *testing.T) {
 			}},
 		mcpTransactionsSpec(t),
 		mcpPositionsSpec(),
+		mcpLotsSpec(),
 	}
 	if problems := runMCPChecks(newMCPTarget(t, connectorHandler, specs...)); len(problems) > 0 {
 		t.Fatalf("problems: %v", problems)
