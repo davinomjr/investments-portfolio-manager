@@ -12,6 +12,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -21,10 +22,12 @@ import (
 )
 
 const (
-	limitPartialBody = `{"x":"`
-	limitClientWait  = 40 * time.Second
-	limitCallTool    = "get_positions"
-	limitCallText    = "the tool ran longer than 60 seconds and was stopped; try again later"
+	limitPartialBody   = `{"x":"`
+	limitClientWait    = 40 * time.Second
+	limitCallTool      = "get_positions"
+	limitCallText      = "the tool ran longer than 60 seconds and was stopped; try again later"
+	limitLoginPath     = "/auth/login"
+	limitProtectedPath = "/cashflow/rules/preview"
 )
 
 func TestNewServerLimits(t *testing.T) {
@@ -69,16 +72,17 @@ func limitPost(path, host string, extra ...string) string {
 	return b.String()
 }
 
-// limitClose sends prefix, then one byte a second when drip is set, and returns how long the server took to
-// close the connection, counted from the first byte. A connection still open after limitClientWait fails the test.
-func limitClose(t *testing.T, host, prefix string, drip bool) time.Duration {
+// limitClose sends prefix, then one byte a second when drip is set. It returns how long the server took to
+// close the connection, counted from before the dial, and the status code of any answer (0 when none).
+// A connection still open after limitClientWait fails the test.
+func limitClose(t *testing.T, host, prefix string, drip bool) (time.Duration, int) {
 	t.Helper()
+	start := time.Now()
 	conn, err := net.DialTimeout("tcp", host, 10*time.Second)
 	if err != nil {
 		t.Fatalf("dial: %v", err)
 	}
 	defer func() { _ = conn.Close() }()
-	start := time.Now()
 	if _, err := io.WriteString(conn, prefix); err != nil {
 		t.Fatalf("write: %v", err)
 	}
@@ -88,13 +92,27 @@ func limitClose(t *testing.T, host, prefix string, drip bool) time.Duration {
 		go limitDrip(conn, stop)
 	}
 	_ = conn.SetReadDeadline(start.Add(limitClientWait))
-	_, err = io.Copy(io.Discard, conn)
+	out, err := io.ReadAll(conn)
 	elapsed := time.Since(start)
 	var netErr net.Error
 	if errors.As(err, &netErr) && netErr.Timeout() {
 		t.Fatalf("server kept the connection open for %s", limitClientWait)
 	}
-	return elapsed
+	return elapsed, limitStatus(out)
+}
+
+// limitStatus returns the code on the status line of an answer, or 0 when there is none.
+func limitStatus(answer []byte) int {
+	line, _, _ := strings.Cut(string(answer), "\r\n")
+	fields := strings.Fields(line)
+	if len(fields) < 2 {
+		return 0
+	}
+	code, err := strconv.Atoi(fields[1])
+	if err != nil {
+		return 0
+	}
+	return code
 }
 
 func limitDrip(conn net.Conn, stop <-chan struct{}) {
@@ -121,27 +139,33 @@ func TestSiteBackendLimits(t *testing.T) {
 	host := strings.TrimPrefix(p.base, "http://")
 
 	headers := "GET /health HTTP/1.1\r\nHost: " + host + "\r\n"
+	// A refused request still gets its status line: 401 for a missing key, and 400 when the key or session
+	// was accepted and the body is incomplete. Any other code means the request did not reach the body.
 	cases := []struct {
 		name   string
 		prefix string
 		drip   bool
+		code   int
 		lo, hi time.Duration
 	}{
-		{"partial headers", headers, false, 10 * time.Second, 15 * time.Second},
-		{"silent connection", "", false, 10 * time.Second, 15 * time.Second},
-		{"dripped headers", headers + "X-Drip: ", true, 10 * time.Second, 15 * time.Second},
-		{"partial body on login", limitPost("/auth/login", host), false, 30 * time.Second, 35 * time.Second},
-		{"dripped body on login", limitPost("/auth/login", host), true, 30 * time.Second, 35 * time.Second},
-		{"partial body on mcp with key", limitPost("/mcp", host, "Authorization: Bearer "+key, "MCP-Protocol-Version: "+siteMCPVersion), false, 30 * time.Second, 35 * time.Second},
-		{"partial body on mcp without key", limitPost("/mcp", host), false, 30 * time.Second, 35 * time.Second},
-		{"partial body on protected route", limitPost("/cashflow/rules/preview", host, "Cookie: auth_token="+p.auth.Value), false, 30 * time.Second, 35 * time.Second},
+		{"partial headers", headers, false, 0, 10 * time.Second, 15 * time.Second},
+		{"silent connection", "", false, 0, 10 * time.Second, 15 * time.Second},
+		{"dripped headers", headers + "X-Drip: ", true, 0, 10 * time.Second, 15 * time.Second},
+		{"partial body on login", limitPost(limitLoginPath, host), false, http.StatusBadRequest, 30 * time.Second, 35 * time.Second},
+		{"dripped body on login", limitPost(limitLoginPath, host), true, http.StatusBadRequest, 30 * time.Second, 35 * time.Second},
+		{"partial body on mcp with key", limitPost(siteMCPPath, host, "Authorization: Bearer "+key, "MCP-Protocol-Version: "+siteMCPVersion), false, http.StatusBadRequest, 30 * time.Second, 35 * time.Second},
+		{"partial body on mcp without key", limitPost(siteMCPPath, host), false, http.StatusUnauthorized, 30 * time.Second, 35 * time.Second},
+		{"partial body on protected route", limitPost(limitProtectedPath, host, "Cookie: auth_token="+p.auth.Value), false, http.StatusBadRequest, 30 * time.Second, 35 * time.Second},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			elapsed := limitClose(t, host, c.prefix, c.drip)
+			elapsed, code := limitClose(t, host, c.prefix, c.drip)
 			if elapsed < c.lo || elapsed > c.hi {
 				t.Errorf("closed after %s, want between %s and %s", elapsed, c.lo, c.hi)
+			}
+			if c.code != 0 && code != c.code {
+				t.Errorf("status = %d, want %d", code, c.code)
 			}
 		})
 	}

@@ -45,7 +45,7 @@ NODE_ENV=production
 
 ### Backend connection limits
 
-The backend closes a connection whose headers are not complete after 10 seconds, or whose request is not complete after 30 seconds from its start. An answer may take up to 120 seconds, and an idle connection is closed after 120. These are set in `newServer` in `backend/cmd/api/main.go`. The frontend's own limits are a separate setting.
+The backend closes a connection whose headers are not complete after 10 seconds, or whose request is not complete after 30 seconds from its start. The answer limit of 120 seconds counts from the end of the headers, so time spent receiving the body counts too. An idle connection is closed after 120 seconds. These are set in `newServer` in `backend/cmd/api/main.go`.
 
 ### SQLite persistence
 
