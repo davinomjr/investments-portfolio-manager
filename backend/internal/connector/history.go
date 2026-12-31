@@ -3,6 +3,7 @@ package connector
 import (
 	"context"
 	"encoding/json"
+	"slices"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -107,10 +108,23 @@ func buildHistory(list models.HistoryList) (header, []row) {
 	if len(list.Points) == 0 {
 		notes = append(notes, noteNoPoints)
 	}
+	// With no deposit-based value in any row there is nothing outdated deposits could affect.
+	list.Syncs.LotsMayBeOutdated = list.Syncs.LotsMayBeOutdated && historyHasDeposits(list)
 	return header{
 		Currency:       currencyBRL,
 		Period:         &period{From: list.From, To: list.To},
 		InvestmentSync: buildInvestmentSync(list.Syncs),
 		Notes:          append(notes, investmentNotes(list.Syncs)...),
 	}, rows
+}
+
+// historyHasDeposits looks at the whole list, so that every page says the same.
+func historyHasDeposits(list models.HistoryList) bool {
+	return slices.ContainsFunc(list.Points, func(p models.ValuePoint) bool {
+		_, treasury := p.ByAssetType[typeTreasury]
+		_, fixed := p.ByAssetType[typeFixedIncome]
+		return treasury || fixed
+	}) || slices.ContainsFunc(list.Removed, func(r models.RemovedValue) bool {
+		return r.AssetType == typeTreasury || r.AssetType == typeFixedIncome
+	})
 }

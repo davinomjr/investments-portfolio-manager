@@ -262,3 +262,65 @@ func TestMCPHistoryDescription(t *testing.T) {
 		}
 	}
 }
+
+// The deposits flag and note need fixed income or Tesouro somewhere in the whole result, and then
+// every page carries them, whichever page holds it.
+func TestMCPHistoryDepositsOutdated(t *testing.T) {
+	const days = 2000
+	// held gives days of stocks and funds, with one more type on the day at i.
+	held := func(i int, assetType string) []models.ValuePoint {
+		points := historyDays(days)
+		points[i].ByAssetType = map[string]float64{"stock": 600, assetType: 400}
+		return points
+	}
+	removed := func(assetType string) []models.RemovedValue {
+		return []models.RemovedValue{{Ticker: "FAKA3", AssetType: assetType}}
+	}
+	tests := []struct {
+		name     string
+		points   []models.ValuePoint
+		removed  []models.RemovedValue
+		outdated bool
+		want     bool
+	}{
+		{"stocks only", historyDays(days), removed("stock"), true, false},
+		{"fixed income on the first page", held(0, typeFixedIncome), nil, true, true},
+		{"fixed income off the first page", held(days-1, typeFixedIncome), nil, true, true},
+		{"Tesouro off the first page", held(days-1, typeTreasury), nil, true, true},
+		{"removed fixed income, last page", historyDays(days), removed(typeFixedIncome), true, true},
+		{"removed Tesouro, no points", nil, removed(typeTreasury), true, true},
+		{"deposits up to date", held(0, typeFixedIncome), removed(typeTreasury), false, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			list := historyList(tt.points, tt.removed)
+			list.Syncs.LotsMayBeOutdated = tt.outdated
+			cs := historySession(t, historyReader{list: &list})
+			args := map[string]any{"interval": "daily"}
+			pages := 0
+			for pages < days {
+				text, failed := historyCall(t, cs, args)
+				var p struct {
+					historyPage
+					Sync struct {
+						Outdated *bool `json:"deposits_may_be_outdated"`
+					} `json:"investment_sync"`
+				}
+				if err := json.Unmarshal([]byte(text), &p); failed || err != nil || p.Sync.Outdated == nil {
+					t.Fatalf("page %d: failed %v, %v", pages, failed, err)
+				}
+				pages++
+				if got := slices.Contains(p.Notes, noteLotsOutdated); *p.Sync.Outdated != tt.want || got != tt.want {
+					t.Errorf("page %d: flag %v, note %v, want %v", pages, *p.Sync.Outdated, got, tt.want)
+				}
+				if p.Next == "" {
+					break
+				}
+				args["next"] = p.Next
+			}
+			if len(tt.points) > 0 && pages < 2 {
+				t.Errorf("%d pages, want several", pages)
+			}
+		})
+	}
+}
