@@ -206,6 +206,11 @@ func (s *Service) fetchPluggyInvestments(ctx context.Context) ([]PluggyInvestmen
 	return all, nil
 }
 
+// pluggyActive reports whether an investment status means it is still held. None sent counts as held.
+func pluggyActive(status string) bool {
+	return status == "" || strings.EqualFold(status, "ACTIVE")
+}
+
 // mapPluggyInvestments converts Pluggy investments into the holdings shape
 // used by every other import source, merging the same ticker across brokers.
 //
@@ -227,7 +232,7 @@ func mapPluggyInvestments(investments []PluggyInvestment) ([]models.HoldingPaylo
 		skip := func(reason string) {
 			skipped = append(skipped, PluggySkipped{Name: inv.Name, Type: inv.Type, Subtype: inv.Subtype, Reason: reason})
 		}
-		if inv.Status != "" && !strings.EqualFold(inv.Status, "ACTIVE") {
+		if !pluggyActive(inv.Status) {
 			skip("status " + inv.Status)
 			continue
 		}
