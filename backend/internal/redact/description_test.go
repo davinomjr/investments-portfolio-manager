@@ -95,6 +95,8 @@ func FuzzDescription(f *testing.F) {
 	for _, seed := range []string{"doc 111.222.333-44", "[hid[hidden]den]", strings.Repeat("z", 295) + " 11122233344", "1234567.12345678901234567890123456789012"} {
 		f.Add(seed)
 	}
+	f.Add(strings.Repeat("z", 285) + " (11) 90000-00001")
+	f.Add("pedido 5512345678 03/12 (11) 1234567890")
 	f.Fuzz(func(t *testing.T, s string) {
 		out := Description(s)
 		if n := utf8.RuneCountInString(out.Text); n > 301 {
