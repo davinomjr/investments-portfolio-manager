@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"investments-portfolio-manager/backend/internal/models"
+	"investments-portfolio-manager/backend/internal/redact"
 )
 
 // How many calendar months a range with no first day covers, the last one included.
@@ -39,6 +40,18 @@ func (s *Service) HistoryList(ctx context.Context, query models.HistoryQuery) (m
 	removed, err := s.RecentlyRemovedPositions(ctx)
 	if err != nil {
 		return none, fmt.Errorf("query removed positions: %w", err)
+	}
+	// Only the ticker and name change here; the sort below then uses the shown ticker.
+	names, err := s.readShownTickers(ctx)
+	if err != nil {
+		return none, err
+	}
+	refs := make([]tickerRow, len(removed))
+	for i, r := range removed {
+		refs[i] = tickerRow{stored: r.Ticker, assetType: r.AssetType}
+	}
+	for i, ticker := range names.shown(refs) {
+		removed[i].Ticker, removed[i].CompanyName = ticker, redact.Name(removed[i].CompanyName)
 	}
 	return models.HistoryList{
 		Syncs:   syncs,

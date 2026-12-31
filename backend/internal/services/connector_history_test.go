@@ -239,7 +239,7 @@ func TestConnectorHistoryRemovedOrderHidesTheMissingValue(t *testing.T) {
 	for _, r := range got.Removed {
 		tickers = append(tickers, r.Ticker)
 	}
-	if want := []string{"FAKE1", "FAKE2", "FAKE3"}; !reflect.DeepEqual(tickers, want) {
+	if want := []string{"FAKE2", "FAKE3", "UNNAMED (1)"}; !reflect.DeepEqual(tickers, want) {
 		t.Errorf("removed %v, want %v", tickers, want)
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"investments-portfolio-manager/backend/internal/models"
+	"investments-portfolio-manager/backend/internal/redact"
 )
 
 const connectorTreasuryType = "government_bond"
@@ -26,6 +27,19 @@ func (s *Service) PositionList(ctx context.Context) (models.PositionList, error)
 	valued, err := s.ValuedPositions(ctx)
 	if err != nil {
 		return models.PositionList{}, err
+	}
+	// Last, because prices, costs and totals look up the stored ticker.
+	names, err := s.readShownTickers(ctx)
+	if err != nil {
+		return models.PositionList{}, err
+	}
+	refs := make([]tickerRow, len(valued.Positions))
+	for i, p := range valued.Positions {
+		refs[i] = tickerRow{stored: p.Ticker, assetType: p.AssetType}
+	}
+	for i, ticker := range names.shown(refs) {
+		p := &valued.Positions[i]
+		p.Ticker, p.CompanyName, p.Broker = ticker, redact.Name(p.CompanyName), redact.Name(p.Broker)
 	}
 	return models.PositionList{Syncs: syncs, ValuedPositions: valued}, nil
 }

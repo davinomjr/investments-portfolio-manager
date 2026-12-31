@@ -186,6 +186,14 @@ func histSamePoints(t *testing.T, got, page []map[string]any) {
 
 // Points are the page's without cost. Removed positions are the page's without the average
 // price, with no value when the price was missing, and in ticker order.
+// histShownOf is the ticker the tool shows for a removed position with this stored ticker.
+func histShownOf(ticker string) string {
+	if ticker == histNamed {
+		return "FAKEREDEEMEDDEPOSIT"
+	}
+	return ticker
+}
+
 func TestMCPHistoryEqualsThePages(t *testing.T) {
 	d := histDatabase(t)
 	s := posStart(t, d, posPrices{})
@@ -218,7 +226,7 @@ func TestMCPHistoryEqualsThePages(t *testing.T) {
 	removed := s.histPage("/positions/removed", "")
 	pageRows := map[string]map[string]any{}
 	for _, r := range removed {
-		pageRows[r["ticker"].(string)] = r
+		pageRows[histShownOf(r["ticker"].(string))] = r
 		if r["avg_price"] == nil {
 			t.Errorf("the page has no average price to leave out: %v", r)
 		}
@@ -243,10 +251,10 @@ func TestMCPHistoryEqualsThePages(t *testing.T) {
 			t.Errorf("removed %v, page %v", r, p)
 		}
 	}
-	if want := []string{histNamed, histUnpriced, histPriced}; !slices.Equal(tickers, want) || len(removed) != len(want) {
+	if want := []string{histUnpriced, histPriced, "FAKEREDEEMEDDEPOSIT"}; !slices.Equal(tickers, want) || len(removed) != len(want) {
 		t.Errorf("removed %v, page has %d, want %v", tickers, len(removed), want)
 	}
-	if pageRows[histUnpriced]["market_value_brl"] == nil || pageRows[histNamed]["company_name"] != histName {
+	if pageRows[histUnpriced]["market_value_brl"] == nil || pageRows[histShownOf(histNamed)]["company_name"] != histName {
 		t.Errorf("the page rows are not the ones set up: %v", pageRows)
 	}
 
