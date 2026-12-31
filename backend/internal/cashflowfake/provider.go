@@ -54,7 +54,7 @@ const (
 // providerScenario reports whether s seeds or configures the provider account.
 func providerScenario(s Scenario) bool {
 	switch s {
-	case ScenarioProviderNotReady, ScenarioProviderReady, ScenarioProviderMissingRate, ScenarioProviderWarned:
+	case ScenarioProviderNotReady, ScenarioProviderReady, ScenarioProviderMissingRate, ScenarioProviderWarned, ScenarioInvestments:
 		return true
 	}
 	return false
