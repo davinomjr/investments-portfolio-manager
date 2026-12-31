@@ -42,7 +42,7 @@ func (s *Service) SnapshotPortfolio(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	now := time.Now()
+	now := s.pluggyNow()
 	return s.recordSnapshot(ctx, now.In(snapshotLocation).Format("2006-01-02"), now, positions)
 }
 
@@ -77,7 +77,7 @@ func (s *Service) GetPortfolioHistory(ctx context.Context, days int) (models.Por
 		FROM position_snapshots`
 	args := []any{}
 	if days > 0 {
-		since := time.Now().In(snapshotLocation).AddDate(0, 0, -(days - 1)).Format("2006-01-02")
+		since := s.pluggyNow().In(snapshotLocation).AddDate(0, 0, -(days - 1)).Format("2006-01-02")
 		query += ` WHERE snapshot_date >= ?`
 		args = append(args, since)
 	}

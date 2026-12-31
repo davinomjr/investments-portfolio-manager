@@ -80,7 +80,7 @@ func (s *Service) fetchTesouroDiretoQuote(ctx context.Context, ticker string) (Q
 		LastPrice:     p.PUVenda,
 		PreviousClose: p.PUVenda, // AA40 doesn't expose prior PU; daily change would be 0
 		Currency:      "BRL",
-		FetchedAt:     time.Now(),
+		FetchedAt:     s.pluggyNow(),
 	}, nil
 }
 
@@ -95,7 +95,7 @@ var errTDSnapshotWarming = errors.New("td: snapshot warming")
 func (s *Service) tesouroDiretoSnapshot(_ context.Context) (map[string]tdProduct, error) {
 	s.tdMu.Lock()
 	snap := s.tdSnapshot
-	stale := snap == nil || time.Since(s.tdSnapshotAt) > s.Config.TesouroDiretoTTL
+	stale := snap == nil || s.pluggyNow().Sub(s.tdSnapshotAt) > s.Config.TesouroDiretoTTL
 	if stale && !s.tdRefreshing {
 		s.tdRefreshing = true
 		go s.refreshTesouroDireto()
@@ -125,7 +125,7 @@ func (s *Service) refreshTesouroDireto() {
 	}
 	s.tdMu.Lock()
 	s.tdSnapshot = snap
-	s.tdSnapshotAt = time.Now()
+	s.tdSnapshotAt = s.pluggyNow()
 	s.tdMu.Unlock()
 	s.persistTesouroDiretoSnapshot(snap)
 	log.Printf("td refresh complete in %v (%d products)", time.Since(start), len(snap))
@@ -146,7 +146,7 @@ func (s *Service) persistTesouroDiretoSnapshot(snap map[string]tdProduct) {
 		log.Printf("td persist mkdir: %v", err)
 		return
 	}
-	data, err := json.Marshal(tdDiskEntry{Snapshot: snap, SnapshotAt: time.Now()})
+	data, err := json.Marshal(tdDiskEntry{Snapshot: snap, SnapshotAt: s.pluggyNow()})
 	if err != nil {
 		log.Printf("td persist marshal: %v", err)
 		return
@@ -177,7 +177,7 @@ func (s *Service) WarmTesouroDireto() {
 		}
 	}
 	s.tdMu.Lock()
-	stale := s.tdSnapshot == nil || time.Since(s.tdSnapshotAt) > s.Config.TesouroDiretoTTL
+	stale := s.tdSnapshot == nil || s.pluggyNow().Sub(s.tdSnapshotAt) > s.Config.TesouroDiretoTTL
 	if stale && !s.tdRefreshing {
 		s.tdRefreshing = true
 		go s.refreshTesouroDireto()
@@ -188,7 +188,7 @@ func (s *Service) WarmTesouroDireto() {
 // PrecoTaxaTesouroDireto.csv is the official daily-published price + yield
 // dataset for every Tesouro Direto product, hosted on the Treasury's open-data
 // portal. ~14 MB, semicolon-delimited, Brazilian decimal format.
-const tesouroDiretoCSVURL = "https://www.tesourotransparente.gov.br/ckan/dataset/df56aa42-484a-4a59-8184-7676580c81e3/resource/796d2059-14e9-44e3-80c9-2d9e30b405c1/download/PrecoTaxaTesouroDireto.csv"
+var tesouroDiretoCSVURL = "https://www.tesourotransparente.gov.br/ckan/dataset/df56aa42-484a-4a59-8184-7676580c81e3/resource/796d2059-14e9-44e3-80c9-2d9e30b405c1/download/PrecoTaxaTesouroDireto.csv"
 
 func (s *Service) fetchTesouroDiretoIndex(ctx context.Context) (map[string]tdProduct, error) {
 	// The CSV is large (downloads routinely take ~45s from Railway); use a

@@ -31,8 +31,8 @@ type Service struct {
 	Config config.Config
 	Client *http.Client
 
-	// now, when set, supplies the current time to the Pluggy accounts sync
-	// (window dates and run stamps); nil means time.Now. Tests inject it.
+	// now, when set, replaces the clock behind pluggyNow; nil means time.Now. Tests inject it. Import stamps, job
+	// stamps, the sale lookback and the item health check time don't read it: they still use the real time.
 	now func() time.Time
 
 	// cashflowRuleFault, when set, runs before each write of a rule or category save and may fail it. Tests use it
@@ -229,7 +229,7 @@ func (s *Service) loadEnrichedPositions(ctx context.Context) ([]models.PositionR
 			continue
 		}
 		if q, ok := s.loadDBQuote(ctx, rd.assetID, rd.pos.Ticker); ok {
-			q.Stale = !q.FetchedAt.IsZero() && time.Since(q.FetchedAt) > importPriceMaxAge
+			q.Stale = !q.FetchedAt.IsZero() && s.pluggyNow().Sub(q.FetchedAt) > importPriceMaxAge
 			if quotes == nil {
 				quotes = map[string]Quote{}
 			}
@@ -315,14 +315,14 @@ func (s *Service) getUSDToBRL(ctx context.Context) float64 {
 	defer s.fxMu.Unlock()
 	if err != nil {
 		log.Printf("usd-brl fetch failed: %v", err)
-		s.fxFailedAt = time.Now()
+		s.fxFailedAt = s.pluggyNow()
 		if s.fxRate > 0 {
 			return s.fxRate
 		}
 		return fallbackUSDToBRL
 	}
 	s.fxRate = rate
-	s.fxFetchedAt = time.Now()
+	s.fxFetchedAt = s.pluggyNow()
 	return rate
 }
 
@@ -332,10 +332,10 @@ func (s *Service) getUSDToBRL(ctx context.Context) float64 {
 func (s *Service) cachedUSDToBRL() (float64, bool) {
 	s.fxMu.Lock()
 	defer s.fxMu.Unlock()
-	if s.fxRate > 0 && time.Since(s.fxFetchedAt) < usdToBRLCacheTTL {
+	if s.fxRate > 0 && s.pluggyNow().Sub(s.fxFetchedAt) < usdToBRLCacheTTL {
 		return s.fxRate, true
 	}
-	if !s.fxFailedAt.IsZero() && time.Since(s.fxFailedAt) < fxFailureBackoff {
+	if !s.fxFailedAt.IsZero() && s.pluggyNow().Sub(s.fxFailedAt) < fxFailureBackoff {
 		if s.fxRate > 0 {
 			return s.fxRate, true
 		}
@@ -343,6 +343,11 @@ func (s *Service) cachedUSDToBRL() (float64, bool) {
 	}
 	return 0, false
 }
+
+var (
+	awesomeUSDBRLURL     = "https://economia.awesomeapi.com.br/json/last/USD-BRL"
+	frankfurterUSDBRLURL = "https://api.frankfurter.dev/v1/latest?from=USD&to=BRL"
+)
 
 // fxFailureBackoff is how long after a failed FX fetch we skip retrying.
 const fxFailureBackoff = 15 * time.Minute
@@ -362,7 +367,7 @@ func (s *Service) fetchUSDToBRLAwesome(ctx context.Context) (float64, error) {
 			Bid string `json:"bid"`
 		} `json:"USDBRL"`
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://economia.awesomeapi.com.br/json/last/USD-BRL", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, awesomeUSDBRLURL, nil)
 	if err != nil {
 		return 0, err
 	}
@@ -392,7 +397,7 @@ func (s *Service) fetchUSDToBRLFrankfurter(ctx context.Context) (float64, error)
 	type frankfurterResp struct {
 		Rates map[string]float64 `json:"rates"`
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://api.frankfurter.dev/v1/latest?from=USD&to=BRL", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, frankfurterUSDBRLURL, nil)
 	if err != nil {
 		return 0, err
 	}
@@ -840,7 +845,7 @@ var ErrPositionExists = errors.New("position already exists")
 // RecentlyRemovedPositions lists tickers present in a daily snapshot within
 // the lookback window that are not currently held, with their last snapshot.
 func (s *Service) RecentlyRemovedPositions(ctx context.Context) ([]models.RemovedPosition, error) {
-	since := time.Now().In(snapshotLocation).AddDate(0, 0, -removedPositionsLookbackDays).Format("2006-01-02")
+	since := s.pluggyNow().In(snapshotLocation).AddDate(0, 0, -removedPositionsLookbackDays).Format("2006-01-02")
 	rows, err := s.DB.QueryContext(ctx, `
 		SELECT ps.ticker, COALESCE(am.company_name, ''), ps.asset_type, ps.currency, ps.quantity, ps.avg_price, ps.market_value_brl, ps.snapshot_date
 		FROM position_snapshots ps
@@ -907,7 +912,7 @@ func (s *Service) DismissRemovedPosition(ctx context.Context, ticker string) err
 		_, err := s.DB.ExecContext(ctx, `
 			INSERT INTO dismissed_removed_positions(ticker, last_seen, dismissed_at) VALUES(?, ?, ?)
 			ON CONFLICT(ticker) DO UPDATE SET last_seen = excluded.last_seen, dismissed_at = excluded.dismissed_at`,
-			ticker, r.LastSeen, time.Now().UTC().Format(time.RFC3339))
+			ticker, r.LastSeen, s.pluggyNow().UTC().Format(time.RFC3339))
 		return err
 	}
 	return ErrPositionNotFound
@@ -961,7 +966,7 @@ func (s *Service) RestorePosition(ctx context.Context, ticker string) error {
 	} else if err != nil {
 		return err
 	}
-	now := time.Now().UTC().Format(time.RFC3339)
+	now := s.pluggyNow().UTC().Format(time.RFC3339)
 	if _, err := tx.ExecContext(ctx, `INSERT INTO positions(user_id,asset_id,quantity,avg_price,source,last_updated) VALUES(?,?,?,?,?,?)`,
 		s.Config.DefaultUserID, assetID, snap.Quantity, snap.AvgPrice, source, now); err != nil {
 		return err
