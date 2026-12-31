@@ -98,7 +98,7 @@ const (
 	fakeReserveBRL      = "80000"
 	fakeReserveCents    = 8000000
 
-	fakeJWTSecret = "fake-local-jwt-secret"
+	fakeJWTSecret = "fake-local-jwt-secret-0123456789abcdef"
 	fakeItemBank  = "fake-item-bank"
 	fakeItemCard  = "fake-item-card"
 	fakeAccBank   = "fake-acc-bank"

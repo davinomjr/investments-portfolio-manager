@@ -77,6 +77,7 @@ func serveAPI(t *testing.T, bin, dir string, extraEnv ...string) string {
 		"DATA_CACHE_DIR=" + filepath.Join(dir, "cache"),
 		"ADDR=" + addr,
 		"HOME=" + dir,
+		"AUTH_JWT_SECRET=" + startupSecret,
 	}, extraEnv...)
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("start api: %v", err)
