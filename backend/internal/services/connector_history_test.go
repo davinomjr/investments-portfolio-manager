@@ -222,3 +222,38 @@ func TestConnectorHistoryCarriesTheSyncState(t *testing.T) {
 		t.Errorf("syncs %+v, want %+v", got.Syncs, want)
 	}
 }
+
+// By value the order is FAKE3, FAKE1, FAKE2, and FAKE1 has no price, so its value is its cost.
+func connectorRemovedNeighbours(t *testing.T) *Service {
+	t.Helper()
+	return connectorHistoryService(t, connectorHistoryNow,
+		connectorSnapshot{"2041-03-10", "FAKE3", "stock", "live", 1010},
+		connectorSnapshot{"2041-03-10", "FAKE1", "fund", "missing", 1000},
+		connectorSnapshot{"2041-03-10", "FAKE2", "stock", "live", 990},
+	)
+}
+
+func TestConnectorHistoryRemovedOrderHidesTheMissingValue(t *testing.T) {
+	got := connectorReadHistory(t, connectorRemovedNeighbours(t), models.HistoryQuery{})
+	tickers := []string{}
+	for _, r := range got.Removed {
+		tickers = append(tickers, r.Ticker)
+	}
+	if want := []string{"FAKE1", "FAKE2", "FAKE3"}; !reflect.DeepEqual(tickers, want) {
+		t.Errorf("removed %v, want %v", tickers, want)
+	}
+}
+
+func TestConnectorHistoryRemovedPageOrderIsByValue(t *testing.T) {
+	removed, err := connectorRemovedNeighbours(t).RecentlyRemovedPositions(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	tickers := []string{}
+	for _, r := range removed {
+		tickers = append(tickers, r.Ticker)
+	}
+	if want := []string{"FAKE3", "FAKE1", "FAKE2"}; !reflect.DeepEqual(tickers, want) {
+		t.Errorf("removed %v, want %v", tickers, want)
+	}
+}

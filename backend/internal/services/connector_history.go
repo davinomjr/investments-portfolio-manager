@@ -3,6 +3,8 @@ package services
 import (
 	"context"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	"investments-portfolio-manager/backend/internal/models"
@@ -97,5 +99,7 @@ func connectorRemovedValues(removed []models.RemovedPosition) []models.RemovedVa
 		}
 		out = append(out, value)
 	}
+	// The page's order is by stored value, which would bound the value that is left out.
+	slices.SortFunc(out, func(a, b models.RemovedValue) int { return strings.Compare(a.Ticker, b.Ticker) })
 	return out
 }
