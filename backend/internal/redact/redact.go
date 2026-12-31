@@ -175,6 +175,8 @@ func clean(s string, minDigits int) string {
 	s = hideKeys(s)
 	s = hidePhones(s)
 	s = hideDigitRuns(s, minDigits)
+	// Hiding a run can leave a number that touches no digit any more.
+	s = hidePhones(s)
 	return strings.TrimSpace(s)
 }
 
@@ -264,13 +266,13 @@ func isRunSeparator(r rune) bool {
 // phoneGap may stand between the digits of a phone number, and in front of its groups.
 const phoneGap = `[` + dashChars + ` .()]*`
 
-// phonePattern: group 1 is the prefix, group 2 the 9 or 8 digits. A digit may not follow
-// the digits through separators, unless a 55 starts the next number, so a longer run is
-// never cut. The leading character is consumed; it must not be a digit.
+// phonePattern: group 1 is the prefix, group 2 the 9 or 8 digits. The digit after them
+// must not touch them; a separator before another digit is left to the run rule. The
+// leading character is consumed; it must not be a digit.
 var phonePattern = regexp.MustCompile(`(?:^|[^0-9])` +
 	`((?:\+?` + phoneGap + `55` + phoneGap + `[0-9]{2}|\(` + phoneGap + `[0-9]{2}` + phoneGap + `\)))` +
 	`((?:` + phoneGap + `[0-9]){9}|(?:` + phoneGap + `[0-9]){8})` +
-	`[` + dashChars + ` .]*(?:[^` + dashChars + ` .0-9]|55|$)`)
+	`(?:[^0-9]|$)`)
 
 // phoneDate is a date after a bracketed area code, which stays: three groups, a year
 // from 1900 to 2099 first or last.
@@ -282,7 +284,8 @@ var phoneDate = regexp.MustCompile(`^\(` + phoneGap + `[0-9]{2}` + phoneGap + `\
 var shortDate = regexp.MustCompile(`\p{Nd}{2}/\p{Nd}{2}(?:/\p{Nd}{4})?`)
 
 // hidePhones replaces each Brazilian phone number with a placeholder. A short date that
-// stands alone is set aside first, so its digits never complete a number.
+// stands alone is set aside first, so its digits never complete a number; digits on either
+// side of it join, so the span is hidden whole.
 func hidePhones(s string) string {
 	n, at := phoneDigits(s)
 	var b strings.Builder
@@ -315,7 +318,8 @@ func hidePhones(s string) string {
 			b.WriteString(placeholder)
 		}
 		done = max(done, oEnd)
-		pos = sort.SearchInts(at, oEnd)
+		// The search resumes after this number, so a number joined to it by a separator is found.
+		pos = end
 	}
 	b.WriteString(s[done:])
 	return b.String()
@@ -348,9 +352,7 @@ func phoneDigits(s string) (string, []int) {
 	at := make([]int, 0, len(s)+1)
 	var dates [][2]int
 	for _, m := range shortDate.FindAllStringIndex(s, -1) {
-		before, _ := utf8.DecodeLastRuneInString(s[:m[0]])
-		after, _ := utf8.DecodeRuneInString(s[m[1]:])
-		if !unicode.IsDigit(before) && !unicode.IsDigit(after) {
+		if !joinsDigit(s, m[0], m[1]) {
 			dates = append(dates, [2]int{m[0], m[1]})
 		}
 	}
@@ -373,6 +375,32 @@ func phoneDigits(s string) (string, []int) {
 		i += w
 	}
 	return b.String(), append(at, len(s))
+}
+
+// joinsDigit reports whether a digit stands next to s[from:to] through separators only, on
+// either side. Such a digit run continues through the match, so the match is not on its own.
+func joinsDigit(s string, from, to int) bool {
+	i := from
+	for i > 0 {
+		r, w := utf8.DecodeLastRuneInString(s[:i])
+		if !isRunSeparator(r) {
+			break
+		}
+		i -= w
+	}
+	if before, _ := utf8.DecodeLastRuneInString(s[:i]); unicode.IsDigit(before) {
+		return true
+	}
+	j := to
+	for j < len(s) {
+		r, w := utf8.DecodeRuneInString(s[j:])
+		if !isRunSeparator(r) {
+			break
+		}
+		j += w
+	}
+	after, _ := utf8.DecodeRuneInString(s[j:])
+	return unicode.IsDigit(after)
 }
 
 // digitValue returns the value of a decimal digit. Each block of ten digits in Unicode

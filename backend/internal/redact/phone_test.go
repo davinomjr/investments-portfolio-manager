@@ -67,7 +67,7 @@ func TestPhoneRunThroughSeparatorIsHiddenWhole(t *testing.T) {
 		{"digits before a country code", "1234567.55.11.90000-0000", "[hidden]"},
 		{"digits before, with a sentence after", "1234567.55.11.90000-0000 fim", "[hidden] fim"},
 		{"digits after a number through a slash", "55.11.90000-0000/1234567", "[hidden]"},
-		{"long run after a bracketed area code", "(11) 90000-0000.12345678901", "(11) [hidden]"},
+		{"long run after a bracketed area code", "(11) 90000-0000.12345678901", "[hidden]"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -140,5 +140,84 @@ func TestPhoneNameLengthIsCharacters(t *testing.T) {
 	long := testfixture.HiddenText{Text: strings.Repeat("é", testfixture.NameLengthMax+1)}
 	if long.IsNameLength() {
 		t.Errorf("%d characters counted as name-length", len([]rune(long.Text)))
+	}
+}
+
+func TestPhoneNumberFollowedByAnyText(t *testing.T) {
+	tests := []struct {
+		in   string
+		want string
+	}{
+		{"pix (11) 90000-0000 123 fim", "pix [hidden] 123 fim"},
+		{"+55 11 90000-0000 123", "[hidden] 123"},
+		{"(11) 9000-0000 12", "[hidden] 12"},
+		{"(11) 90000-0000 15-03", "[hidden] 15-03"},
+		{"(11) 90000-0000 03/12 5", "[hidden] 03/12 5"},
+		{"(11) 90000-0000 5 6", "[hidden] 5 6"},
+		{"(11) 90000-0000 11 90000-0000", "[hidden] 11 90000-0000"},
+		{"(11) 90000-0000-5", "[hidden]"},
+		{"(11) 90000-0000.1", "[hidden]"},
+		{"(11) 90000-00001", "(11) 90000-00001"},
+	}
+	for _, tt := range tests {
+		if got := Description(tt.in).Text; got != tt.want {
+			t.Errorf("Description(%q) = %q, want %q", tt.in, got, tt.want)
+		}
+	}
+}
+
+// Every ordered pair of hidden numbers, joined, leaves no digit and no part of a number.
+func TestPhoneNumbersJoinedHiddenInEveryPair(t *testing.T) {
+	joiners := []string{" ", ", ", "/", "-", "."}
+	for _, a := range testfixture.PhoneHidden {
+		for _, b := range testfixture.PhoneHidden {
+			for _, j := range joiners {
+				in := a.Text + j + b.Text
+				for name, got := range map[string]string{"Description": Description(in).Text, "Name": Name(in)} {
+					if left := strings.Trim(strings.ReplaceAll(got, "[hidden]", ""), " ,/.-"); left != "" || strings.ContainsAny(got, "0123456789") {
+						t.Errorf("%s(%q) = %q, leaves %q", name, in, got, left)
+					}
+				}
+			}
+		}
+	}
+}
+
+func TestPhoneNamesHideEachNumberInARow(t *testing.T) {
+	tests := []struct {
+		in   string
+		want string
+	}{
+		{"(11) 90000-0000 (11) 90000-0000", "[hidden] [hidden]"},
+		{"(11) 90000-0000 123 fim", "[hidden] 123 fim"},
+	}
+	for _, tt := range tests {
+		if got := Name(tt.in); got != tt.want {
+			t.Errorf("Name(%q) = %q, want %q", tt.in, got, tt.want)
+		}
+	}
+}
+
+// A hidden number must stay hidden whatever text follows it, with a space in between.
+func FuzzPhoneNumberNotVisible(f *testing.F) {
+	f.Add("pix", "fim", uint8(0))
+	f.Add("1234567", "/5", uint8(4))
+	f.Add(strings.Repeat("z", 290), "2030-01-15", uint8(9))
+	f.Fuzz(func(t *testing.T, before, after string, which uint8) {
+		shape := testfixture.PhoneHidden[int(which)%len(testfixture.PhoneHidden)].Text
+		if out := Description(before + " " + shape + " " + after).Text; strings.Contains(out, shape) {
+			t.Errorf("%q visible in %q", shape, out)
+		}
+	})
+}
+
+func TestPhoneCleaningTwiceGivesTheSameTextWithDigitRuns(t *testing.T) {
+	in := "12345678901(12)00009000(12)11(11)9000+"
+	once := Description(in).Text
+	if want := "[hidden][hidden][hidden]+"; once != want {
+		t.Errorf("Description(%q) = %q, want %q", in, once, want)
+	}
+	if again := Description(once).Text; again != once {
+		t.Errorf("not stable: %q then %q", once, again)
 	}
 }
