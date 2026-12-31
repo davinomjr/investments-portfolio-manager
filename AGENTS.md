@@ -11,6 +11,7 @@ Brazilian stock portfolio manager (Pluggy Open Finance + IBKR): Go API (SQLite),
 | `docs/configuration.md` | environment variables, `CASHFLOW_*`, rolling back the cash flow rules |
 | `docs/deployment.md` | Dockerfiles, Railway, the domain, the base path |
 | `docs/local-development.md` | running the app, the phone check with fake data |
+| `docs/monthly-review.md` | writing or changing the monthly review text, or its setup steps |
 
 ## Why main is special
 - Railway deploys `main` automatically and there is no other deploy step, so a merge to `main` is a production deploy.
