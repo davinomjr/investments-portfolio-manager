@@ -1,6 +1,6 @@
-// Sets how long a visitor may hold a connection open, then starts Next's standalone server.
+// Sets how long the site waits to receive a request, then starts Next's standalone server.
 // Next builds its server with http.createServer and passes no limits, so the defaults are set here.
-// The checking interval is short because the default would let a slow connection stay open up to twice as long.
+// The interval is short so a limit is applied within about 2 seconds.
 const http = require("node:http");
 
 const limits = {

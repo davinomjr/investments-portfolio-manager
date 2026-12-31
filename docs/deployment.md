@@ -49,7 +49,7 @@ The backend closes a connection whose headers are not complete after 10 seconds,
 
 ### Site start file and connection limits
 
-The `frontend` image runs `node start.cjs`. The file sets how long a visitor may hold a connection open (15 s for the request headers, 30 s for the whole request, checked every 2 s) and then loads Next's `server.js`. The CI `image` job builds this image and checks the header limit. A start command set in the Railway dashboard for `frontend` would bypass the file, so leave it unset.
+The `frontend` image runs `node start.cjs`. The file sets how long the site waits to receive a request (15 s for the headers, 30 s for the whole request, checked every 2 s) and then loads Next's `server.js`. An answer may take longer than these limits. The CI `image` job builds this image and checks the header limit. A start command set in the Railway dashboard for `frontend` would bypass the file, so leave it unset.
 
 ### SQLite persistence
 
