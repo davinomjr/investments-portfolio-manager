@@ -211,7 +211,7 @@ func TestLoginSetsBothCookies(t *testing.T) {
 		t.Fatalf("cookies = %v, want auth_token and device_token", rec.Result().Cookies())
 	}
 	for _, c := range []*http.Cookie{session, device} {
-		if !c.HttpOnly || c.SameSite != http.SameSiteStrictMode || c.Path != "/" || c.Domain != "" || c.Secure {
+		if !c.HttpOnly || c.SameSite != http.SameSiteStrictMode || c.Path != "/" || c.Domain != "" || !c.Secure {
 			t.Errorf("%s attributes: HttpOnly=%t SameSite=%v Path=%q Domain=%q Secure=%t", c.Name, c.HttpOnly, c.SameSite, c.Path, c.Domain, c.Secure)
 		}
 	}
@@ -221,9 +221,9 @@ func TestLoginSetsBothCookies(t *testing.T) {
 	if device.MaxAge != int(auth.DeviceCookieLifetime.Seconds()) {
 		t.Errorf("device_token MaxAge = %d, want 180 days", device.MaxAge)
 	}
-	// Every attribute on the wire, and nothing else: no Expires, Domain or Secure.
-	wantSession := []string{"HttpOnly", "Max-Age=3600", "Path=/", "SameSite=Strict"}
-	wantDevice := []string{"HttpOnly", "Max-Age=15552000", "Path=/", "SameSite=Strict"}
+	// Every attribute on the wire, and nothing else: Secure is set, and no Expires or Domain.
+	wantSession := []string{"HttpOnly", "Max-Age=3600", "Path=/", "SameSite=Strict", "Secure"}
+	wantDevice := []string{"HttpOnly", "Max-Age=15552000", "Path=/", "SameSite=Strict", "Secure"}
 	if got := loginSetCookieAttrs(t, rec, "auth_token"); !slices.Equal(got, wantSession) {
 		t.Errorf("auth_token attributes = %v, want %v", got, wantSession)
 	}

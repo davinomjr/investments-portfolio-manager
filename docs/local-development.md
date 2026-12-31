@@ -31,6 +31,8 @@ ipconfig getifaddr en0                      # the Mac's LAN address
 
 Fake data made before the 32-byte minimum for `AUTH_JWT_SECRET` has a short secret, and the API now refuses to start with it. Rebuild it: remove `database/cashflow-fake.db` and `database/cashflow-fake.env`, then run `make cashflow-fake-db` again.
 
+The generated env file sets `AUTH_COOKIE_SECURE=false`, so the phone's session cookies work over plain HTTP. Fake data made before that setting existed lacks it, and the sign-in then fails on the phone; rebuild it the same way.
+
 On the phone (same Wi-Fi): `http://<LAN address>:3000/login`, then `/cashflow` and `/cashflow/rules`. The API stays on localhost: the phone reaches it through the Next server's `/api` proxy, so no CORS or auth setting changes. Do not use `make run backend` for this, because it also sources `backend/.env`. Stop both servers with Ctrl-C. macOS may ask to allow incoming connections for the Node process.
 
 ### Setup from scratch
