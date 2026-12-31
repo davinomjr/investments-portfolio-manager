@@ -16,12 +16,11 @@ import (
 )
 
 const (
-	gaugeToolName = "gauge_tool"
 	holdToolName  = "hold_tool"
 	quickToolName = "quick_tool"
 	quickText     = "quick"
 	placeWait     = 5 * time.Second
-	// wantPeak is the number of calls the spec allows at once. It is a literal, so a
+	// wantPeak is the number of calls allowed at once. It is a literal, so a
 	// changed maxRunningCalls fails the tests instead of moving with them.
 	wantPeak = 2
 	// gaugeHold keeps each counted tool running after it is counted as full, so a
