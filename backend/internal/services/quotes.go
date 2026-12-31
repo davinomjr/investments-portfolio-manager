@@ -225,14 +225,19 @@ func yahooSymbol(ticker, currency string) string {
 }
 
 // yahooSymbolCandidates lists the symbols to try for a ticker, in order.
-// International ETFs held via IBKR are often UCITS funds listed only in
-// London (VUAA → VUAA.L), so those also try the `.L` listing.
+// International funds held via IBKR are often UCITS listed only on a European
+// exchange (VUAA → VUAA.L). USD positions also try Amsterdam and Switzerland.
+// Other currencies skip them: non-USD positions are valued at face value as
+// reais, so a EUR or CHF listing would be counted as reais.
 func yahooSymbolCandidates(ticker, currency, assetType string) []string {
 	primary := yahooSymbol(ticker, currency)
 	if _, overridden := yahooSymbolOverrides[ticker]; overridden || primary != ticker {
 		return []string{primary}
 	}
 	if strings.HasPrefix(assetType, "international_") {
+		if currency == "USD" {
+			return []string{ticker, ticker + ".L", ticker + ".AS", ticker + ".SW"}
+		}
 		return []string{ticker, ticker + ".L"}
 	}
 	return []string{primary}
@@ -273,10 +278,18 @@ func (s *Service) fetchYahooQuote(ctx context.Context, ticker, currency, assetTy
 	var lastErr error
 	for i, symbol := range candidates {
 		q, err := s.fetchYahooSymbol(ctx, ticker, symbol)
-		if err == nil && i > 0 && !strings.EqualFold(q.Currency, currency) {
-			// An alternate listing quoted in another currency (e.g. GBp in
-			// London for a USD position) would misprice the holding.
+		if err == nil && (known || i > 0) && q.Currency != currency {
+			// An alternate listing quoted in another currency would misprice
+			// the holding. The match is exact: GBp (pence) is not GBP.
 			err = fmt.Errorf("%w: %s quoted in %s, position in %s", errYahooNotFound, symbol, q.Currency, currency)
+			if known {
+				// Forget the remembered listing so the next lookup tries all of them.
+				s.quotesMu.Lock()
+				if s.yahooResolved[ticker] == symbol {
+					delete(s.yahooResolved, ticker)
+				}
+				s.quotesMu.Unlock()
+			}
 		}
 		if err == nil {
 			if !known && i > 0 {
