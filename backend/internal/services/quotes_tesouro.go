@@ -81,6 +81,7 @@ func (s *Service) fetchTesouroDiretoQuote(ctx context.Context, ticker string) (Q
 		PreviousClose: p.PUVenda, // AA40 doesn't expose prior PU; daily change would be 0
 		Currency:      "BRL",
 		FetchedAt:     s.pluggyNow(),
+		TableDate:     p.AsOfDate,
 	}, nil
 }
 

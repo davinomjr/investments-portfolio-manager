@@ -1,0 +1,52 @@
+package models
+
+// PriceDateMeaning says what the date of a price is.
+type PriceDateMeaning string
+
+const (
+	// PriceDateTable is the day of the Tesouro price table.
+	PriceDateTable PriceDateMeaning = "price_table_date"
+	// PriceDateRecorded is the day the app recorded the price.
+	PriceDateRecorded PriceDateMeaning = "recorded_by_app"
+)
+
+// ValuedPosition is a position without the figures that would mislead: a nil figure is unknown.
+// AvgPrice and LastPrice are in the position's currency, the BRL figures in reais.
+type ValuedPosition struct {
+	Ticker         string   `json:"ticker"`
+	CompanyName    string   `json:"company_name,omitempty"`
+	AssetType      string   `json:"asset_type"`
+	Broker         string   `json:"broker,omitempty"`
+	Currency       string   `json:"currency"`
+	Quantity       float64  `json:"quantity"`
+	AvgPrice       *float64 `json:"avg_price"`
+	AvgPriceManual bool     `json:"avg_price_manual"`
+	LastPrice      *float64 `json:"last_price"`
+	CostBRL        *float64 `json:"cost_brl"`
+	// CostNullReason is empty when the cost is real.
+	CostNullReason CostReason `json:"cost_null_reason,omitempty"`
+	ValueBRL       *float64   `json:"value_brl"`
+	DayChangePct   *float64   `json:"day_change_pct"`
+	PnLBRL         *float64   `json:"pnl_brl"`
+	PnLPct         *float64   `json:"pnl_pct"`
+	// PriceDate is nil with no price, and for a price whose date is unknown.
+	PriceDate        *string          `json:"price_date"`
+	PriceDateMeaning PriceDateMeaning `json:"price_date_meaning,omitempty"`
+	PriceOld         bool             `json:"price_old"`
+	// MissingFromLatestSync means the latest completed sync of its source did not write it.
+	MissingFromLatestSync bool `json:"missing_from_latest_sync,omitempty"`
+}
+
+// UsedRate is the dollar rate the BRL figures were worked out with. Date is nil for the fixed estimate.
+type UsedRate struct {
+	Rate   float64 `json:"rate"`
+	Source string  `json:"source"`
+	Date   *string `json:"date"`
+	Old    bool    `json:"old"`
+}
+
+// ValuedPositions is every stored position and the dollar rate used for them.
+type ValuedPositions struct {
+	Positions  []ValuedPosition `json:"positions"`
+	DollarRate UsedRate         `json:"dollar_rate"`
+}
