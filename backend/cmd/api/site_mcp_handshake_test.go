@@ -158,6 +158,7 @@ func TestSiteMCPProtocolVersions(t *testing.T) {
 			}
 		})
 	}
+	t.Run("every tool", func(t *testing.T) { siteMCPEveryTool(t, serverJS) })
 }
 
 // TestSiteMCPRateLimitInItsOwnProcesses: request 301 gets 429 with Retry-After, in a backend and site of its own.
