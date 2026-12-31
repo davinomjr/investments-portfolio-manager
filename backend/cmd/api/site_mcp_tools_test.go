@@ -148,16 +148,57 @@ func startSiteNoHTTPS(t *testing.T) string {
 	return srv.URL
 }
 
+// Named SQL, so every query the test runs is in one place.
+const (
+	siteCardSQL             = `SELECT id FROM accounts WHERE type = 'CREDIT' LIMIT 1`
+	siteSpendingCategorySQL = `SELECT pluggy_category_id FROM transactions WHERE account_id = ?
+		AND pluggy_category_id IN (SELECT pluggy_category_id FROM cashflow_category_map WHERE class = 'spending') LIMIT 1`
+	siteStoredQuotesSQL  = `SELECT a.ticker, q.last_price FROM asset_quotes q JOIN assets a ON a.id = q.asset_id`
+	siteAccountNamesSQL  = `SELECT name FROM accounts`
+	siteDescriptionsSQL  = `SELECT description FROM transactions`
+	siteTextIDColumnsSQL = `SELECT m.name, p.name FROM sqlite_master m JOIN pragma_table_info(m.name) p
+		WHERE m.type = 'table' AND p.type = 'TEXT' AND (p.name = 'id' OR substr(p.name, -3) = '_id')`
+	// The table and column names come only from siteIDColumns, never from input.
+	siteTextValuesSQL = `SELECT DISTINCT "%s" FROM "%s" WHERE "%s" IS NOT NULL AND "%s" <> ''`
+	siteRuleSQL       = `INSERT INTO cashflow_rules(id, position, "match", account_type, direction, class, category, move_type, revision, created_at)
+		VALUES('fake-rule-site', 1, 'FAKE RULE SITE', 'BANK', 'debit', 'spending', 'Eating Out', '', 1, ?)`
+	siteOverrideSQL = `INSERT INTO transaction_overrides(transaction_id, category, updated_at) VALUES('fake-tx-0001', 'Eating Out', ?)`
+	siteTaxIDSQL    = `UPDATE asset_metadata SET tax_id = 'FAKE-TAX-SITE' WHERE id = (SELECT MIN(id) FROM asset_metadata)`
+)
+
+// siteIDColumns is every text id column the stored data has. A text id column missing here fails the test.
+// The table is searched by value: plain numbers are left out, because they would match by accident.
+var siteIDColumns = []struct{ table, column, kind string }{
+	{"accounts", "id", "account id"},
+	{"accounts", "item_id", "connection id"},
+	{"pluggy_items", "item_id", "connection id"},
+	{"cashflow_provider_activation", "item_id", "connection id"},
+	{"fixed_income_lots", "id", "deposit id"},
+	{"fixed_income_lots", "item_id", "connection id"},
+	{"credit_card_bills", "id", "bill id"},
+	{"credit_card_bills", "account_id", "account id"},
+	{"transactions", "id", "transaction id"},
+	{"transactions", "account_id", "account id"},
+	{"transactions", "bill_id", "bill id"},
+	{"transactions", "pluggy_category_id", "category id"},
+	{"transaction_overrides", "transaction_id", "transaction id"},
+	{"cashflow_category_map", "pluggy_category_id", "category id"},
+	{"cashflow_rules", "id", "rule id"},
+	{"asset_metadata", "tax_id", "tax id"},
+}
+
+// siteSecret is one stored value that no output may hold. The kind names it in a failure, the value never is.
+type siteSecret struct{ kind, value string }
+
 // siteAddPendingPurchase adds a pending card purchase on the 15th of next month. No scenario has a later installment,
 // so get_commitments needs one for its future months.
 func siteAddPendingPurchase(t *testing.T, d *sql.DB, today time.Time) {
 	t.Helper()
 	var card, category string
-	if err := d.QueryRow(`SELECT id FROM accounts WHERE type = 'CREDIT' LIMIT 1`).Scan(&card); err != nil {
+	if err := d.QueryRow(siteCardSQL).Scan(&card); err != nil {
 		t.Fatalf("card: %v", err)
 	}
-	if err := d.QueryRow(`SELECT pluggy_category_id FROM transactions WHERE account_id = ?
-		AND pluggy_category_id IN (SELECT pluggy_category_id FROM cashflow_category_map WHERE class = 'spending') LIMIT 1`, card).Scan(&category); err != nil {
+	if err := d.QueryRow(siteSpendingCategorySQL, card).Scan(&category); err != nil {
 		t.Fatalf("category: %v", err)
 	}
 	next := time.Date(today.Year(), today.Month()+1, 15, 0, 0, 0, 0, today.Location())
@@ -170,10 +211,52 @@ func siteAddPendingPurchase(t *testing.T, d *sql.DB, today time.Time) {
 	}
 }
 
+// siteSeedStoredIDs gives the three id columns the scenario leaves empty one value each, so each search finds something.
+func siteSeedStoredIDs(t *testing.T, d *sql.DB, today time.Time) {
+	t.Helper()
+	stamp := today.Format(time.RFC3339)
+	if _, err := d.Exec(siteRuleSQL, stamp); err != nil {
+		t.Fatalf("seed rule: %v", err)
+	}
+	if _, err := d.Exec(siteOverrideSQL, stamp); err != nil {
+		t.Fatalf("seed override: %v", err)
+	}
+	if _, err := d.Exec(siteTaxIDSQL); err != nil {
+		t.Fatalf("seed tax id: %v", err)
+	}
+}
+
+// siteQueryStrings returns the non-null first column of a query, one value per row.
+func siteQueryStrings(t *testing.T, d *sql.DB, query string) []string {
+	t.Helper()
+	rows, err := d.Query(query)
+	if err != nil {
+		t.Fatalf("query %q: %v", query, err)
+	}
+	var out []string
+	for rows.Next() {
+		var s sql.NullString
+		if err := rows.Scan(&s); err != nil {
+			_ = rows.Close()
+			t.Fatalf("scan: %v", err)
+		}
+		if s.Valid {
+			out = append(out, s.String)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("rows: %v", err)
+	}
+	if err := rows.Close(); err != nil {
+		t.Fatalf("close rows: %v", err)
+	}
+	return out
+}
+
 // siteStoredQuotes returns the price stored for each ticker in the fake data, before the site runs.
 func siteStoredQuotes(t *testing.T, d *sql.DB) map[string]float64 {
 	t.Helper()
-	rows, err := d.Query(`SELECT a.ticker, q.last_price FROM asset_quotes q JOIN assets a ON a.id = q.asset_id`)
+	rows, err := d.Query(siteStoredQuotesSQL)
 	if err != nil {
 		t.Fatalf("stored quotes: %v", err)
 	}
@@ -195,27 +278,69 @@ func siteStoredQuotes(t *testing.T, d *sql.DB) map[string]float64 {
 	return out
 }
 
-// siteStoredStrings returns the ids, account names and descriptions in the fake data, which no log line may hold.
-func siteStoredStrings(t *testing.T, d *sql.DB) []string {
+// siteAllDigits reports whether s is a non-empty run of digits.
+func siteAllDigits(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// siteStoredSecrets returns every stored id, name and description, with its kind. Each query must find a value.
+func siteStoredSecrets(t *testing.T, d *sql.DB) []siteSecret {
 	t.Helper()
-	var out []string
-	for _, q := range []string{`SELECT id FROM accounts`, `SELECT name FROM accounts`,
-		`SELECT id FROM transactions`, `SELECT description FROM transactions`} {
-		rows, err := d.Query(q)
-		if err != nil {
-			t.Fatalf("%s: %v", q, err)
-		}
-		for rows.Next() {
-			var s sql.NullString
-			if err := rows.Scan(&s); err != nil {
-				t.Fatalf("scan: %v", err)
+	var out []siteSecret
+	listed := map[string]bool{}
+	for _, c := range siteIDColumns {
+		listed[c.table+"."+c.column] = true
+		kept := 0
+		for _, v := range siteQueryStrings(t, d, fmt.Sprintf(siteTextValuesSQL, c.column, c.table, c.column, c.column)) {
+			if siteAllDigits(v) {
+				continue
 			}
-			if len(s.String) >= siteMinSecretLen {
-				out = append(out, s.String)
+			kept++
+			out = append(out, siteSecret{c.kind, v})
+		}
+		if kept == 0 {
+			t.Errorf("%s.%s has no value that is not a plain number, so its search covers nothing", c.table, c.column)
+		}
+	}
+	rows, err := d.Query(siteTextIDColumnsSQL)
+	if err != nil {
+		t.Fatalf("schema: %v", err)
+	}
+	var schema [][2]string
+	for rows.Next() {
+		var table, column string
+		if err := rows.Scan(&table, &column); err != nil {
+			_ = rows.Close()
+			t.Fatalf("scan schema: %v", err)
+		}
+		schema = append(schema, [2]string{table, column})
+	}
+	if err := rows.Close(); err != nil {
+		t.Fatalf("close schema rows: %v", err)
+	}
+	for _, tc := range schema {
+		if !listed[tc[0]+"."+tc[1]] {
+			t.Errorf("text id column %s.%s is not searched: add it to siteIDColumns", tc[0], tc[1])
+		}
+	}
+	for _, kind := range []struct{ kind, query string }{{"account name", siteAccountNamesSQL}, {"transaction description", siteDescriptionsSQL}} {
+		kept := 0
+		for _, v := range siteQueryStrings(t, d, kind.query) {
+			if len(v) >= siteMinSecretLen {
+				kept++
+				out = append(out, siteSecret{kind.kind, v})
 			}
 		}
-		if err := rows.Close(); err != nil {
-			t.Fatalf("close rows: %v", err)
+		if kept == 0 {
+			t.Errorf("no %s in the fake data, so its search covers nothing", kind.kind)
 		}
 	}
 	return out
@@ -552,14 +677,23 @@ func (r *everyToolRun) handshake(t *testing.T, version string, today time.Time) 
 	}
 }
 
-// siteSecretsInLogs fails the test if a log holds the key, its hash, or any stored id, name or description.
-func siteSecretsInLogs(t *testing.T, key, hash string, secrets []string, logs map[string]string) {
+// siteSecretsInLogs fails once for each kind of stored value that an output holds. It prints no value.
+func siteSecretsInLogs(t *testing.T, secrets []siteSecret, logs map[string]string) {
 	t.Helper()
 	for name, out := range logs {
-		for _, s := range append([]string{key, hash}, secrets...) {
-			if strings.Contains(out, s) {
-				t.Errorf("%s output holds a secret or a stored value", name)
+		kinds := map[string]bool{}
+		for _, s := range secrets {
+			if strings.Contains(out, s.value) {
+				kinds[s.kind] = true
 			}
+		}
+		var list []string
+		for k := range kinds {
+			list = append(list, k)
+		}
+		sort.Strings(list)
+		for _, k := range list {
+			t.Errorf("%s output holds a %s", name, k)
 		}
 	}
 }
@@ -591,18 +725,27 @@ func siteMCPEveryTool(t *testing.T, serverJS string) {
 	if err := cashflowfake.Apply(ctx, seed, cashflowfake.ScenarioHistory, today); err != nil {
 		t.Fatalf("apply history scenario: %v", err)
 	}
+	siteSeedStoredIDs(t, seed, today)
 	siteAddPendingPurchase(t, seed, today)
 	stored := siteStoredQuotes(t, seed)
-	secrets := siteStoredStrings(t, seed)
+	secrets := siteStoredSecrets(t, seed)
 	if err := seed.Close(); err != nil {
 		t.Fatalf("close fake database: %v", err)
 	}
-	for sym, price := range siteFakeSymbols {
-		tk := strings.TrimSuffix(sym, ".SA")
-		if s, ok := stored[tk]; ok && s == price {
+	checkFresh := func(tk string, price float64) {
+		s, ok := stored[tk]
+		if !ok {
+			t.Logf("%s has no stored price, so its fake price cannot equal one", tk)
+			return
+		}
+		if s == price {
 			t.Errorf("fake price for %s equals the stored one", tk)
 		}
 	}
+	for sym, price := range siteFakeSymbols {
+		checkFresh(strings.TrimSuffix(sym, ".SA"), price)
+	}
+	checkFresh(siteTDTicker, siteTDPrice)
 	pwHash, err := bcrypt.GenerateFromPassword([]byte(rollbackPassword), bcrypt.MinCost)
 	if err != nil {
 		t.Fatalf("hash password: %v", err)
@@ -647,7 +790,8 @@ func siteMCPEveryTool(t *testing.T, serverJS string) {
 	site.stop()
 	backend.stop()
 	logs := map[string]string{"backend": backend.logs.String(), "site": site.logs.String()}
-	siteSecretsInLogs(t, key, hash, secrets, logs)
+	secrets = append(secrets, siteSecret{"key", key}, siteSecret{"key hash", hash})
+	siteSecretsInLogs(t, secrets, logs)
 	callLine := regexp.MustCompile(`mcp call tool=([a-z_]+) outcome=`)
 	got := map[string]int{}
 	for _, m := range callLine.FindAllStringSubmatch(logs["backend"], -1) {
