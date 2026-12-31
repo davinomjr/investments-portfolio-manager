@@ -26,9 +26,11 @@ type ValuedPosition struct {
 	// CostNullReason is empty when the cost is real.
 	CostNullReason CostReason `json:"cost_null_reason,omitempty"`
 	ValueBRL       *float64   `json:"value_brl"`
-	DayChangePct   *float64   `json:"day_change_pct"`
-	PnLBRL         *float64   `json:"pnl_brl"`
-	PnLPct         *float64   `json:"pnl_pct"`
+	// Weight is the fraction of the priced total, nil with no price or a total of zero or less.
+	Weight       *float64 `json:"weight"`
+	DayChangePct *float64 `json:"day_change_pct"`
+	PnLBRL       *float64 `json:"pnl_brl"`
+	PnLPct       *float64 `json:"pnl_pct"`
 	// PriceDate is nil with no price, and for a price whose date is unknown.
 	PriceDate        *string          `json:"price_date"`
 	PriceDateMeaning PriceDateMeaning `json:"price_date_meaning,omitempty"`
@@ -45,8 +47,33 @@ type UsedRate struct {
 	Old    bool    `json:"old"`
 }
 
-// ValuedPositions is every stored position and the dollar rate used for them.
+// PortfolioTotals adds up the positions. A nil figure is unknown.
+type PortfolioTotals struct {
+	// ValueBRL covers the priced positions only.
+	ValueBRL              *float64 `json:"value_brl"`
+	UnpricedPositions     int      `json:"unpriced_positions"`
+	MissingFromLatestSync int      `json:"missing_from_latest_sync"`
+	// CostBRL, PnLBRL and PnLPct cover only the positions that have both a price and a real cost.
+	CostBRL *float64 `json:"cost_brl"`
+	PnLBRL  *float64 `json:"pnl_brl"`
+	PnLPct  *float64 `json:"pnl_pct"`
+	// ProfitShare is the fraction of ValueBRL those positions make up, nil outside 0 to 1.
+	ProfitShare *float64 `json:"profit_share"`
+}
+
+// AssetTypeTotal is the part of the portfolio stored under one asset type.
+type AssetTypeTotal struct {
+	AssetType         string   `json:"asset_type"`
+	ValueBRL          *float64 `json:"value_brl"`
+	Weight            *float64 `json:"weight"`
+	UnpricedPositions int      `json:"unpriced_positions"`
+}
+
+// ValuedPositions is every stored position, their totals and the dollar rate used for them.
 type ValuedPositions struct {
 	Positions  []ValuedPosition `json:"positions"`
 	DollarRate UsedRate         `json:"dollar_rate"`
+	Totals     PortfolioTotals  `json:"totals"`
+	// ByAssetType is ordered by asset type.
+	ByAssetType []AssetTypeTotal `json:"by_asset_type"`
 }
