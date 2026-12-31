@@ -48,6 +48,7 @@ type Service struct {
 
 	fxMu        sync.Mutex
 	fxRate      float64
+	fxSource    rateSource // who answered with fxRate
 	fxFetchedAt time.Time
 	fxFailedAt  time.Time
 	fxFetchMu   sync.Mutex // one FX fetch at a time
@@ -336,7 +337,7 @@ func (s *Service) getUSDToBRL(ctx context.Context) float64 {
 		return rate
 	}
 
-	rate, err := s.fetchUSDToBRL(ctx)
+	rate, source, err := s.fetchUSDToBRL(ctx)
 	s.fxMu.Lock()
 	defer s.fxMu.Unlock()
 	if err != nil {
@@ -348,6 +349,7 @@ func (s *Service) getUSDToBRL(ctx context.Context) float64 {
 		return fallbackUSDToBRL
 	}
 	s.fxRate = rate
+	s.fxSource = source
 	s.fxFetchedAt = s.pluggyNow()
 	return rate
 }
@@ -378,13 +380,14 @@ var (
 // fxFailureBackoff is how long after a failed FX fetch we skip retrying.
 const fxFailureBackoff = 15 * time.Minute
 
-func (s *Service) fetchUSDToBRL(ctx context.Context) (float64, error) {
+func (s *Service) fetchUSDToBRL(ctx context.Context) (float64, rateSource, error) {
 	if r, err := s.fetchUSDToBRLAwesome(ctx); err == nil {
-		return r, nil
+		return r, rateSourceAwesomeAPI, nil
 	} else {
 		log.Printf("usd-brl awesomeapi failed: %v; trying frankfurter", err)
 	}
-	return s.fetchUSDToBRLFrankfurter(ctx)
+	r, err := s.fetchUSDToBRLFrankfurter(ctx)
+	return r, rateSourceFrankfurter, err
 }
 
 func (s *Service) fetchUSDToBRLAwesome(ctx context.Context) (float64, error) {
