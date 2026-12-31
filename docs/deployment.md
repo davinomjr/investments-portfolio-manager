@@ -47,6 +47,10 @@ NODE_ENV=production
 
 The backend closes a connection whose headers are not complete after 10 seconds, or whose request is not complete after 30 seconds from its start. The answer limit of 120 seconds counts from the end of the headers, so time spent receiving the body counts too. An idle connection is closed after 120 seconds. These are set in `newServer` in `backend/cmd/api/main.go`.
 
+### Site start file and connection limits
+
+The `frontend` image runs `node start.cjs`. The file sets how long a visitor may hold a connection open (15 s for the request headers, 30 s for the whole request, checked every 2 s) and then loads Next's `server.js`. The CI `image` job builds this image and checks the header limit. A start command set in the Railway dashboard for `frontend` would bypass the file, so leave it unset.
+
 ### SQLite persistence
 
 A Railway Volume is mounted at `/data` on the backend service. Without it, the database is wiped on every redeploy.

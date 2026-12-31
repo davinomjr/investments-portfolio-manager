@@ -107,3 +107,24 @@ jobs:
 
       - name: Build without CGO inside the image
         run: docker run --rm inv-go-builder sh -c 'CGO_ENABLED=0 go build ./...'
+
+      - name: Build the site image
+        run: docker build -f frontend/Dockerfile --build-arg NEXT_PUBLIC_BASE_PATH=/investments -t inv-site frontend
+
+      - name: Start the site image
+        run: docker run -d --name inv-site -p 3000:3000 -e HOSTNAME=0.0.0.0 inv-site
+
+      - name: Check the site's health and connection limits
+        run: |
+          for i in $(seq 1 30); do
+            if [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/investments/health)" = 200 ]; then break; fi
+            sleep 1
+          done
+          [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/investments/health)" = 200 ]
+          exec 3<>/dev/tcp/127.0.0.1/3000
+          printf 'GET /investments/health HTTP/1.1\r\nHost: 127.0.0.1\r\n' >&3
+          start=$(date +%s%N)
+          timeout 30 cat <&3 > /dev/null || true
+          elapsed_ms=$(( ($(date +%s%N) - start) / 1000000 ))
+          echo "partial headers closed after ${elapsed_ms} ms"
+          [ "$elapsed_ms" -ge 15000 ] && [ "$elapsed_ms" -le 20000 ]
