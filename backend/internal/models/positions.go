@@ -69,6 +69,12 @@ type AssetTypeTotal struct {
 	UnpricedPositions int      `json:"unpriced_positions"`
 }
 
+// PositionList is the valued positions with the state of the syncs that bring them.
+type PositionList struct {
+	Syncs InvestmentSyncs
+	ValuedPositions
+}
+
 // ValuedPositions is every stored position, their totals and the dollar rate used for them.
 type ValuedPositions struct {
 	Positions  []ValuedPosition `json:"positions"`

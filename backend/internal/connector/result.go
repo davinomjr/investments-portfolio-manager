@@ -33,13 +33,15 @@ type row struct {
 // header is content every page of a result repeats, such as totals. It counts
 // toward the size limit but is not fingerprinted, so the caller derives it from the rows.
 type header struct {
-	Currency   string              `json:"currency,omitempty"`
-	Period     *period             `json:"period,omitempty"`
-	DateUsed   string              `json:"date_used,omitempty"`
-	Sync       *overviewSync       `json:"sync,omitempty"`
-	Totals     map[string]any      `json:"totals,omitempty"`
-	ValidNames map[string][]string `json:"valid_names,omitempty"`
-	Notes      []string            `json:"notes,omitempty"`
+	Currency       string              `json:"currency,omitempty"`
+	Period         *period             `json:"period,omitempty"`
+	DateUsed       string              `json:"date_used,omitempty"`
+	Sync           *overviewSync       `json:"sync,omitempty"`
+	InvestmentSync *investmentSync     `json:"investment_sync,omitempty"`
+	Totals         map[string]any      `json:"totals,omitempty"`
+	ByAssetType    []assetTypeTotal    `json:"by_asset_type,omitempty"`
+	ValidNames     map[string][]string `json:"valid_names,omitempty"`
+	Notes          []string            `json:"notes,omitempty"`
 }
 
 // page is the JSON text of one result. Rows of consecutive same-named sections share one section entry.
