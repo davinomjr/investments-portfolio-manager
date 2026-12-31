@@ -892,14 +892,7 @@ var ErrPositionNotFound = errors.New("position not found")
 // searched for positions that are no longer held.
 const removedPositionsLookbackDays = 14
 
-// ErrPositionExists is returned when restoring a ticker that is still held.
-var ErrPositionExists = errors.New("position already exists")
-
-// RecentlyRemovedPositions lists tickers present in a daily snapshot within
-// the lookback window that are not currently held, with their last snapshot.
-func (s *Service) RecentlyRemovedPositions(ctx context.Context) ([]models.RemovedPosition, error) {
-	since := s.pluggyNow().In(snapshotLocation).AddDate(0, 0, -removedPositionsLookbackDays).Format("2006-01-02")
-	rows, err := s.DB.QueryContext(ctx, `
+const removedPositionsSQL = `
 		SELECT ps.ticker, COALESCE(am.company_name, ''), ps.asset_type, ps.currency, ps.quantity, ps.avg_price, ps.market_value_brl, ps.snapshot_date, ps.quote_status
 		FROM position_snapshots ps
 		JOIN (SELECT ticker, MAX(snapshot_date) AS d FROM position_snapshots WHERE snapshot_date >= ? GROUP BY ticker) latest
@@ -911,7 +904,16 @@ func (s *Service) RecentlyRemovedPositions(ctx context.Context) ([]models.Remove
 			SELECT a2.ticker FROM positions p JOIN assets a2 ON a2.id = p.asset_id WHERE p.user_id = ?
 		)
 		AND (d.last_seen IS NULL OR d.last_seen < ps.snapshot_date)
-		ORDER BY ps.market_value_brl DESC`, since, s.Config.DefaultUserID)
+		ORDER BY ps.market_value_brl DESC`
+
+// ErrPositionExists is returned when restoring a ticker that is still held.
+var ErrPositionExists = errors.New("position already exists")
+
+// RecentlyRemovedPositions lists tickers present in a daily snapshot within
+// the lookback window that are not currently held, with their last snapshot.
+func (s *Service) RecentlyRemovedPositions(ctx context.Context) ([]models.RemovedPosition, error) {
+	since := s.pluggyNow().In(snapshotLocation).AddDate(0, 0, -removedPositionsLookbackDays).Format("2006-01-02")
+	rows, err := s.DB.QueryContext(ctx, removedPositionsSQL, since, s.Config.DefaultUserID)
 	if err != nil {
 		return nil, err
 	}
