@@ -106,7 +106,7 @@ type namesCheck struct {
 }
 
 // namesVerify reads each seeded text back from every place it was written. A fill that stored
-// nothing fails here, before any tool is read, so the leak checks cannot pass on an empty database.
+// nothing fails here, before any tool is read, so the checks below cannot pass on an empty database.
 func namesVerify(t *testing.T, d *sql.DB, texts []string) {
 	t.Helper()
 	for i, text := range texts {
@@ -176,20 +176,33 @@ func namesRead(t *testing.T, s *posSite, tool string, args map[string]any) (stri
 	return "", nil
 }
 
+// namesKeys are an email and a random key, which the name rule hides with the phone numbers.
+// Each lead is the part that cleaning only phones and digit runs would leave visible.
+var namesKeys = []struct{ text, lead string }{
+	{"ana.silva@example.com", "ana.silva@example.com"},
+	{"123e4567-e89b-12d3-a456-426614174000", "123e4567-e89b"},
+}
+
 // TestMCPNamesAreCleaned seeds every hidden text and every near-miss that is short enough, then
 // reads all eight tools to the last page. No hidden text may appear, raw or in the form of a ticker.
 func TestMCPNamesAreCleaned(t *testing.T) {
 	d, _ := seedMCPDatabase(t)
-	var hidden, near []string
+	var phones, near []string
 	for _, h := range testfixture.PhoneHidden {
-		hidden = append(hidden, h.Text)
+		phones = append(phones, h.Text)
 	}
 	for _, h := range testfixture.PhoneNearMisses {
 		if h.IsNameLength() {
 			near = append(near, h.Text)
 		}
 	}
-	namesSeed(t, d, append(slices.Clone(hidden), near...))
+	// Even positions reach a broker and a company name, so the email and the key are both seeded there.
+	seeded := append([]string{namesKeys[0].text, phones[0], namesKeys[1].text}, phones[1:]...)
+	hidden := append([]string{}, phones...)
+	for _, k := range namesKeys {
+		hidden = append(hidden, k.text)
+	}
+	namesSeed(t, d, append(seeded, near...))
 	s := posStart(t, d, posPrices{})
 
 	bodies := map[string]string{}
@@ -207,6 +220,11 @@ func TestMCPNamesAreCleaned(t *testing.T) {
 		bodies[tool], rows[tool] = namesRead(t, s, tool, args)
 	}
 	for tool, body := range bodies {
+		for _, k := range namesKeys {
+			if namesShows(body, k.lead) {
+				t.Errorf("%s shows %q of %q", tool, k.lead, k.text)
+			}
+		}
 		form := namesFormOf(body)
 		for _, text := range hidden {
 			if namesShows(body, text) {

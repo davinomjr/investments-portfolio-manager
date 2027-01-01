@@ -16,7 +16,7 @@ const connectorTickerMax = 40
 const connectorUnnamed = "UNNAMED"
 
 // connectorBuiltTypes are the asset types whose ticker the app builds from the name.
-var connectorBuiltTypes = map[string]bool{"fund": true, "fixed_income": true, "other": true}
+var connectorBuiltTypes = map[string]bool{"fund": true, connectorFixedIncomeType: true, "other": true}
 
 // shownAsset is a stored asset with the ticker the investment tools show for it.
 type shownAsset struct {
