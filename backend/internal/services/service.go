@@ -1,6 +1,7 @@
 package services
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -146,10 +147,17 @@ func (s *Service) runIBKRJob(ctx context.Context, jobID int64) error {
 		"IBKR_FLEX_TOKEN":    s.Config.IBKRFlexToken,
 		"IBKR_FLEX_QUERY_ID": s.Config.IBKRFlexQueryID,
 	})
-	if err == nil {
-		err = s.upsertHoldings(ctx, holdings, "ibkr")
-	}
 	if err != nil {
+		// A worker failure carries only a fixed message, so the log, the job
+		// record and the scheduler's log line never see the worker's output.
+		var failure *workerFailure
+		if errors.As(err, &failure) {
+			log.Printf("ibkr sync job %d failed: cause=%s exit=%d", jobID, failure.cause, failure.exit)
+		}
+		s.updateJob(ctx, jobID, "failed", err.Error())
+		return err
+	}
+	if err := s.upsertHoldings(ctx, holdings, "ibkr"); err != nil {
 		// Redact once so the log, the job record and the scheduler's own
 		// log line (which prints the returned error) never carry the token.
 		err = errors.New(s.redactIBKRSecrets(err.Error()))
@@ -683,8 +691,68 @@ func (s *Service) updateJob(ctx context.Context, id int64, status, detail string
 	return resp, err
 }
 
+// workerFailure is a failed worker run. Its message is fixed by cause; the worker's stdout
+// and stderr are never kept, so nothing the broker or the worker printed can leak out.
+type workerFailure struct {
+	cause string
+	exit  int
+}
+
+func (f *workerFailure) Error() string {
+	return workerMessages[f.cause]
+}
+
+// workerMessages maps each cause to the message a job and its caller see.
+var workerMessages = map[string]string{
+	"timed out":         "IBKR import timed out",
+	"broker refused":    "IBKR refused the import; check the Flex token and query ID",
+	"unreadable answer": "IBKR returned an answer that could not be read",
+	"unreachable":       "IBKR could not be reached",
+	"not configured":    "the IBKR worker is not configured",
+	"worker failed":     "the IBKR worker failed",
+	"not started":       "the IBKR worker could not be started",
+	"stopped":           "the IBKR worker was stopped",
+}
+
+// workerRunFailure classifies a run that did not exit cleanly. ctxErr is the worker context's
+// error after the run: a deadline means the run timed out, and a cancel means it was stopped.
+func workerRunFailure(ctxErr, err error) *workerFailure {
+	if errors.Is(ctxErr, context.DeadlineExceeded) {
+		return &workerFailure{cause: "timed out", exit: -1}
+	}
+	if ctxErr != nil {
+		return &workerFailure{cause: "stopped", exit: -1}
+	}
+	var exitErr *exec.ExitError
+	if !errors.As(err, &exitErr) {
+		return &workerFailure{cause: "not started", exit: -1}
+	}
+	code := exitErr.ExitCode()
+	if code == -1 {
+		return &workerFailure{cause: "stopped", exit: code}
+	}
+	cause, ok := workerExitCauses[code]
+	if !ok {
+		cause = "worker failed"
+	}
+	return &workerFailure{cause: cause, exit: code}
+}
+
+// workerExitCauses maps the exit codes the worker sets to causes. Any other code is
+// "worker failed".
+var workerExitCauses = map[int]string{
+	2: "not configured",
+	3: "broker refused",
+	4: "timed out",
+	5: "unreachable",
+	6: "unreadable answer",
+}
+
+// workerTimeout bounds one worker run. A variable so a test can shorten it.
+var workerTimeout = 5 * time.Minute
+
 func (s *Service) runWorkerWithEnv(ctx context.Context, args []string, extraEnv map[string]string) ([]models.HoldingPayload, error) {
-	workerCtx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	workerCtx, cancel := context.WithTimeout(context.Background(), workerTimeout)
 	defer cancel()
 	go func() {
 		select {
@@ -701,17 +769,15 @@ func (s *Service) runWorkerWithEnv(ctx context.Context, args []string, extraEnv 
 		env = append(env, k+"="+v)
 	}
 	cmd.Env = env
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		msg := strings.TrimSpace(string(output))
-		if msg == "" {
-			msg = err.Error()
-		}
-		return nil, errors.New(msg)
+	var stdout bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = io.Discard
+	if err := cmd.Run(); err != nil {
+		return nil, workerRunFailure(workerCtx.Err(), err)
 	}
 	var payload models.WorkerImportResponse
-	if err := json.Unmarshal(output, &payload); err != nil {
-		return nil, err
+	if err := json.Unmarshal(stdout.Bytes(), &payload); err != nil {
+		return nil, &workerFailure{cause: "unreadable answer", exit: 0}
 	}
 	for i := range payload.Holdings {
 		payload.Holdings[i].Ticker = strings.ToUpper(payload.Holdings[i].Ticker)
