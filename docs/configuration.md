@@ -75,7 +75,7 @@ Every argument is optional and filters combine. A result lists transactions, new
 
 #### `get_positions`
 
-A fund, fixed income or other holding's ticker is built from its name, and `UNNAMED (n)` stands for one with no usable name.
+A fund, fixed income or other holding's ticker is built from its name: one with no usable name, or with no asset row, shows `UNNAMED`, or `UNNAMED (n)` when there are several.
 
 | Argument | Default | Meaning |
 |---|---|---|
@@ -89,7 +89,7 @@ A fund, fixed income or other holding's ticker is built from its name, and `UNNA
 
 #### `get_portfolio_history`
 
-A removed fund, fixed income or other holding with no asset row shows `UNNAMED (n)` as its ticker.
+A fund, fixed income or other holding's ticker is built from its name: one with no usable name, or with no asset row, shows `UNNAMED`, or `UNNAMED (n)` when there are several.
 
 | Argument | Default | Meaning |
 |---|---|---|

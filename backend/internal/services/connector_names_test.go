@@ -93,8 +93,7 @@ func FuzzConnectorBuiltTicker(f *testing.F) {
 	})
 }
 
-// A fund whose stored name is clean may still hold an address in its stored ticker. Its
-// shown ticker comes from the name alone.
+// The shown ticker of a fund comes from the name alone.
 func TestConnectorNamesStoredTickerNeverShown(t *testing.T) {
 	svc := connectorSyncService(t)
 	connectorInsertPosition(t, svc, connectorCostPosition{"USERATEXAMPLECOM", "fund", "pluggy", 1, 100, false})
@@ -149,7 +148,7 @@ func TestConnectorNamesRowsWithoutAnAsset(t *testing.T) {
 		{"GHOST", "fixed_income"},
 	}
 	byStored, shown := namesShown(t, svc, rows...)
-	// The rows without an asset, in stored ticker order: FAKE1, GHOST, STOCKX, then the address.
+	// The rows without an asset, in stored ticker order: FAKE1, GHOST, STOCKX, then the last one.
 	want := []string{"UNNAMED (5)", "UNNAMED (2)", "FAKE9", "UNNAMED", "UNNAMED (4)", "UNNAMED (3)"}
 	if !slices.Equal(shown, want) {
 		t.Errorf("shown = %q, want %q", shown, want)
@@ -206,6 +205,10 @@ func TestConnectorPositionsKeepFigures(t *testing.T) {
 			t.Errorf("row %d = %+v, valued %+v", i, p, want)
 		}
 	}
+	if !reflect.DeepEqual(list.Totals, valued.Totals) || !reflect.DeepEqual(list.ByAssetType, valued.ByAssetType) ||
+		!reflect.DeepEqual(list.DollarRate, valued.DollarRate) {
+		t.Errorf("totals, split or dollar rate differ: %+v, valued %+v", list.ValuedPositions, valued)
+	}
 	// The stored ticker finds the fund, so a valuation under another ticker fails here.
 	fund := slices.IndexFunc(valued.Positions, func(p models.ValuedPosition) bool { return p.Ticker == "FUNDO" })
 	if fund < 0 || valued.Positions[fund].LastPrice == nil || valued.Positions[fund].ValueBRL == nil {
@@ -250,8 +253,8 @@ func TestConnectorHistoryKeepsFigures(t *testing.T) {
 	}
 }
 
-// A removed holding of a built type with no asset row shows UNNAMED (n), and its stored
-// address is nowhere in the answer. A stock keeps its ticker.
+// A removed holding of a built type with no asset row shows UNNAMED (n), and the answer
+// holds no stored ticker of that holding. A stock keeps its ticker.
 func TestConnectorHistoryRemovedHidesStoredTicker(t *testing.T) {
 	svc := connectorHistoryService(t, connectorHistoryNow,
 		connectorSnapshot{"2041-03-10", "USERATEXAMPLECOM", "other", "live", 100},

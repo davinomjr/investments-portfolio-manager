@@ -193,6 +193,7 @@ func TestMCPNamesAreCleaned(t *testing.T) {
 	s := posStart(t, d, posPrices{})
 
 	bodies := map[string]string{}
+	rows := map[string]map[string][]map[string]any{}
 	for tool, args := range map[string]map[string]any{
 		"check_connection":         nil,
 		"get_cash_flow_overview":   nil,
@@ -203,7 +204,7 @@ func TestMCPNamesAreCleaned(t *testing.T) {
 		"get_fixed_income_lots":    nil,
 		"get_portfolio_history":    {"interval": "monthly"},
 	} {
-		bodies[tool], _ = namesRead(t, s, tool, args)
+		bodies[tool], rows[tool] = namesRead(t, s, tool, args)
 	}
 	for tool, body := range bodies {
 		form := namesFormOf(body)
@@ -213,6 +214,20 @@ func TestMCPNamesAreCleaned(t *testing.T) {
 			}
 			if f := namesFormOf(text); len(f) >= namesFormMin && namesShows(form, f) {
 				t.Errorf("%s shows %q as the ticker form %q", tool, text, f)
+			}
+		}
+		// A ticker on its own, without the number a repeated name gets, must not be a hidden form.
+		for _, list := range rows[tool] {
+			for _, r := range list {
+				tk, _ := r["ticker"].(string)
+				if i := strings.LastIndex(tk, " ("); i > 0 && strings.HasSuffix(tk, ")") {
+					tk = tk[:i]
+				}
+				for _, text := range hidden {
+					if f := namesFormOf(text); f != "" && namesFormOf(tk) == f {
+						t.Errorf("%s shows the ticker %q of %q", tool, r["ticker"], text)
+					}
+				}
 			}
 		}
 	}

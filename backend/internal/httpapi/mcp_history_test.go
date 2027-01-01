@@ -184,8 +184,6 @@ func histSamePoints(t *testing.T, got, page []map[string]any) {
 	}
 }
 
-// Points are the page's without cost. Removed positions are the page's without the average
-// price, with no value when the price was missing, and in ticker order.
 // histShownOf is the ticker the tool shows for a removed position with this stored ticker.
 func histShownOf(ticker string) string {
 	if ticker == histNamed {
@@ -194,6 +192,8 @@ func histShownOf(ticker string) string {
 	return ticker
 }
 
+// Points are the page's without cost. Removed positions are the page's without the average
+// price, with no value when the price was missing, and in ticker order.
 func TestMCPHistoryEqualsThePages(t *testing.T) {
 	d := histDatabase(t)
 	s := posStart(t, d, posPrices{})

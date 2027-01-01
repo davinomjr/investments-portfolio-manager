@@ -36,13 +36,15 @@ type tickerRow struct {
 	stored, assetType string
 }
 
-// readShownTickers reads every asset once, held or not, so every tool gives the same numbers.
-func (s *Service) readShownTickers(ctx context.Context) (shownTickers, error) {
-	rows, err := s.DB.QueryContext(ctx, `
+const assetNamesSQL = `
 		SELECT a.ticker, a.asset_type, COALESCE(am.company_name, '')
 		FROM assets a
 		LEFT JOIN asset_metadata am ON am.asset_id = a.id
-		ORDER BY a.id`)
+		ORDER BY a.id`
+
+// readShownTickers reads every asset once, held or not, so every tool gives the same numbers.
+func (s *Service) readShownTickers(ctx context.Context) (shownTickers, error) {
+	rows, err := s.DB.QueryContext(ctx, assetNamesSQL)
 	if err != nil {
 		return shownTickers{}, fmt.Errorf("query assets: %w", err)
 	}
@@ -76,7 +78,7 @@ func (s *Service) readShownTickers(ctx context.Context) (shownTickers, error) {
 }
 
 // builtTicker is the name cleaned, reduced to letters and digits and cut. The stored
-// ticker is never used for these types, because it may hold text the name rule hides.
+// ticker is never used for these types.
 func builtTicker(name string) string {
 	text := normalizeTickerText(redact.Name(name))
 	if text == "" {
