@@ -36,6 +36,12 @@ var PhoneHidden = []HiddenText{
 	{"(12) 2100-01-01", "date-shaped digits with a year after 2099"},
 	{"(11) 9000\u200B-0000", "invisible character inside the number"},
 	{"(11) \uFF19\uFF10\uFF10\uFF10-\uFF10\uFF10\uFF10\uFF10", "full-width digits"},
+	{"(11)\u00A090000-0000", "no-break space after a bracketed area code"},
+	{"+55\u202F11\u205F900000000", "narrow no-break space and medium mathematical space"},
+	{"55\u3000119000-0000", "ideographic space after the country code"},
+	{"(11)\u1680900000000", "ogham space before nine digits"},
+	{"+55\u2000 11\u2003 90000-0000", "en quad and em space mixed with normal spaces"},
+	{"(11)\u200A90000\u200A0000", "hair space inside the number"},
 }
 
 // PhoneNearMisses lists texts that must stay exactly as written in a description.
