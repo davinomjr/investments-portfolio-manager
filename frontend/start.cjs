@@ -9,12 +9,19 @@ const limits = {
   connectionsCheckingInterval: 2000,
 };
 
+// The site serves plain HTTP requests only, so upgrade listeners are dropped and upgrade requests
+// are handled like any other request, under the same limits.
 const createServer = http.createServer;
 http.createServer = function (options, listener) {
-  if (typeof options === "function") {
-    return createServer.call(this, { ...limits }, options);
-  }
-  return createServer.call(this, { ...limits, ...options }, listener);
+  const server =
+    typeof options === "function"
+      ? createServer.call(this, { ...limits }, options)
+      : createServer.call(this, { ...limits, ...options }, listener);
+  const on = server.on;
+  server.on = function (event, fn) {
+    return event === "upgrade" ? this : on.call(this, event, fn);
+  };
+  return server;
 };
 
 require("./server.js");

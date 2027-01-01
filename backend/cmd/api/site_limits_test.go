@@ -87,6 +87,8 @@ func TestSiteLimits(t *testing.T) {
 		{"dripped headers", headers + "X-Drip: ", true, 15 * time.Second, 20 * time.Second},
 		{"partial body on api", limitPost(siteStubUploadAt, host), false, 30 * time.Second, 35 * time.Second},
 		{"dripped body on api", limitPost(siteStubUploadAt, host), true, 30 * time.Second, 35 * time.Second},
+		{"partial body with upgrade headers", limitPost(siteStubUploadAt, host, "Connection: Upgrade", "Upgrade: websocket"), false, 30 * time.Second, 35 * time.Second},
+		{"complete upgrade request to unknown path", "GET /no-such-page HTTP/1.1\r\nHost: " + host + "\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n", false, 0, 15 * time.Second},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
