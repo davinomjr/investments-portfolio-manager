@@ -4,6 +4,7 @@ import argparse
 import json
 import sys
 
+from app.exit_codes import EXIT_FAILED, WorkerError
 from app.ibkr_extractor import IbkrExtractor
 
 
@@ -16,11 +17,13 @@ def main() -> int:
 
     args = parser.parse_args()
 
+    # Failure text is never printed: it can hold broker messages. The exit code alone names the cause.
     try:
         payload = IbkrExtractor().import_portfolio().model_dump()
-    except Exception as exc:
-        print(str(exc), file=sys.stderr)
-        return 1
+    except WorkerError as exc:
+        return exc.code
+    except Exception:
+        return EXIT_FAILED
 
     if args.json:
         print(json.dumps(payload, ensure_ascii=True))

@@ -77,7 +77,7 @@ func TestRunIBKRJobFailureIsLoggedAndRedacted(t *testing.T) {
 	if err := svc.DB.QueryRowContext(ctx, `SELECT detail FROM import_jobs WHERE id=?`, jobID).Scan(&detail); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(detail, token) || !strings.Contains(detail, "<redacted>") {
-		t.Errorf("job detail not redacted: %q", detail)
+	if strings.Contains(detail, token) || detail != "the IBKR worker failed" {
+		t.Errorf("job detail = %q, want the fixed message without the token", detail)
 	}
 }

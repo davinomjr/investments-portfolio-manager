@@ -80,14 +80,25 @@ func (c Cleaned) Matches(term string) bool {
 func (c Cleaned) Matcher() func(term string) bool {
 	folded := make([]string, len(c.Segments))
 	for i, seg := range c.Segments {
-		folded[i] = textfold.Fold(seg)
+		folded[i] = textfold.Fold(asciiSpaces(seg))
 	}
 	return func(term string) bool {
-		want := textfold.Fold(term)
+		want := textfold.Fold(asciiSpaces(term))
 		return want != "" && slices.ContainsFunc(folded, func(seg string) bool {
 			return strings.Contains(seg, want)
 		})
 	}
+}
+
+// asciiSpaces turns every Unicode space into an ASCII space, so a search typed with either
+// kind of space finds the same text.
+func asciiSpaces(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.Is(unicode.Zs, r) {
+			return ' '
+		}
+		return r
+	}, s)
 }
 
 // cut keeps at most descriptionMax characters and marks what it shortened. A placeholder
@@ -174,6 +185,9 @@ func clean(s string, minDigits int) string {
 	s = strings.Map(func(r rune) rune {
 		switch r {
 		case '\n', '\r', '\t', '\v', '\f', '\u0085', '\u2028', '\u2029':
+			return ' '
+		}
+		if unicode.Is(unicode.Zs, r) {
 			return ' '
 		}
 		if isInvisible(r) {

@@ -15,6 +15,9 @@ import (
 
 const cashflowSnapshotTimeout = 10 * time.Second
 
+// cashflowSnapshotToday is fixed so the fixture months stay in the summary window whatever the real date is.
+var cashflowSnapshotToday = time.Date(2026, time.December, 15, 12, 0, 0, 0, snapshotLocation)
+
 // cashflowSnapshotService opens a file database the way production does and returns its path,
 // so a test can open a second handle on the same file.
 func cashflowSnapshotService(t *testing.T) (*Service, string) {
@@ -29,6 +32,8 @@ func cashflowSnapshotService(t *testing.T) (*Service, string) {
 		t.Fatalf("migrate: %v", err)
 	}
 	svc := New(database, config.Config{DefaultUserID: 1, PluggyItemIDs: []string{cashflowLoadItem}})
+	// The summary's month window ends at the clock, so the fixture rows stay in it only while the clock is pinned.
+	svc.now = func() time.Time { return cashflowSnapshotToday }
 	cashflowLoadAccount(t, svc, cashflowLoadBankID, cashflowLoadItem, accountTypeBank, "", cfSumFirstDone, cfSumFirstDone)
 	cashflowLoadTx(t, svc, testfixture.Row{
 		ID: "fake-snap-sal-11", AccountID: cashflowLoadBankID, Date: "2026-11-05", Amount: 3000,

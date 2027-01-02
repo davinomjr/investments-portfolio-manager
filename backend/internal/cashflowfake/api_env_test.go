@@ -18,8 +18,8 @@ const (
 )
 
 // apiSummaryFromEnv sets the printed lines, loads the config the way
-// cmd/api/main.go does and returns the summary of the database at path.
-func apiSummaryFromEnv(t *testing.T, path string, env []EnvVar, scenario Scenario) models.CashflowSummary {
+// cmd/api/main.go does and returns the summary of the database at path, read at now.
+func apiSummaryFromEnv(t *testing.T, path string, env []EnvVar, scenario Scenario, now time.Time) models.CashflowSummary {
 	t.Helper()
 	for _, e := range env {
 		t.Setenv(e.Name, e.Value)
@@ -36,21 +36,25 @@ func apiSummaryFromEnv(t *testing.T, path string, env []EnvVar, scenario Scenari
 		t.Fatalf("open db: %v", err)
 	}
 	defer func() { _ = database.Close() }()
-	if err := Apply(context.Background(), database, scenario, time.Now()); err != nil {
+	if err := Apply(context.Background(), database, scenario, now); err != nil {
 		t.Fatalf("apply %s: %v", scenario, err)
 	}
 
-	summary, err := services.New(database, cfg).CashflowSummary(context.Background())
+	svc := services.New(database, cfg)
+	svc.SetClock(func() time.Time { return now })
+	summary, err := svc.CashflowSummary(context.Background())
 	if err != nil {
 		t.Fatalf("cashflow summary: %v", err)
 	}
 	return summary
 }
 
+// The fixed day is the build day, the Apply time and the service clock, so the current month always holds fake spending.
 func TestAPIEnvScopesFakeItems(t *testing.T) {
 	path := filepath.Join(t.TempDir(), testDBFile)
-	res := testBuild(t, path, testToday())
-	s := apiSummaryFromEnv(t, path, res.Env, ScenarioUnhealthy)
+	res := testBuild(t, path, testFixedToday)
+	now := time.Date(2026, time.November, 10, 12, 0, 0, 0, brt)
+	s := apiSummaryFromEnv(t, path, res.Env, ScenarioUnhealthy, now)
 
 	if len(s.Months) != apiMonthsWanted {
 		t.Fatalf("months = %d, want %d", len(s.Months), apiMonthsWanted)
@@ -80,7 +84,7 @@ func TestAPIEnvScopesFakeItems(t *testing.T) {
 func TestAPIEnvHealthyHasNoConfigWarnings(t *testing.T) {
 	path := filepath.Join(t.TempDir(), testDBFile)
 	res := testBuild(t, path, testToday())
-	s := apiSummaryFromEnv(t, path, res.Env, ScenarioHealthy)
+	s := apiSummaryFromEnv(t, path, res.Env, ScenarioHealthy, time.Now())
 
 	if len(s.Warnings) != 0 {
 		t.Fatalf("warnings = %+v, want none", s.Warnings)

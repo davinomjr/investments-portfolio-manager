@@ -2,11 +2,20 @@
 from __future__ import annotations
 
 import os
+import socket
 import time
 import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
 
+from app.exit_codes import (
+    EXIT_BROKER_REFUSED,
+    EXIT_NOT_CONFIGURED,
+    EXIT_TIMED_OUT,
+    EXIT_UNREACHABLE,
+    EXIT_UNREADABLE,
+    WorkerError,
+)
 from app.models import Holding, ImportResult
 
 # Use the canonical v3 endpoints. The legacy /Universal/servlet/ paths still
@@ -39,7 +48,18 @@ POLL_INTERVAL = 10  # seconds
 
 def _fetch(url: str, timeout: int = 60) -> str:
     with urllib.request.urlopen(url, timeout=timeout) as resp:
-        return resp.read().decode("utf-8")
+        raw = resp.read()
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise WorkerError(EXIT_UNREADABLE) from exc
+
+
+def _transport_code(exc: BaseException) -> int:
+    reason = exc.reason if isinstance(exc, urllib.error.URLError) else exc
+    if isinstance(reason, (TimeoutError, socket.timeout)):
+        return EXIT_TIMED_OUT
+    return EXIT_UNREACHABLE
 
 
 class IbkrExtractor:
@@ -47,59 +67,64 @@ class IbkrExtractor:
         self.token = os.environ.get("IBKR_FLEX_TOKEN", "")
         self.query_id = os.environ.get("IBKR_FLEX_QUERY_ID", "")
         if not self.token or not self.query_id:
-            raise RuntimeError("IBKR_FLEX_TOKEN and IBKR_FLEX_QUERY_ID must be set")
+            raise WorkerError(EXIT_NOT_CONFIGURED)
 
     def _initiate(self) -> tuple[str, str]:
         # IBKR sometimes returns "Statement could not be generated at this
         # time. Please try again shortly." — retry a few times before failing
         # the whole sync.
         url = INITIATE_URL.format(token=self.token, query_id=self.query_id)
-        last_error = ""
         for attempt in range(1, MAX_RETRIES + 1):
             try:
                 raw = _fetch(url)
             except (urllib.error.URLError, OSError) as exc:
-                last_error = str(exc)
                 if attempt == MAX_RETRIES:
-                    raise RuntimeError(f"IBKR Flex initiate failed after {MAX_RETRIES} attempts: {exc}") from exc
+                    raise WorkerError(_transport_code(exc)) from exc
                 time.sleep(POLL_INTERVAL)
                 continue
-            root = ET.fromstring(raw)
+            try:
+                root = ET.fromstring(raw)
+            except ET.ParseError as exc:
+                raise WorkerError(EXIT_UNREADABLE) from exc
             status = root.findtext("Status")
+            if status is None:
+                raise WorkerError(EXIT_UNREADABLE)
             if status == "Success":
                 ref_code = root.findtext("ReferenceCode") or ""
                 base_url = root.findtext("Url") or ""
                 return ref_code, base_url
-            last_error = root.findtext("ErrorMessage") or raw
             if attempt < MAX_RETRIES:
                 time.sleep(POLL_INTERVAL)
-        raise RuntimeError(f"IBKR Flex initiate failed after {MAX_RETRIES} attempts: {last_error}")
+        raise WorkerError(EXIT_BROKER_REFUSED)
 
     def _fetch_report(self, ref_code: str) -> str:
         url = FETCH_URL.format(token=self.token, ref_code=ref_code)
+        unreadable = False
         for attempt in range(1, MAX_RETRIES + 1):
             try:
                 raw = _fetch(url)
             except (urllib.error.URLError, OSError) as exc:
                 if attempt == MAX_RETRIES:
-                    raise RuntimeError(f"IBKR Flex fetch failed after {MAX_RETRIES} attempts: {exc}") from exc
+                    raise WorkerError(_transport_code(exc)) from exc
                 time.sleep(POLL_INTERVAL)
                 continue
             if "<FlexQueryResponse" in raw:
                 return raw
             try:
                 root = ET.fromstring(raw)
+            except ET.ParseError:
+                unreadable = True
+            else:
+                unreadable = False
                 status = root.findtext("Status")
                 if status == "Success":
                     return raw
                 error = root.findtext("ErrorMessage") or ""
                 if "not ready" not in error.lower() and attempt == MAX_RETRIES:
-                    raise RuntimeError(f"IBKR Flex fetch failed: {error}")
-            except ET.ParseError:
-                pass
+                    raise WorkerError(EXIT_BROKER_REFUSED)
             if attempt < MAX_RETRIES:
                 time.sleep(POLL_INTERVAL)
-        raise RuntimeError("IBKR Flex report not ready after max retries")
+        raise WorkerError(EXIT_UNREADABLE if unreadable else EXIT_BROKER_REFUSED)
 
     def _parse(self, xml_str: str) -> list[Holding]:
         root = ET.fromstring(xml_str)
@@ -134,5 +159,8 @@ class IbkrExtractor:
     def import_portfolio(self) -> ImportResult:
         ref_code, _base_url = self._initiate()
         xml_str = self._fetch_report(ref_code)
-        holdings = self._parse(xml_str)
+        try:
+            holdings = self._parse(xml_str)
+        except (ET.ParseError, ValueError) as exc:
+            raise WorkerError(EXIT_UNREADABLE) from exc
         return ImportResult(holdings=holdings, source="ibkr")
