@@ -71,7 +71,7 @@ func startSiteBackend(t *testing.T) *rollbackProc {
 	return startRollbackProc(t, bin, rollbackEnv(res.Env, dbPath, dir, string(hash)))
 }
 
-// startSite runs the built site's server.js on a free port. Its /api proxy forwards to backendBase.
+// startSite runs the built site's start file, which loads server.js, on a free port. Its /api proxy forwards to backendBase.
 // The returned proc's base is the proxy root, so login, expectStatus and pickRows go through the site.
 func startSite(t *testing.T, serverJS, backendBase string) *rollbackProc {
 	t.Helper()
