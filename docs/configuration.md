@@ -75,6 +75,8 @@ Every argument is optional and filters combine. A result lists transactions, new
 
 #### `get_positions`
 
+A fund, fixed income or other holding's ticker is built from its name: one with no usable name, or with no asset row, shows `UNNAMED`, or `UNNAMED (n)` when there are several.
+
 | Argument | Default | Meaning |
 |---|---|---|
 | `next` | none | The `next` value of an earlier result, to get the following rows. |
@@ -86,6 +88,8 @@ Every argument is optional and filters combine. A result lists transactions, new
 | `next` | none | The `next` value of an earlier result, to get the following rows. |
 
 #### `get_portfolio_history`
+
+A fund, fixed income or other holding's ticker is built from its name: one with no usable name, or with no asset row, shows `UNNAMED`, or `UNNAMED (n)` when there are several.
 
 | Argument | Default | Meaning |
 |---|---|---|

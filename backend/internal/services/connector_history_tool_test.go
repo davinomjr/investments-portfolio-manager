@@ -73,8 +73,8 @@ func TestConnectorHistoryToolWholeResult(t *testing.T) {
 		feb3    = `{"by_asset_type":{"stock":300.00},"date":"2041-02-03","value_brl":300.00}`
 		mar10   = `{"by_asset_type":{"fund":1000.00,"stock":40.50},"date":"2041-03-10","value_brl":1040.50}`
 		removed = `{"name":"removed_positions","rows":[` +
-			`{"asset_type":"fund","currency":"BRL","last_seen":"2041-03-10","name":"","quantity":2,"ticker":"FAKE1","value_brl":null},` +
-			`{"asset_type":"stock","currency":"BRL","last_seen":"2041-03-10","name":"Made Up Gone","quantity":3,"ticker":"FAKE9","value_brl":40.50}]}`
+			`{"asset_type":"stock","currency":"BRL","last_seen":"2041-03-10","name":"Made Up Gone","quantity":3,"ticker":"FAKE9","value_brl":40.50},` +
+			`{"asset_type":"fund","currency":"BRL","last_seen":"2041-03-10","name":"","quantity":2,"ticker":"UNNAMED (1)","value_brl":null}]}`
 	)
 	tests := []struct {
 		name string

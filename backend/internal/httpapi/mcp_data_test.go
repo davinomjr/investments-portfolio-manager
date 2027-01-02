@@ -471,7 +471,7 @@ func mcpPositionsSpec() mcpToolSpec {
 		argSets:   []map[string]any{nil, {}, {"next": "0-a-b"}},
 		errorSets: []map[string]any{{"next": mcpMarker("accounts", "id") + " x"}},
 		args:      map[string]string{"next": ""},
-		// Tickers and the names of products and brokers are returned as stored.
+		// Names are returned cleaned, and these markers hold nothing to hide. Tickers are as stored, unless the app builds them from a name.
 		markers: []string{mcpMarker("assets", "ticker"), mcpMarker("asset_metadata", "company_name"),
 			mcpMarker("positions", "broker")}}
 }
@@ -490,7 +490,7 @@ func mcpHistorySpec() mcpToolSpec {
 		argSets:   []map[string]any{nil, {}, {"interval": "daily"}, {"from": "2000-01-01", "to": "2100-12-31"}, {"next": "0-a-b"}},
 		errorSets: []map[string]any{{"next": mcpMarker("accounts", "id") + " x"}},
 		args:      map[string]string{"from": "", "to": "", "interval": "monthly", "next": ""},
-		// Tickers and names are returned as stored.
+		// Names are returned cleaned, and these markers hold nothing to hide. Tickers are as stored, unless the app builds them from a name.
 		markers: []string{mcpMarker("assets", "ticker")}}
 }
 

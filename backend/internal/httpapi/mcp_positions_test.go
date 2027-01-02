@@ -117,6 +117,18 @@ func posExec(t *testing.T, d *sql.DB, query string, args ...any) {
 
 const posTickerID = `(SELECT id FROM assets WHERE ticker = ?)`
 
+// posShownTickers are the tickers the tools show for the holdings whose stored ticker is not
+// the one shown. Written out, so the test checks the rule's output rather than repeating it.
+var posShownTickers = map[string]string{posFund: "FAKEFUNDALPHA", "FAKEOTHER": "FAKEOTHERHOLDING"}
+
+// posShown is the ticker a tool row carries for a holding named by its stored ticker.
+func posShown(ticker string) string {
+	if shown, ok := posShownTickers[ticker]; ok {
+		return shown
+	}
+	return ticker
+}
+
 // posSite is one start of the app over a database: the site's routes and the connector.
 type posSite struct {
 	t      *testing.T
@@ -343,7 +355,7 @@ func TestMCPPositionsEqualThePages(t *testing.T) {
 			unpriced, dayChanges := 0, 0
 			for _, p := range positions {
 				ticker := p["ticker"].(string)
-				row := tool.rows[ticker]
+				row := tool.rows[posShown(ticker)]
 				if row == nil {
 					t.Fatalf("no row for %s", ticker)
 				}
@@ -411,7 +423,7 @@ func TestMCPPositionsEqualThePages(t *testing.T) {
 			}
 			for _, p := range positions {
 				if p["last_price"] != nil {
-					row := tool.rows[p["ticker"].(string)]
+					row := tool.rows[posShown(p["ticker"].(string))]
 					if !posNear(row["weight_percent"], p["market_value_brl"].(float64)/value*100) {
 						t.Errorf("%v weight = %v", p["ticker"], row["weight_percent"])
 					}
@@ -438,7 +450,7 @@ func TestMCPPositionsEqualThePages(t *testing.T) {
 				}
 				for _, a := range mcpList(portfolio["allocations"]) {
 					alloc := mcpObject(a)
-					if got := tool.rows[alloc["ticker"].(string)]["weight_percent"]; !posNear(got, alloc["weight"].(float64)*100) {
+					if got := tool.rows[posShown(alloc["ticker"].(string))]["weight_percent"]; !posNear(got, alloc["weight"].(float64)*100) {
 						t.Errorf("%v weight = %v, /portfolio %v", alloc["ticker"], got, alloc["weight"])
 					}
 				}
@@ -539,7 +551,7 @@ func TestMCPPositionsMarksReasonsAndNotes(t *testing.T) {
 				t.Errorf("unpriced_positions = %v, %d rows have no value", got.totals["unpriced_positions"], nullValues)
 			}
 			for ticker, fields := range tt.rows {
-				row := got.rows[ticker]
+				row := got.rows[posShown(ticker)]
 				if row == nil {
 					t.Fatalf("no row for %s", ticker)
 				}
@@ -703,7 +715,7 @@ func TestMCPPositionsMissingFromSync(t *testing.T) {
 		}
 		for _, a := range mcpList(portfolio["allocations"]) {
 			alloc := mcpObject(a)
-			if weight := got.rows[alloc["ticker"].(string)]["weight_percent"]; !posNear(weight, alloc["weight"].(float64)*100) {
+			if weight := got.rows[posShown(alloc["ticker"].(string))]["weight_percent"]; !posNear(weight, alloc["weight"].(float64)*100) {
 				t.Errorf("%s: %v weight = %v, /portfolio %v", step, alloc["ticker"], weight, alloc["weight"])
 			}
 		}
@@ -760,6 +772,8 @@ func posLarge(t *testing.T, d *sql.DB) {
 	for i := range posBulk {
 		ticker := fmt.Sprintf("AAA%04d", i)
 		posExec(t, d, `INSERT INTO assets(ticker, asset_type, currency) VALUES(?, 'fund', 'BRL')`, ticker)
+		// A fund's shown ticker is built from its name, so the name is the ticker.
+		posExec(t, d, `INSERT INTO asset_metadata(asset_id, company_name, last_updated) VALUES((SELECT id FROM assets WHERE ticker = ?), ?, ?)`, ticker, ticker, now)
 		posExec(t, d, `INSERT INTO positions(user_id, asset_id, quantity, avg_price, source, last_updated, hidden)
 			VALUES(1, `+posTickerID+`, 1, 1, 'pluggy', ?, 0)`, ticker, now)
 		posExec(t, d, `INSERT INTO asset_quotes(asset_id, last_price, previous_close, currency, fetched_at) VALUES(`+posTickerID+`, 2, NULL, 'BRL', ?)`, ticker, now)

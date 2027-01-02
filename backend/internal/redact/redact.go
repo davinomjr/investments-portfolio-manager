@@ -121,11 +121,22 @@ func Labels(items []Named) map[string]string {
 		}
 		return sorted[i].Name < sorted[j].Name
 	})
-	cleaned := make([]string, len(sorted))
-	counts := map[string]int{}
+	cleaned := make([]Named, len(sorted))
 	for i, it := range sorted {
-		cleaned[i] = Name(it.Name)
-		counts[cleaned[i]]++
+		cleaned[i] = Named{ID: it.ID, Name: Name(it.Name)}
+	}
+	return Number(cleaned, nil)
+}
+
+// Number labels names that are already clean, in the order given. Equal names are numbered
+// from 1. A name in fixed keeps its text and takes no number, but still counts as a share.
+func Number(items []Named, fixed []string) map[string]string {
+	counts := map[string]int{}
+	for _, it := range items {
+		counts[it.Name]++
+	}
+	for _, text := range fixed {
+		counts[text]++
 	}
 	// A unique name keeps its text, so a numbered label must never equal one.
 	taken := map[string]bool{}
@@ -135,18 +146,17 @@ func Labels(items []Named) map[string]string {
 		}
 	}
 	next := map[string]int{}
-	out := make(map[string]string, len(sorted))
-	for i, it := range sorted {
-		base := cleaned[i]
-		label := base
-		if counts[base] > 1 {
-			n := max(next[base], 1)
-			for taken[numbered(base, n)] {
+	out := make(map[string]string, len(items))
+	for _, it := range items {
+		label := it.Name
+		if counts[it.Name] > 1 {
+			n := max(next[it.Name], 1)
+			for taken[numbered(it.Name, n)] {
 				n++
 			}
-			label = numbered(base, n)
+			label = numbered(it.Name, n)
 			taken[label] = true
-			next[base] = n + 1
+			next[it.Name] = n + 1
 		}
 		out[it.ID] = label
 	}

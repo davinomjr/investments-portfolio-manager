@@ -476,6 +476,10 @@ func siteToolProblems(name, text string, today time.Time) []string {
 		}
 		for sym, price := range siteFakeSymbols {
 			tk := strings.TrimSuffix(sym, ".SA")
+			// The tool shows this holding's ticker built from its name.
+			if tk == "FAKEOTHER" {
+				tk = "FAKEOTHERHOLDING"
+			}
 			row, ok := byTicker[tk]
 			if !ok {
 				add("no position %s", tk)
