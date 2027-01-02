@@ -21,7 +21,7 @@ Brazilian stock portfolio manager (Pluggy Open Finance + IBKR): Go API (SQLite),
 ## Git flow
 1. Branch from an up-to-date `main` as `feature/<short-description>`.
 2. Commits are imperative and lowercase (`add monte carlo endpoint`, `fix: sentiment ttl check`), one logical change each.
-3. Before opening a PR, run `make test` and, in `backend/`, `go build ./...` and `go vet ./...`. CI runs the build and the tests but not `go vet`.
+3. Before opening a PR, run `make test` and, in `backend/`, `go build ./...` and `go vet ./...`. CI runs all three too.
 4. Run the `reviewer` subagent on the branch and fix its blocking findings. Keep its full output in the session's progress notes, not in the PR. The PR's Testing section says what passed and what was not checked. If your tool has no `reviewer` agent, do a self-review and say so there.
 5. Open the PR with a title that starts with an uppercase letter and a body from `gh pr create --body-file` (`gh --body` skips the template). Use the template's sections: `### What`, `### Why`, `### Testing`. Never leave the body empty or a bare commit list. Edit an existing PR with `gh pr edit --body-file`.
 6. Agents open the PR. The owner merges. The one exception is merging a stack when the owner asks for it in the session (see Stacked PRs).
