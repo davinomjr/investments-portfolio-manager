@@ -37,6 +37,8 @@ The connector at `/mcp` is off until this variable holds the SHA-256 of a key, a
 
 Every tool is read-only. Each section lists the tool's arguments; a default of `none` means the argument has none, so leave it out for the first page. `next` is the value a result gives when more rows follow: pass it back with the same other arguments.
 
+At most two tool calls run at once across all tools; a call that waits 60 seconds for a free place gets the time-limit answer without running.
+
 #### `check_connection`
 
 Takes no arguments. Returns the status and today's date in Brazil time.

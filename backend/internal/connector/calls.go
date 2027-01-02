@@ -12,6 +12,9 @@ import (
 // callTimeout bounds one tools/call. It is a variable so tests can shorten it.
 var callTimeout = 60 * time.Second
 
+// maxRunningCalls is how many tool calls may run at once, across all tools.
+const maxRunningCalls = 2
+
 // callOutcome is the closed set of results written to the log.
 type callOutcome string
 
@@ -49,10 +52,11 @@ func argValues(ctx context.Context) map[string]any {
 type calls struct {
 	logger *log.Logger
 	decls  map[string][]argument // tool name to its declared arguments
+	places chan struct{}         // one slot per running tool call
 }
 
 func newCalls(logger *log.Logger, tools []tool) *calls {
-	c := &calls{logger: logger, decls: make(map[string][]argument, len(tools))}
+	c := &calls{logger: logger, decls: make(map[string][]argument, len(tools)), places: make(chan struct{}, maxRunningCalls)}
 	for _, t := range tools {
 		c.decls[t.name] = t.args
 	}
@@ -103,14 +107,28 @@ func (c *calls) call(ctx context.Context, next mcp.MethodHandler, method string,
 
 	ctx, cancel := context.WithTimeout(context.WithValue(ctx, argsKey{}, values), callTimeout)
 	defer cancel()
+	select {
+	case c.places <- struct{}{}:
+	case <-ctx.Done():
+		outcome, res = stopped(ctx)
+		return res, nil
+	}
+	// A place can free up just as the deadline passes; a call whose time is up must not start.
+	if ctx.Err() != nil {
+		<-c.places
+		outcome, res = stopped(ctx)
+		return res, nil
+	}
 	type answer struct {
 		res mcp.Result
 		err error
 	}
 	// The tool runs in its own goroutine so one that ignores its context cannot hold
 	// the request. Its panics are recovered there, because call's recover cannot see them.
+	// The place is given back here, so a tool that ignores its context keeps it until it returns.
 	done := make(chan answer, 1)
 	go func() {
+		defer func() { <-c.places }()
 		var a answer
 		defer func() {
 			if recover() != nil {
@@ -124,11 +142,8 @@ func (c *calls) call(ctx context.Context, next mcp.MethodHandler, method string,
 	case a := <-done:
 		res, err = a.res, a.err
 	case <-ctx.Done():
-		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			outcome = outcomeTimeout
-			return failure(textTimeout), nil
-		}
-		return failure(textInternalError), nil
+		outcome, res = stopped(ctx)
+		return res, nil
 	}
 	var bad badArgument
 	if errors.As(err, &bad) {
@@ -142,6 +157,14 @@ func (c *calls) call(ctx context.Context, next mcp.MethodHandler, method string,
 	}
 	outcome = outcomeOK
 	return res, nil
+}
+
+// stopped is the answer for a call whose context ended before its tool returned.
+func stopped(ctx context.Context) (callOutcome, mcp.Result) {
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return outcomeTimeout, failure(textTimeout)
+	}
+	return outcomeInternalError, failure(textInternalError)
 }
 
 func failure(text string) *mcp.CallToolResult {
