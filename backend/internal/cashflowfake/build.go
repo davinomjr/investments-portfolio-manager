@@ -84,6 +84,7 @@ const (
 
 	envDatabaseURL       = "DATABASE_URL"
 	envAuthJWTSecret     = "AUTH_JWT_SECRET"
+	envAuthCookieSecure  = "AUTH_COOKIE_SECURE"
 	envSalaryISPBs       = "CASHFLOW_SALARY_ISPBS"
 	envProviderCompanies = "CASHFLOW_PROVIDER_COMPANY_IDS"
 	envProviderISPBs     = "CASHFLOW_PROVIDER_ISPBS"
@@ -285,6 +286,8 @@ func envFor(path string, cfg config.Config) []EnvVar {
 	return []EnvVar{
 		{Name: envDatabaseURL, Value: path},
 		{Name: envAuthJWTSecret, Value: cfg.AuthJWTSecret},
+		// Local plain HTTP: browsers do not keep Secure cookies from an http:// address.
+		{Name: envAuthCookieSecure, Value: "false"},
 		{Name: envSalaryISPBs, Value: fakeSalaryISPB},
 		{Name: envProviderCompanies, Value: fakeProviderCompany},
 		{Name: envProviderISPBs, Value: fakeProviderISPB},

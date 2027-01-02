@@ -98,21 +98,21 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	g.limit.succeed(device)
 	g.logs.success(known, level)
-	http.SetCookie(w, &http.Cookie{
-		Name:     sessionCookie,
-		Value:    token,
-		Path:     "/",
-		HttpOnly: true,
-		SameSite: http.SameSiteStrictMode,
-		MaxAge:   int(s.Config.AuthJWTExpiry.Seconds()),
-	})
-	http.SetCookie(w, &http.Cookie{
-		Name:     loginDeviceName,
-		Value:    deviceValue,
-		Path:     "/",
-		HttpOnly: true,
-		SameSite: http.SameSiteStrictMode,
-		MaxAge:   int(auth.DeviceCookieLifetime.Seconds()),
-	})
+	http.SetCookie(w, s.authCookie(sessionCookie, token, int(s.Config.AuthJWTExpiry.Seconds())))
+	http.SetCookie(w, s.authCookie(loginDeviceName, deviceValue, int(auth.DeviceCookieLifetime.Seconds())))
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// authCookie is the only place the session and device cookies get their attributes. Over plain HTTP a browser
+// refuses to replace a Secure cookie with one that is not, so logout's clearing cookie comes from here too.
+func (s *Server) authCookie(name, value string, maxAge int) *http.Cookie {
+	return &http.Cookie{
+		Name:     name,
+		Value:    value,
+		Path:     "/",
+		HttpOnly: true,
+		Secure:   !s.Config.InsecureCookies,
+		SameSite: http.SameSiteStrictMode,
+		MaxAge:   maxAge,
+	}
 }

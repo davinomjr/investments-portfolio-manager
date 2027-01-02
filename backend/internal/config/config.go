@@ -21,6 +21,7 @@ type Config struct {
 	AuthPassword       string
 	AuthJWTSecret      string
 	AuthJWTExpiry      time.Duration
+	InsecureCookies    bool // true only when AUTH_COOKIE_SECURE is a clear no; a typo keeps the cookies Secure
 	IBKRFlexToken      string
 	IBKRFlexQueryID    string
 	PluggyClientID     string
@@ -55,6 +56,7 @@ func Load() Config {
 		AuthPassword:       os.Getenv("AUTH_PASSWORD"),
 		AuthJWTSecret:      os.Getenv("AUTH_JWT_SECRET"),
 		AuthJWTExpiry:      durationEnv("AUTH_JWT_EXPIRY", 168*time.Hour),
+		InsecureCookies:    !boolEnv("AUTH_COOKIE_SECURE", true),
 		IBKRFlexToken:      os.Getenv("IBKR_FLEX_TOKEN"),
 		IBKRFlexQueryID:    os.Getenv("IBKR_FLEX_QUERY_ID"),
 		PluggyClientID:     os.Getenv("PLUGGY_CLIENT_ID"),
