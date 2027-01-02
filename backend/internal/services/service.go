@@ -97,6 +97,11 @@ func New(db *sql.DB, cfg config.Config) *Service {
 	}
 }
 
+// SetClock replaces the clock behind pluggyNow; production never calls it, and tests of other packages use it to pin the day.
+func (s *Service) SetClock(now func() time.Time) {
+	s.now = now
+}
+
 func ParseMonteCarloParams(yearsRaw, simulationsRaw, expectedReturnRaw, volatilityRaw string) models.MonteCarloParams {
 	params := models.MonteCarloParams{}
 	if years, err := strconv.Atoi(strings.TrimSpace(yearsRaw)); err == nil {
