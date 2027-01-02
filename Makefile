@@ -38,7 +38,7 @@ test:
 
 # Builds fake cash flow data and the env file that points the API at it. Refuses to overwrite the database.
 # The env file appears only when the generator succeeded and its output names both DATABASE_URL and a
-# non-empty AUTH_JWT_SECRET. Without those the API would fall back to the real database or an empty secret.
+# non-empty AUTH_JWT_SECRET. Without those the API would fall back to the real database, and it refuses a secret shorter than 32 bytes.
 cashflow-fake-db:
 	@if [ -e "$(FAKE_CASHFLOW_DB)" ]; then echo "remove $(FAKE_CASHFLOW_DB) first to rebuild the fake data"; exit 1; fi
 	@mkdir -p "$(GO_CACHE_DIR)" "$(GO_MOD_CACHE_DIR)"

@@ -17,7 +17,7 @@ Two Railway services in one project, both deploying from the `main` branch of th
 DATABASE_URL=/data/portfolio.db
 ADDR=         # do NOT set — backend reads Railway's injected PORT via railwayAddr() in config.go
 AUTH_PASSWORD=<bcrypt hash>
-AUTH_JWT_SECRET=<secret>
+AUTH_JWT_SECRET=<at least 32 bytes, e.g. openssl rand -hex 32>   # the backend refuses to start without it; the value is used exactly as set
 MCP_KEY_SHA256=<64 hex characters; unset keeps the connector off>
 IBKR_FLEX_TOKEN=<token>
 IBKR_FLEX_QUERY_ID=<query id>

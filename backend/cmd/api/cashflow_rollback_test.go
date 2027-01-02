@@ -29,7 +29,7 @@ import (
 const (
 	rollbackOldBinEnv = "CASHFLOW_ROLLBACK_OLD_BIN"
 	rollbackPassword  = "fake-rollback-password"
-	rollbackJWTSecret = "fake-rollback-jwt-secret"
+	rollbackJWTSecret = "fake-rollback-jwt-secret-0123456789ab"
 	rollbackMatch     = "FAKE ROLLBACK MARKER"
 	rollbackCategory  = "Fake Rollback Category"
 	rollbackWait      = 60 * time.Second

@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -70,6 +71,17 @@ func Load() Config {
 		TesouroDiretoTTL:   durationEnv("TESOURO_DIRETO_TTL", 6*time.Hour),
 	}
 	return cfg
+}
+
+var errSessionSecretShort = errors.New("AUTH_JWT_SECRET is missing or shorter than 32 bytes")
+
+// CheckSessionSecret counts bytes and does not trim: the value is the signing key, and a trimmed
+// copy would sign and check with a different key than the one existing sessions were issued with.
+func CheckSessionSecret(secret string) error {
+	if len(secret) < 32 {
+		return errSessionSecretShort
+	}
+	return nil
 }
 
 // railwayAddr returns the listen address, respecting Railway's injected PORT env var.

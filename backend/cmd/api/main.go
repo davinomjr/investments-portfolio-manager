@@ -22,6 +22,9 @@ import (
 func main() {
 	logging.Setup()
 	cfg := config.Load()
+	if err := config.CheckSessionSecret(cfg.AuthJWTSecret); err != nil {
+		log.Fatalf("startup failed: %v", err)
+	}
 	cashflow, err := config.LoadCashflow()
 	if err != nil {
 		log.Fatalf("startup failed: %v", err)
