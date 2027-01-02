@@ -14,6 +14,9 @@ import (
 
 // Fake data only. Descriptions come from testfixture.Description.
 
+// cashflowTotalsToday is fixed: the dataset spans 455 days from its start, and the rows are classified against the clock.
+var cashflowTotalsToday = time.Date(2026, time.December, 15, 12, 0, 0, 0, snapshotLocation)
+
 const (
 	cashflowTotalsSeed                       = 20261221
 	cashflowTotalsRows                       = 300
@@ -117,6 +120,7 @@ func cashflowTotalsTuple(o *cashflowOverride) string {
 func cashflowTotalsDataset(t *testing.T) *Service {
 	t.Helper()
 	svc := cashflowLoadService(t, []string{cashflowLoadItem}, []string{cashflowTotalsMarker})
+	svc.now = func() time.Time { return cashflowTotalsToday }
 	cashflowLoadAccount(t, svc, cashflowTotalsBankID, cashflowLoadItem, accountTypeBank, "", nil, nil)
 	cashflowLoadAccount(t, svc, cashflowTotalsCardID, cashflowLoadItem, accountTypeCredit, "CREDIT_CARD", nil, nil)
 	cashflowLoadAccount(t, svc, cashflowTotalsOtherAcc, cashflowLoadOtherItem, accountTypeBank, "", nil, nil)
