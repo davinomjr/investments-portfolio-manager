@@ -1,5 +1,5 @@
-// Package redact hides emails, random Pix keys and long digit runs in text an AI agent may
-// read. It depends on no app data or services.
+// Package redact hides emails, random Pix keys, phone numbers and long digit runs in text an
+// AI agent may read. It depends on no app data or services.
 package redact
 
 import (
@@ -7,7 +7,9 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -56,10 +58,12 @@ type Cleaned struct {
 	Segments []string
 }
 
-// Description cleans a description, hides runs of eleven or more digits and caps its length.
+// Description cleans a description, hides phone numbers and runs of eleven or more digits, and
+// caps its length.
 // A placeholder already typed in the input is treated like one added here.
 func Description(s string) Cleaned {
-	text := cut(clean(s, descriptionDigits))
+	// The cut can leave exactly 8 or 9 digits where the whole text had more.
+	text := hidePhones(cut(clean(s, descriptionDigits)))
 	// A trailing mark is dropped even if typed, so cleaning twice gives the same segments.
 	segments := strings.Split(strings.TrimSuffix(text, cutMark), placeholder)
 	segments = slices.DeleteFunc(segments, func(seg string) bool { return seg == "" })
@@ -169,7 +173,10 @@ func clean(s string, minDigits int) string {
 	}, s)
 	s = emailPattern.ReplaceAllString(s, placeholder)
 	s = hideKeys(s)
+	s = hidePhones(s)
 	s = hideDigitRuns(s, minDigits)
+	// Hiding a run can leave a number that touches no digit any more.
+	s = hidePhones(s)
 	return strings.TrimSpace(s)
 }
 
@@ -254,6 +261,156 @@ func isRunSeparator(r rune) bool {
 		return true
 	}
 	return false
+}
+
+// phoneGap may stand between the digits of a phone number, and in front of its groups.
+const phoneGap = `[` + dashChars + ` .()]*`
+
+// phonePattern: group 1 is the prefix, group 2 the 9 or 8 digits. The digit after them
+// must not touch them; a separator before another digit is left to the run rule. The
+// leading character is consumed; it must not be a digit.
+var phonePattern = regexp.MustCompile(`(?:^|[^0-9])` +
+	`((?:\+?` + phoneGap + `55` + phoneGap + `[0-9]{2}|\(` + phoneGap + `[0-9]{2}` + phoneGap + `\)))` +
+	`((?:` + phoneGap + `[0-9]){9}|(?:` + phoneGap + `[0-9]){8})` +
+	`(?:[^0-9]|$)`)
+
+// phoneDate is a date after a bracketed area code, which stays: three groups, a year
+// from 1900 to 2099 first or last.
+var phoneDate = regexp.MustCompile(`^\(` + phoneGap + `[0-9]{2}` + phoneGap + `\)` + phoneGap +
+	`(?:([0-9]{4})[` + dashChars + ` .]([0-9]{1,2})[` + dashChars + ` .]([0-9]{1,2})|` +
+	`([0-9]{1,2})[` + dashChars + ` .]([0-9]{1,2})[` + dashChars + ` .]([0-9]{4}))$`)
+
+// shortDate is a day and month, or an installment, with an optional year.
+var shortDate = regexp.MustCompile(`\p{Nd}{2}/\p{Nd}{2}(?:/\p{Nd}{4})?`)
+
+// hidePhones replaces each Brazilian phone number with a placeholder. A short date that
+// stands alone is set aside first, so its digits never complete a number; digits on either
+// side of it join, so the span is hidden whole.
+func hidePhones(s string) string {
+	n, at := phoneDigits(s)
+	var b strings.Builder
+	done, pos := 0, 0
+	for pos < len(n) {
+		from := max(pos-1, 0)
+		m := phonePattern.FindStringSubmatchIndex(n[from:])
+		if m == nil {
+			break
+		}
+		start, end := from+m[2], from+m[5]
+		// The gap in front of a 55 is text before the number, not part of it.
+		for start < end {
+			r, w := utf8.DecodeRuneInString(n[start:])
+			if !strings.ContainsRune(" ."+dashChars, r) {
+				break
+			}
+			start += w
+		}
+		if n[start] == '(' && isPhoneDate(n[start:end]) {
+			pos = end
+			continue
+		}
+		oStart, oEnd := runStart(s, done, at[start]), at[end]
+		if last, _ := utf8.DecodeLastRuneInString(s[:oEnd]); unicode.IsDigit(last) {
+			oEnd = runEnd(s, max(oEnd, done))
+		}
+		if oStart >= done {
+			b.WriteString(s[done:oStart])
+			b.WriteString(placeholder)
+		}
+		done = max(done, oEnd)
+		// The search resumes after the prefix, so a number that starts inside the digits is found.
+		pos = from + m[4]
+	}
+	b.WriteString(s[done:])
+	return b.String()
+}
+
+// isPhoneDate reports whether a bracketed area code is followed by a valid calendar date.
+func isPhoneDate(c string) bool {
+	m := phoneDate.FindStringSubmatch(c)
+	if m == nil {
+		return false
+	}
+	y, mo, d := m[1], m[2], m[3]
+	if y == "" {
+		y, mo, d = m[6], m[5], m[4]
+	}
+	year, _ := strconv.Atoi(y)
+	month, _ := strconv.Atoi(mo)
+	day, _ := strconv.Atoi(d)
+	if year < 1900 || year > 2099 {
+		return false
+	}
+	t := time.Date(year, time.Month(month), day, 0, 0, 0, 0, time.UTC)
+	return t.Year() == year && int(t.Month()) == month && t.Day() == day
+}
+
+// phoneDigits returns s with every digit as an ASCII digit and without the set-aside dates,
+// and the byte offset in s of each byte of the result, plus the end of s.
+func phoneDigits(s string) (string, []int) {
+	var b strings.Builder
+	at := make([]int, 0, len(s)+1)
+	var dates [][2]int
+	for _, m := range shortDate.FindAllStringIndex(s, -1) {
+		if !joinsDigit(s, m[0], m[1]) {
+			dates = append(dates, [2]int{m[0], m[1]})
+		}
+	}
+	for i, k := 0, 0; i < len(s); {
+		if k < len(dates) && i == dates[k][0] {
+			i = dates[k][1]
+			k++
+			continue
+		}
+		r, w := utf8.DecodeRuneInString(s[i:])
+		if unicode.IsDigit(r) {
+			b.WriteByte(byte('0' + digitValue(r)))
+			at = append(at, i)
+		} else {
+			b.WriteString(s[i : i+w])
+			for range w {
+				at = append(at, i)
+			}
+		}
+		i += w
+	}
+	return b.String(), append(at, len(s))
+}
+
+// joinsDigit reports whether a digit stands next to s[from:to] through separators only, on
+// either side. Such a digit run continues through the match, so the match is not on its own.
+func joinsDigit(s string, from, to int) bool {
+	i := from
+	for i > 0 {
+		r, w := utf8.DecodeLastRuneInString(s[:i])
+		if !isRunSeparator(r) {
+			break
+		}
+		i -= w
+	}
+	if before, _ := utf8.DecodeLastRuneInString(s[:i]); unicode.IsDigit(before) {
+		return true
+	}
+	j := to
+	for j < len(s) {
+		r, w := utf8.DecodeRuneInString(s[j:])
+		if !isRunSeparator(r) {
+			break
+		}
+		j += w
+	}
+	after, _ := utf8.DecodeRuneInString(s[j:])
+	return unicode.IsDigit(after)
+}
+
+// digitValue returns the value of a decimal digit. Each block of ten digits in Unicode
+// starts at zero, so the offset from the block's first digit is the value.
+func digitValue(r rune) int {
+	z := r
+	for unicode.IsDigit(z - 1) {
+		z--
+	}
+	return int(r-z) % 10
 }
 
 // hideDigitRuns replaces each run with at least minDigits digits. A run is digits joined

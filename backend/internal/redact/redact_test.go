@@ -66,6 +66,8 @@ func FuzzName(f *testing.F) {
 	for _, seed := range []string{"Conta 12.345-6", "a\u200B1\u200B2", "12345678901@mail.com", "x\n\t"} {
 		f.Add(seed)
 	}
+	f.Add("(11) 90000-0000 55 11 90000-0000")
+	f.Add("pedido 55 11 90000-0000 (12) 2030-01-15")
 	f.Fuzz(func(t *testing.T, s string) {
 		out := Name(s)
 		if strings.ContainsAny(out, "\n\r\t") {
