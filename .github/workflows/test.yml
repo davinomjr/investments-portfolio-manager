@@ -17,6 +17,9 @@ jobs:
           go-version-file: backend/go.mod
           cache-dependency-path: backend/go.sum
 
+      - name: Check Go version
+        run: scripts/check-go-version.sh
+
       - name: Run tests
         run: make test
 
@@ -74,6 +77,9 @@ jobs:
           go-version-file: backend/go.mod
           cache-dependency-path: backend/go.sum
 
+      - name: Check Go version
+        run: scripts/check-go-version.sh
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -95,6 +101,9 @@ jobs:
 
       - name: Build the go-builder stage
         run: docker build --target go-builder -t inv-go-builder .
+
+      - name: Check the Go version inside the image
+        run: scripts/check-go-version.sh "$(docker run --rm inv-go-builder go env GOVERSION)"
 
       - name: Build without CGO inside the image
         run: docker run --rm inv-go-builder sh -c 'CGO_ENABLED=0 go build ./...'

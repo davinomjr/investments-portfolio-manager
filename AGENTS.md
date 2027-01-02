@@ -76,6 +76,7 @@ Brazilian stock portfolio manager (Pluggy Open Finance + IBKR): Go API (SQLite),
 - `make test` runs the backend unit tests. In `frontend/`, `npm test` runs the unit tests of the pure helpers in `lib/`, `npx tsc --noEmit` type-checks the test files too, and `npm run build` type-checks the app; CI runs `npm test` and `npx tsc --noEmit` in the `frontend` job. There are no worker tests yet.
 - CI job `site` runs `scripts/check-site-proxy.sh`: it builds the site with base path `/investments` and runs the `TestSite` tests in `backend/cmd/api` against the real backend on a fake database. It fails if they are skipped.
 - CI job `image` builds the Dockerfile's `go-builder` stage and runs `CGO_ENABLED=0 go build ./...` inside that image.
+- `scripts/check-go-version.sh` fails unless the Go in use (or the one printed inside the image) equals the `go` line of `backend/go.mod`; the Dockerfile's `golang:` tag must match it too.
 - CI job `backend` has a step that runs `go test -race ./internal/httpapi/ -run 'TestMCP|TestLogin'` and fails unless a `TestMCP` test and a `TestLogin` test both passed. Name new connector tests `TestMCP...` and new login-limit tests `TestLogin...`.
 - A second step of that job runs `go test -race -count=1 -timeout 20m ./internal/services/ -run TestConnector` and fails unless a `TestConnector` test passed. Name new connector tests in `services` `TestConnector...`.
 
